@@ -2,31 +2,44 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-cobalt: #1D4ED8;
+  --color-sync-green: #10B981;
+  --color-pin-amber: #B45309;
+  --color-edit-blue: #2563EB;
+  --color-delete-red: #DC2626;
+
+  --color-light-primary: #1D4ED8;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #EFF6FF;
+  --color-light-on-primary-container: #1E40AF;
+  --color-light-background: #F8F9FB;
+  --color-light-on-background: #111827;
+  --color-light-surface: #FFFFFF;
+  --color-light-on-surface: #111827;
+  --color-light-surface-variant: #F3F4F6;
+  --color-light-on-surface-variant: #6A707E;
+  --color-light-outline: #9CA3AF;
+  --color-light-outline-variant: #E5E7EB;
+
+  --color-dark-primary: #60A5FA;
+  --color-dark-on-primary: #0F172A;
+  --color-dark-primary-container: #1E3A8A;
+  --color-dark-on-primary-container: #DBEAFE;
+  --color-dark-background: #0F1117;
+  --color-dark-on-background: #F9FAFB;
+  --color-dark-surface: #181B24;
+  --color-dark-on-surface: #F9FAFB;
+  --color-dark-surface-variant: #232733;
+  --color-dark-on-surface-variant: #9CA3AF;
+  --color-dark-outline: #6B7280;
+  --color-dark-outline-variant: #2D3240;
+
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
-  :root {
-    --color-primary: #004ac6;
-    --color-primary-container: #2563eb;
-    --color-surface: #faf8ff;
-    --color-surface-container-low: #f2f3ff;
-    --color-surface-container: #eaedff;
-    --color-surface-container-lowest: #ffffff;
-    --color-on-surface: #131b2e;
-    --color-on-surface-variant: #434655;
-    --color-outline: #737686;
-  }
-
-  .dark {
-    --color-primary: #89b4ff;
-    --color-primary-container: #004ac6;
-    --color-surface: #121622;
-    --color-surface-container-low: #181d2c;
-    --color-surface-container: #1e2436;
-    --color-surface-container-lowest: #242b40;
-    --color-on-surface: #eef0ff;
-    --color-on-surface-variant: #b0b4c8;
-    --color-outline: #898d9e;
-  }
-
   html, body {
     width: 100%;
     margin: 0;
@@ -35,17 +48,25 @@
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     overscroll-behavior-y: none;
-    letter-spacing: -0.011em;
   }
 
   code, kbd, samp, pre {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
   }
 }
 
 .material-symbols-outlined {
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
   vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  user-select: none;
 }
 
 .material-symbols-outlined.fill {
@@ -67,91 +88,17 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-/* Liquid Glass Effects for modern PC / Web UI */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04), inset 0 1px 1px 0 rgba(255, 255, 255, 0.9);
-}
-.dark .glass-panel {
-  background: rgba(24, 29, 44, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.25), inset 0 1px 1px 0 rgba(255, 255, 255, 0.05);
+@keyframes fadeInFast {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
-.glass-chip {
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), inset 0 1px 0 0 rgba(255, 255, 255, 0.8);
-}
-.dark .glass-chip {
-  background: rgba(30, 36, 54, 0.75);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.2), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
-}
-
-.liquid-card {
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 4px 16px -2px rgba(30, 41, 59, 0.04), 0 2px 6px -1px rgba(30, 41, 59, 0.02), inset 0 1px 0 0 rgba(255, 255, 255, 0.95);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.liquid-card:hover {
-  background: rgba(255, 255, 255, 0.95);
-  transform: translateY(-1.5px);
-  border-color: rgba(59, 130, 246, 0.35);
-  box-shadow: 0 10px 25px -4px rgba(37, 99, 235, 0.1), 0 4px 12px -2px rgba(15, 23, 42, 0.04), inset 0 1px 0 0 rgba(255, 255, 255, 1);
-}
-.dark .liquid-card {
-  background: rgba(24, 29, 44, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.3), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
-}
-.dark .liquid-card:hover {
-  background: rgba(30, 36, 54, 0.9);
-  border-color: rgba(137, 180, 255, 0.35);
-  box-shadow: 0 10px 25px -4px rgba(0, 0, 0, 0.4), inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
-}
-
-.liquid-pill-quick {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  transition: all 0.18s ease;
-}
-.liquid-pill-quick:hover {
-  background: rgba(255, 255, 255, 0.95);
-  border-color: rgba(96, 165, 250, 0.45);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px -3px rgba(37, 99, 235, 0.08);
-}
-.dark .liquid-pill-quick {
-  background: rgba(24, 29, 44, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-.dark .liquid-pill-quick:hover {
-  background: rgba(30, 36, 54, 0.9);
-  border-color: rgba(137, 180, 255, 0.45);
-}
-
-.liquid-btn-primary {
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  box-shadow: 0 2px 8px -1px rgba(37, 99, 235, 0.4), inset 0 1px 0 0 rgba(255, 255, 255, 0.25);
-}
-.liquid-btn-primary:hover {
-  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
-  box-shadow: 0 4px 12px -1px rgba(37, 99, 235, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.3);
+.animate-fade-in {
+  animation: fadeInFast 140ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }

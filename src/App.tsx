@@ -3,40 +3,69 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
-import { 
-  collection, 
-  doc, 
-  setDoc, 
-  updateDoc, 
-  deleteDoc, 
-  query, 
-  where, 
-  onSnapshot 
+import {
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  onSnapshot
 } from 'firebase/firestore';
-import { 
-  auth, 
-  db, 
-  loginWithGoogle, 
-  logoutUser, 
-  handleFirestoreError, 
-  OperationType 
+import {
+  auth,
+  db,
+  loginWithGoogle,
+  logoutUser,
+  handleFirestoreError,
+  OperationType
 } from './firebase';
 import { ToolItem } from './types';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
-import { HeaderBar } from './components/HeaderBar';
+import { HeaderBar, AppTab } from './components/HeaderBar';
 import { PinnedQuickBar } from './components/PinnedQuickBar';
 import { ToolCardItem } from './components/ToolCardItem';
 import { AddToolModal } from './components/AddToolModal';
 import { BottomNavBar } from './components/BottomNavBar';
-import { PWAInstallButton } from './components/PWAInstallButton';
+import { ContextMenu } from './components/ContextMenu';
+import { BackupView, BackupRecord } from './components/BackupView';
+import { SettingsView } from './components/SettingsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+
+interface ConfirmDialogState {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: () => void | Promise<void>;
+}
+
+function formatViTimestamp(date: Date): string {
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const isToday =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  if (isToday) {
+    return `Hôm nay, ${hh}:${mm}`;
+  }
+
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mo = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  return `${dd}/${mo}/${yyyy}, ${hh}:${mm}`;
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => formatViTimestamp(new Date()));
 
   // Tools state - loaded from Firebase Firestore or local cache
   const [tools, setTools] = useState<ToolItem[]>(() => {
@@ -52,78 +81,180 @@ export default function App() {
     return INITIAL_SAMPLE_TOOLS;
   });
 
+  // Navigation & Filters
+  const [activeTab, setActiveTab] = useState<AppTab>('tools');
   const [searchQuery, setSearchQuery] = useState('');
+  const [favSearchQuery, setFavSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [bottomTab, setBottomTab] = useState<'tools' | 'pinned' | 'categories' | 'settings'>('tools');
   const [sortBy, setSortBy] = useState<'recent' | 'clicks' | 'az'>('recent');
 
-  // Modals & Sheets
+  // Interactive gesture states
+  const [swipedToolId, setSwipedToolId] = useState<string | null>(null);
+  const [contextMenuState, setContextMenuState] = useState<{
+    tool: ToolItem;
+    position: { x: number; y: number };
+  } | null>(null);
+
+  // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTool, setEditingTool] = useState<ToolItem | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   // Custom user categories
   const [customCategories, setCustomCategories] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('toolhub_custom_categories_v1');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
     } catch {
       // ignore
     }
     return ['warranty', 'trade_in', 'tech'];
   });
 
-  // Toast
-  const [toastMessage, setToastMessage] = useState('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Theme: Mặc định luôn là GIAO DIỆN SÁNG (Light Mode)
+  // Preferences
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('toolhub_theme_light_first');
-      return saved === 'dark';
+      return localStorage.getItem('toolhub_theme_light_first') === 'dark';
     } catch {
       return false;
     }
   });
 
+  const [openInNewTab, setOpenInNewTab] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_open_new_tab_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const [hapticEnabled, setHapticEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_haptic_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  // Backup history persisted in localStorage
+  const [backupHistory, setBackupHistory] = useState<BackupRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_backup_history_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  // Toast
+  const [toastMessage, setToastMessage] = useState('');
+  const toastTimerRef = useRef<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage('');
+    }, 2200);
+  }, []);
+
+  const triggerHaptic = useCallback(() => {
+    if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(10);
+      } catch {
+        // ignore unsupported vibration
+      }
+    }
+  }, [hapticEnabled]);
+
+  const recordBackupSnapshot = useCallback((snapshotTools: ToolItem[], type: 'auto' | 'manual') => {
+    const entry: BackupRecord = {
+      id: `bk_${Date.now()}`,
+      timestamp: formatViTimestamp(new Date()),
+      count: snapshotTools.length,
+      type,
+      snapshot: snapshotTools
+    };
+    setBackupHistory((prev) => {
+      const next = [entry, ...prev].slice(0, 6);
+      try {
+        localStorage.setItem('toolhub_backup_history_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Theme sync
   useEffect(() => {
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (isDark) {
       document.documentElement.classList.add('dark');
       localStorage.setItem('toolhub_theme_light_first', 'dark');
+      themeMeta?.setAttribute('content', '#0F1117');
     } else {
       document.documentElement.classList.remove('dark');
       localStorage.setItem('toolhub_theme_light_first', 'light');
+      themeMeta?.setAttribute('content', '#F8F9FB');
     }
   }, [isDark]);
 
-  // Ctrl+K Shortcut to focus search bar
+  // Ctrl+K shortcut to focus search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        if (activeTab !== 'tools' && activeTab !== 'pinned') {
+          setActiveTab('tools');
+        }
+        window.setTimeout(() => searchInputRef.current?.focus(), 20);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [activeTab]);
+
+  // Close open swipe row when switching tabs
+  useEffect(() => {
+    setSwipedToolId(null);
+    setContextMenuState(null);
+  }, [activeTab, selectedCategory]);
 
   // Firebase Auth & Realtime Firestore sync
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    let unsubsSnapshot: (() => void) | null = null;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
-      setAuthLoading(false);
+
+      if (unsubsSnapshot) {
+        unsubsSnapshot();
+        unsubsSnapshot = null;
+      }
 
       if (user) {
         setIsSyncing(true);
         const toolsRef = collection(db, 'tools');
         const userQuery = query(toolsRef, where('userId', '==', user.uid));
 
-        const unsubsSnapshot = onSnapshot(
+        unsubsSnapshot = onSnapshot(
           userQuery,
           (snapshot) => {
             const remoteTools: ToolItem[] = [];
@@ -145,6 +276,7 @@ export default function App() {
             });
 
             setTools(remoteTools);
+            setLastSyncedAt(formatViTimestamp(new Date()));
             setIsSyncing(false);
           },
           (error) => {
@@ -152,17 +284,18 @@ export default function App() {
             handleFirestoreError(error, OperationType.LIST, 'tools');
           }
         );
-
-        return () => unsubsSnapshot();
       } else {
         setIsSyncing(false);
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribeAuth();
+      if (unsubsSnapshot) unsubsSnapshot();
+    };
   }, []);
 
-  // Save to local cache as fallback
+  // Save local cache fallback
   useEffect(() => {
     try {
       localStorage.setItem('toolhub_items_v2', JSON.stringify(tools));
@@ -171,17 +304,12 @@ export default function App() {
     }
   }, [tools]);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 2400);
-  };
-
   // Google Login
   const handleLogin = async () => {
     try {
       setIsSyncing(true);
       const res = await loginWithGoogle();
-      showToast(`Đăng nhập thành công: ${res.user.displayName || res.user.email}`);
+      showToast(`Đã đăng nhập: ${res.user.displayName || res.user.email}`);
     } catch {
       setIsSyncing(false);
       showToast('Đăng nhập chưa hoàn tất hoặc bị hủy.');
@@ -192,28 +320,28 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await logoutUser();
-      showToast('Đã đăng xuất tài khoản.');
+      showToast('Đã đăng xuất tài khoản Google');
     } catch {
-      showToast('Lỗi khi đăng xuất.');
+      showToast('Không thể đăng xuất lúc này.');
     }
   };
 
-  // Open tool & increment click
+  // Open tool & increment click count
   const handleOpenTool = async (tool: ToolItem) => {
     const nextCount = (tool.clickCount || 0) + 1;
+    setTools((prev) => prev.map((t) => (t.id === tool.id ? { ...t, clickCount: nextCount } : t)));
     if (currentUser) {
       try {
         await updateDoc(doc(db, 'tools', tool.id), { clickCount: nextCount });
       } catch {
-        // Non-fatal, local update will show
+        // Non-fatal
       }
     }
-    setTools(prev => prev.map(t => (t.id === tool.id ? { ...t, clickCount: nextCount } : t)));
   };
 
   // Toggle pin
   const handleTogglePin = async (id: string) => {
-    const target = tools.find(t => t.id === id);
+    const target = tools.find((t) => t.id === id);
     if (!target) return;
     const nextState = !target.isPinned;
 
@@ -224,15 +352,15 @@ export default function App() {
           isPinned: nextState,
           updatedAt: new Date().toISOString()
         });
-        showToast(nextState ? 'Đã ghim công cụ lên đầu (Firebase)!' : 'Đã bỏ ghim công cụ');
+        showToast(nextState ? `Đã ghim ${target.name}` : `Đã bỏ ghim ${target.name}`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `tools/${id}`);
       } finally {
         setIsSyncing(false);
       }
     } else {
-      setTools(prev => prev.map(t => (t.id === id ? { ...t, isPinned: nextState } : t)));
-      showToast(nextState ? 'Đã ghim công cụ lên đầu!' : 'Đã bỏ ghim công cụ');
+      setTools((prev) => prev.map((t) => (t.id === id ? { ...t, isPinned: nextState } : t)));
+      showToast(nextState ? `Đã ghim ${target.name}` : `Đã bỏ ghim ${target.name}`);
     }
   };
 
@@ -241,7 +369,6 @@ export default function App() {
     const now = new Date().toISOString();
     const toolId = toolData.id || `tool_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-    // Auto-register new custom category if not existing
     if (toolData.category && !customCategories.includes(toolData.category)) {
       const updated = [...customCategories, toolData.category];
       setCustomCategories(updated);
@@ -263,7 +390,7 @@ export default function App() {
             isPinned: !!toolData.isPinned,
             updatedAt: now
           });
-          showToast('Đã lưu thay đổi vào Firebase!');
+          showToast(`Đã cập nhật: ${toolData.name}`);
         } else {
           await setDoc(docRef, {
             userId: currentUser.uid,
@@ -277,17 +404,24 @@ export default function App() {
             createdAt: now,
             updatedAt: now
           });
-          showToast('Đã lưu công cụ vào Firebase Firestore!');
+          showToast(`Đã lưu: ${toolData.name}`);
         }
+        setLastSyncedAt(formatViTimestamp(new Date()));
       } catch (err) {
-        handleFirestoreError(err, toolData.id ? OperationType.UPDATE : OperationType.CREATE, `tools/${toolId}`);
+        handleFirestoreError(
+          err,
+          toolData.id ? OperationType.UPDATE : OperationType.CREATE,
+          `tools/${toolId}`
+        );
       } finally {
         setIsSyncing(false);
       }
     } else {
       if (toolData.id) {
-        setTools(prev => prev.map(t => (t.id === toolData.id ? { ...t, ...toolData } : t)));
-        showToast('Đã cập nhật công cụ!');
+        setTools((prev) =>
+          prev.map((t) => (t.id === toolData.id ? { ...t, ...toolData, updatedAt: now } : t))
+        );
+        showToast(`Đã cập nhật: ${toolData.name}`);
       } else {
         const newTool: ToolItem = {
           id: toolId,
@@ -298,42 +432,84 @@ export default function App() {
           icon: toolData.icon || 'link',
           isPinned: toolData.isPinned,
           clickCount: 1,
-          createdAt: now
+          createdAt: now,
+          updatedAt: now
         };
-        setTools(prev => [newTool, ...prev]);
-        showToast('Đã lưu công cụ! Đăng nhập để đồng bộ Firebase.');
+        setTools((prev) => [newTool, ...prev]);
+        showToast(`Đã lưu cục bộ: ${toolData.name}`);
       }
     }
   };
 
-  // Delete
-  const handleDeleteTool = async (id: string) => {
-    if (!confirm('Bạn có chắc muốn xóa công cụ này?')) return;
+  // Delete single tool (with custom confirmation dialog)
+  const requestDeleteTool = (id: string) => {
+    const target = tools.find((t) => t.id === id);
+    if (!target) return;
 
-    if (currentUser) {
-      try {
-        setIsSyncing(true);
-        await deleteDoc(doc(db, 'tools', id));
-        showToast('Đã xóa công cụ khỏi Firebase!');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `tools/${id}`);
-      } finally {
-        setIsSyncing(false);
+    setConfirmDialog({
+      title: 'Xóa liên kết?',
+      description: `Bạn có chắc muốn xóa "${target.name}" khỏi danh sách?`,
+      confirmLabel: 'Xóa liên kết',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            await deleteDoc(doc(db, 'tools', id));
+            showToast(`Đã xóa ${target.name}`);
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `tools/${id}`);
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setTools((prev) => prev.filter((t) => t.id !== id));
+          showToast(`Đã xóa ${target.name}`);
+        }
       }
-    } else {
-      setTools(prev => prev.filter(t => t.id !== id));
-      showToast('Đã xóa công cụ');
-    }
+    });
+  };
+
+  // Clear all tools
+  const requestClearAllTools = () => {
+    setConfirmDialog({
+      title: 'Xóa sạch toàn bộ liên kết?',
+      description: `Hành động này sẽ xóa toàn bộ ${tools.length} liên kết hiện có. Bạn nên xuất file JSON sao lưu trước khi xóa.`,
+      confirmLabel: 'Xóa tất cả',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            for (const tool of tools) {
+              await deleteDoc(doc(db, 'tools', tool.id));
+            }
+            showToast('Đã xóa toàn bộ liên kết trên Firebase');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, 'tools');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setTools([]);
+          showToast('Đã xóa toàn bộ liên kết');
+        }
+      }
+    });
   };
 
   // Copy link
   const handleCopyUrl = (url: string) => {
-    navigator.clipboard?.writeText(url);
-    showToast('Đã sao chép liên kết vào bộ nhớ tạm!');
+    triggerHaptic();
+    navigator.clipboard?.writeText(url).catch(() => {});
+    showToast('Đã sao chép liên kết');
   };
 
   // Share
   const handleShare = (tool: ToolItem) => {
+    triggerHaptic();
     if (navigator.share) {
       navigator.share({ title: tool.name, url: tool.url }).catch(() => {});
     } else {
@@ -341,19 +517,64 @@ export default function App() {
     }
   };
 
+  // Sync Now (records a snapshot & updates timestamp)
+  const handleSyncNow = () => {
+    triggerHaptic();
+    setLastSyncedAt('Vừa xong');
+    recordBackupSnapshot(tools, 'auto');
+    showToast('Đã đồng bộ dữ liệu lên Firebase');
+  };
+
   // Export JSON
   const handleExportBackup = () => {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(tools, null, 2));
+    triggerHaptic();
+    const dataStr =
+      'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(tools, null, 2));
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', `ToolHub_Firebase_Backup_${Date.now()}.json`);
+    downloadAnchor.setAttribute('download', `ToolHub_Backup_${Date.now()}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
-    showToast('Đã xuất file JSON sao lưu thành công!');
+    recordBackupSnapshot(tools, 'manual');
+    showToast(`Đã xuất sao lưu JSON (${tools.length} liên kết)`);
   };
 
-  // Import JSON & push to Firebase
+  // Restore snapshot or imported tools
+  const applyRestoredTools = async (restoredList: ToolItem[], label: string) => {
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        for (const item of restoredList) {
+          const docId =
+            item.id || `tool_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+          await setDoc(doc(db, 'tools', docId), {
+            userId: currentUser.uid,
+            name: item.name || 'Công cụ',
+            url: item.url || '',
+            label: item.label || 'Công cụ',
+            category: item.category || 'custom',
+            icon: item.icon || 'link',
+            isPinned: !!item.isPinned,
+            clickCount: Number(item.clickCount) || 0,
+            createdAt: item.createdAt || new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          });
+        }
+        setLastSyncedAt('Vừa xong');
+        showToast(`Đã khôi phục ${restoredList.length} liên kết (${label})`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'tools');
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      setTools(restoredList);
+      showToast(`Đã khôi phục ${restoredList.length} liên kết (${label})`);
+    }
+  };
+
+  // Import JSON file
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -364,64 +585,57 @@ export default function App() {
         const content = event.target?.result as string;
         const parsed = JSON.parse(content);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          if (currentUser) {
-            setIsSyncing(true);
-            for (const item of parsed) {
-              const docId = `tool_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-              await setDoc(doc(db, 'tools', docId), {
-                userId: currentUser.uid,
-                name: item.name || 'Công cụ',
-                url: item.url || '',
-                label: item.label || 'Công cụ',
-                category: item.category || 'custom',
-                icon: item.icon || 'link',
-                isPinned: !!item.isPinned,
-                clickCount: Number(item.clickCount) || 0,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString()
-              });
-            }
-            setIsSyncing(false);
-            showToast(`Đã đồng bộ ${parsed.length} công cụ lên Firebase!`);
-          } else {
-            setTools(parsed);
-            showToast(`Đã khôi phục ${parsed.length} công cụ!`);
-          }
-          setIsSettingsOpen(false);
+          await applyRestoredTools(parsed, 'tệp JSON');
         } else {
-          showToast('Tệp JSON không đúng định dạng!');
+          showToast('Tệp JSON không có liên kết hợp lệ.');
         }
       } catch {
-        showToast('Không thể đọc tệp sao lưu.');
+        showToast('Không thể đọc tệp sao lưu JSON.');
+      } finally {
+        e.target.value = '';
       }
     };
     reader.readAsText(file);
   };
 
-  // Filtered tools
-  const pinnedTools = useMemo(() => {
-    return tools.filter(t => t.isPinned);
-  }, [tools]);
+  // Restore from local history entry
+  const handleRestoreFromHistory = (record: BackupRecord) => {
+    setConfirmDialog({
+      title: 'Khôi phục bản sao lưu?',
+      description: `Khôi phục ${record.count} liên kết từ bản lưu lúc ${record.timestamp}?`,
+      confirmLabel: 'Khôi phục',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        await applyRestoredTools(record.snapshot, record.timestamp);
+      }
+    });
+  };
+
+  // Context menu opener
+  const handleOpenContextMenu = (e: React.MouseEvent, tool: ToolItem) => {
+    setContextMenuState({
+      tool,
+      position: { x: e.clientX, y: e.clientY }
+    });
+  };
+
+  // Derived lists
+  const pinnedTools = useMemo(() => tools.filter((t) => t.isPinned), [tools]);
 
   const filteredTools = useMemo(() => {
-    const list = tools.filter(tool => {
-      // Tab filter
-      if (bottomTab === 'pinned' && !tool.isPinned) return false;
-
-      // Category filter
+    const list = tools.filter((tool) => {
       if (selectedCategory !== 'all' && tool.category !== selectedCategory) {
         return false;
       }
-
-      // Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
-        const matchName = tool.name?.toLowerCase().includes(q);
-        const matchLabel = tool.label?.toLowerCase().includes(q);
-        const matchUrl = tool.url?.toLowerCase().includes(q);
-        return matchName || matchLabel || matchUrl;
+        return (
+          tool.name?.toLowerCase().includes(q) ||
+          tool.label?.toLowerCase().includes(q) ||
+          tool.url?.toLowerCase().includes(q) ||
+          (CATEGORY_NAMES[tool.category] || tool.category).toLowerCase().includes(q)
+        );
       }
-
       return true;
     });
 
@@ -431,21 +645,31 @@ export default function App() {
     if (sortBy === 'clicks') {
       return [...list].sort((a, b) => (b.clickCount || 0) - (a.clickCount || 0));
     }
-    // recent
     return [...list].sort((a, b) => {
       const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return timeB - timeA;
     });
-  }, [tools, bottomTab, selectedCategory, searchQuery, sortBy]);
+  }, [tools, selectedCategory, searchQuery, sortBy]);
+
+  const filteredFavorites = useMemo(() => {
+    if (!favSearchQuery.trim()) return pinnedTools;
+    const q = favSearchQuery.toLowerCase().trim();
+    return pinnedTools.filter(
+      (tool) =>
+        tool.name?.toLowerCase().includes(q) ||
+        tool.label?.toLowerCase().includes(q) ||
+        tool.url?.toLowerCase().includes(q)
+    );
+  }, [pinnedTools, favSearchQuery]);
 
   // Dynamic category counts
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: tools.length };
-    customCategories.forEach(cat => {
+    customCategories.forEach((cat) => {
       counts[cat] = 0;
     });
-    tools.forEach(t => {
+    tools.forEach((t) => {
       if (t.category) {
         counts[t.category] = (counts[t.category] || 0) + 1;
       }
@@ -454,249 +678,451 @@ export default function App() {
   }, [tools, customCategories]);
 
   const availableCategories = useMemo(() => {
-    const keys = Object.keys(categoryCounts).filter(k => k !== 'all');
+    const keys = Object.keys(categoryCounts).filter((k) => k !== 'all');
     return ['all', ...keys];
   }, [categoryCounts]);
 
-  return (
-    <div className="min-h-full font-sans text-slate-800 dark:text-slate-100 antialiased selection:bg-blue-100 selection:text-blue-900 bg-gradient-to-br from-[#f3f6fc] via-[#f7f9fd] to-[#eef3fb] dark:from-[#0f1422] dark:via-[#131929] dark:to-[#0c101c] relative min-h-screen flex flex-col transition-colors">
-      {/* Ambient Radial Glows (Mesh Background for Liquid Glass Effect) */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div className="absolute -top-24 -left-20 w-96 h-96 bg-blue-300/25 dark:bg-blue-600/10 rounded-full blur-3xl"></div>
-        <div className="absolute top-1/4 -right-28 w-96 h-96 bg-indigo-200/30 dark:bg-indigo-600/10 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-10 left-1/3 w-[500px] h-[350px] bg-sky-200/20 dark:bg-sky-600/10 rounded-full blur-3xl"></div>
-      </div>
+  const categoryNamesPreview = useMemo(() => {
+    return availableCategories
+      .filter((k) => k !== 'all')
+      .map((k) => CATEGORY_NAMES[k] || k)
+      .join(', ');
+  }, [availableCategories]);
 
-      {/* Offline Status Banner */}
+  const handleAddCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    if (!customCategories.includes(trimmed)) {
+      const updated = [...customCategories, trimmed];
+      setCustomCategories(updated);
+      localStorage.setItem('toolhub_custom_categories_v1', JSON.stringify(updated));
+    }
+    setSelectedCategory(trimmed);
+    setNewCategoryName('');
+    showToast(`Đã thêm nhóm "${trimmed}"`);
+  };
+
+  const handleRemoveCustomCategory = (catId: string) => {
+    const updated = customCategories.filter((c) => c !== catId);
+    setCustomCategories(updated);
+    localStorage.setItem('toolhub_custom_categories_v1', JSON.stringify(updated));
+    if (selectedCategory === catId) {
+      setSelectedCategory('all');
+    }
+    showToast(`Đã xóa nhóm "${CATEGORY_NAMES[catId] || catId}"`);
+  };
+
+  return (
+    <div className="min-h-screen w-full bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background flex flex-col transition-colors duration-150">
+      {/* Offline Banner */}
       <OfflineIndicator />
 
-      {/* Top Header Bar */}
+      {/* Hidden File Input for JSON Import */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        accept=".json"
+        className="hidden"
+        onChange={handleImportFile}
+      />
+
+      {/* Sticky Minimalist Header */}
       <HeaderBar
         onOpenAddModal={() => {
           setEditingTool(null);
           setIsAddModalOpen(true);
         }}
-        onFocusSearch={() => {
-          searchInputRef.current?.focus();
-        }}
         isDark={isDark}
-        onToggleTheme={() => setIsDark(!isDark)}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
         currentUser={currentUser}
         onLogin={handleLogin}
-        onLogout={handleLogout}
         isSyncing={isSyncing}
-        currentTab={bottomTab}
-        onSelectTab={setBottomTab}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        currentTab={activeTab}
+        onSelectTab={setActiveTab}
         pinnedCount={pinnedTools.length}
-        onExportBackup={handleExportBackup}
       />
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-3 space-y-3.5 flex-1 w-full relative z-10 pb-28 md:pb-10">
-        {/* Header Filter Bar (Super-compact Single Row Layout) */}
-        <section className="glass-panel rounded-xl p-2.5 sm:px-3.5 sm:py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          {/* Search Bar (Liquid Glass Micro) */}
-          <div className="relative w-full md:w-80 shrink-0">
-            <div className="pointer-events-none absolute inset-y-0 left-0 pl-2.5 flex items-center text-slate-400">
-              <span className="material-symbols-outlined text-[17px]">search</span>
-            </div>
-            <input
-              ref={searchInputRef}
-              className="block w-full rounded-lg border border-white/80 dark:border-white/10 bg-white/70 dark:bg-white/10 py-1.5 pl-8 pr-16 text-xs text-slate-800 dark:text-white placeholder:text-slate-400 shadow-inner backdrop-blur-md focus:border-blue-500 focus:bg-white dark:focus:bg-[#1a2233] focus:outline-none focus:ring-1 focus:ring-blue-400 transition"
-              placeholder="Tìm công cụ, tên miền, nhãn..."
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            <div className="absolute inset-y-0 right-0 flex py-1 pr-1.5 items-center">
-              {searchQuery ? (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
-                  type="button"
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[96px] md:pb-10 flex flex-col gap-5">
+        {/* VIEW 1: TẤT CẢ (HOME) */}
+        {activeTab === 'tools' && (
+          <>
+            {/* Search & Category Pills */}
+            <section aria-label="Tìm kiếm và phân loại" className="flex flex-col gap-3">
+              <div className="flex flex-col md:flex-row md:items-center gap-3">
+                <form
+                  role="search"
+                  onSubmit={(e) => e.preventDefault()}
+                  className="flex items-center w-full md:w-[340px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
                 >
-                  <span className="material-symbols-outlined text-[15px]">close</span>
-                </button>
-              ) : (
-                <kbd className="inline-flex items-center rounded border border-slate-200/70 dark:border-white/10 bg-white/80 dark:bg-white/10 px-1 py-0.2 font-mono text-[10px] text-slate-400 pointer-events-none">
-                  Ctrl K
-                </kbd>
-              )}
-            </div>
-          </div>
-
-          {/* Category Filter Pills (Ultra-dense) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {availableCategories.map(cat => {
-              const label = CATEGORY_NAMES[cat] || cat;
-              const count = categoryCounts[cat] || 0;
-              const isSelected = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg whitespace-nowrap transition cursor-pointer active:scale-95 ${
-                    isSelected
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/25'
-                      : 'glass-chip text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-200'
-                  }`}
-                  type="button"
-                >
-                  <span>{label}</span>
-                  <span className={`text-[10px] ml-1 font-normal ${isSelected ? 'opacity-85' : 'text-slate-400 dark:text-slate-500'}`}>
-                    {count}
+                  <span
+                    className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
+                    aria-hidden="true"
+                  >
+                    search
                   </span>
-                </button>
-              );
-            })}
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    aria-label="Tìm công cụ hoặc tên miền"
+                    placeholder="Tìm công cụ, tên miền..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-transparent border-0 p-0 text-[14px] leading-[20px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:ring-0"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Xóa tìm kiếm"
+                      className="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface ml-1 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">close</span>
+                    </button>
+                  ) : (
+                    <kbd className="hidden md:inline-flex items-center rounded-[6px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-background dark:bg-dark-background px-1.5 py-0.5 font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0 ml-2">
+                      Ctrl K
+                    </kbd>
+                  )}
+                </form>
 
-            {/* Thêm nhóm button */}
-            <button
-              onClick={() => {
-                setNewCategoryName('');
-                setIsAddCategoryModalOpen(true);
-              }}
-              className="px-2 py-1 text-xs font-medium rounded-lg border border-dashed border-blue-300 dark:border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/40 flex items-center gap-0.5 transition whitespace-nowrap cursor-pointer active:scale-95"
-              type="button"
-              title="Thêm nhóm phân loại mới"
+                {/* Horizontal Category Pills */}
+                <div
+                  className="-mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-2 overflow-x-auto no-scrollbar flex-1"
+                  role="tablist"
+                  aria-label="Nhóm phân loại"
+                >
+                  {availableCategories.map((cat) => {
+                    const label = CATEGORY_NAMES[cat] || cat;
+                    const count = categoryCounts[cat] || 0;
+                    const isSelected = selectedCategory === cat;
+
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedCategory(cat)}
+                        className={`inline-flex items-center px-3 py-1 rounded-full text-[13px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                          isSelected
+                            ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                            : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                        }`}
+                      >
+                        <span className="tabular-nums">
+                          {label} ({count})
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewCategoryName('');
+                      setIsCategoryModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-light-surface dark:bg-dark-surface border border-dashed border-light-outline dark:border-dark-outline text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary dark:hover:border-dark-primary text-[13px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      add
+                    </span>
+                    <span>Nhóm</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Pinned Quick Access */}
+            {!searchQuery && selectedCategory === 'all' && pinnedTools.length > 0 && (
+              <PinnedQuickBar
+                pinnedTools={pinnedTools}
+                onOpenTool={handleOpenTool}
+                onCopyUrl={handleCopyUrl}
+                onContextMenu={handleOpenContextMenu}
+                openInNewTab={openInNewTab}
+              />
+            )}
+
+            {/* All Links List / Grid */}
+            <section aria-labelledby="all-links-heading" className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2
+                    id="all-links-heading"
+                    className="text-[13px] font-semibold leading-[18px] tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    {selectedCategory === 'all'
+                      ? 'Tất cả liên kết'
+                      : CATEGORY_NAMES[selectedCategory] || selectedCategory}
+                  </h2>
+                  <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    {filteredTools.length} mục
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="hidden md:inline text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Chuột phải để tùy chọn
+                  </span>
+                  <span className="md:hidden text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Vuốt trái để sửa, xóa
+                  </span>
+                  {tools.length > 1 && (
+                    <select
+                      aria-label="Sắp xếp liên kết"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as 'recent' | 'clicks' | 'az')}
+                      className="hidden sm:block bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[8px] py-1 pl-2.5 pr-6 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none cursor-pointer"
+                    >
+                      <option value="recent">Mới nhất</option>
+                      <option value="clicks">Dùng nhiều</option>
+                      <option value="az">Tên A–Z</option>
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              {filteredTools.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 md:gap-3">
+                  {filteredTools.map((tool) => (
+                    <ToolCardItem
+                      key={tool.id}
+                      tool={tool}
+                      onOpenTool={handleOpenTool}
+                      onTogglePin={handleTogglePin}
+                      onEdit={(t) => {
+                        setEditingTool(t);
+                        setIsAddModalOpen(true);
+                      }}
+                      onDelete={requestDeleteTool}
+                      onContextMenu={handleOpenContextMenu}
+                      isSwipedOpen={swipedToolId === tool.id}
+                      onSwipeOpenChange={setSwipedToolId}
+                      openInNewTab={openInNewTab}
+                      onHaptic={triggerHaptic}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] py-10 px-6 text-center flex flex-col items-center justify-center gap-2.5">
+                  <span className="inline-flex items-center justify-center w-11 h-11 rounded-[12px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container">
+                    <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                      {searchQuery ? 'search_off' : 'add_link'}
+                    </span>
+                  </span>
+                  <div className="max-w-xs">
+                    <h3 className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                      {searchQuery ? 'Không tìm thấy liên kết' : 'Chưa có liên kết nào'}
+                    </h3>
+                    <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 leading-relaxed">
+                      {searchQuery
+                        ? 'Thử tìm với từ khóa khác hoặc tạo liên kết mới.'
+                        : 'Thêm đường dẫn tra cứu bảo hành, bảng giá thu cũ hoặc tài liệu nội bộ để mở chỉ với một chạm.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTool(null);
+                      setIsAddModalOpen(true);
+                    }}
+                    className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-medium hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      add
+                    </span>
+                    <span>Thêm liên kết mới</span>
+                  </button>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {/* VIEW 2: YÊU THÍCH (FAVORITES / PINNED) */}
+        {activeTab === 'pinned' && (
+          <div className="w-full max-w-4xl mx-auto flex flex-col gap-5">
+            <form
+              role="search"
+              onSubmit={(e) => e.preventDefault()}
+              className="flex items-center w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
             >
-              <span className="material-symbols-outlined text-[14px]">add</span>
-              <span>Thêm nhóm</span>
-            </button>
-          </div>
+              <span
+                className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
+                aria-hidden="true"
+              >
+                search
+              </span>
+              <input
+                ref={searchInputRef}
+                type="search"
+                aria-label="Tìm trong mục yêu thích"
+                placeholder="Tìm trong yêu thích..."
+                value={favSearchQuery}
+                onChange={(e) => setFavSearchQuery(e.target.value)}
+                className="w-full bg-transparent border-0 p-0 text-[14px] leading-[20px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:ring-0"
+              />
+              {favSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setFavSearchQuery('')}
+                  aria-label="Xóa tìm kiếm"
+                  className="text-light-on-surface-variant dark:text-dark-on-surface-variant ml-1 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              )}
+            </form>
 
-          {/* Firestore Mini Indicator */}
-          <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 border-l border-slate-200/60 dark:border-white/10 pl-3">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            <span>
-              {currentUser ? 'Firestore: ' : 'Bộ nhớ: '}
-              <strong className="text-slate-800 dark:text-white font-semibold">{tools.length} công cụ</strong>
-            </span>
-          </div>
-        </section>
+            <section aria-labelledby="favorites-heading" className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="material-symbols-outlined fill text-[16px] text-light-primary dark:text-dark-primary"
+                    aria-hidden="true"
+                  >
+                    favorite
+                  </span>
+                  <h1
+                    id="favorites-heading"
+                    className="text-[13px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    Liên kết yêu thích
+                  </h1>
+                </div>
+                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  {filteredFavorites.length} mục
+                </span>
+              </div>
 
-        {/* Quick Access Section (Ghim truy cập nhanh) */}
-        {!searchQuery && selectedCategory === 'all' && bottomTab !== 'pinned' && pinnedTools.length > 0 && (
-          <PinnedQuickBar
-            pinnedTools={pinnedTools}
-            onOpenTool={handleOpenTool}
-            onCopyUrl={handleCopyUrl}
+              {filteredFavorites.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3">
+                  {filteredFavorites.map((tool) => (
+                    <ToolCardItem
+                      key={tool.id}
+                      tool={tool}
+                      variant="favorite"
+                      onOpenTool={handleOpenTool}
+                      onTogglePin={handleTogglePin}
+                      onEdit={(t) => {
+                        setEditingTool(t);
+                        setIsAddModalOpen(true);
+                      }}
+                      onDelete={requestDeleteTool}
+                      onContextMenu={handleOpenContextMenu}
+                      isSwipedOpen={swipedToolId === tool.id}
+                      onSwipeOpenChange={setSwipedToolId}
+                      openInNewTab={openInNewTab}
+                      onHaptic={triggerHaptic}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center py-10 px-6 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] gap-2">
+                  <span
+                    className="material-symbols-outlined text-[32px] text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    favorite_border
+                  </span>
+                  <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    {favSearchQuery ? 'Không tìm thấy liên kết yêu thích' : 'Chưa có liên kết yêu thích'}
+                  </p>
+                  <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-xs">
+                    Vuốt trái trên điện thoại hoặc chuột phải trên máy tính để ghim công cụ vào mục yêu thích.
+                  </p>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* VIEW 3: SAO LƯU (BACKUP & SYNC) */}
+        {activeTab === 'backup' && (
+          <BackupView
+            currentUser={currentUser}
+            isSyncing={isSyncing}
+            lastSyncedAt={lastSyncedAt}
+            toolsCount={tools.length}
+            categoriesCount={Math.max(0, availableCategories.length - 1)}
+            pinnedCount={pinnedTools.length}
+            onSyncNow={handleSyncNow}
+            onLogin={handleLogin}
+            onExportBackup={handleExportBackup}
+            onTriggerImport={() => fileInputRef.current?.click()}
+            backupHistory={backupHistory}
+            onRestoreBackup={handleRestoreFromHistory}
           />
         )}
 
-        {/* All Links Directory Section */}
-        <section className="space-y-2" data-purpose="link-directory">
-          <div className="flex items-center justify-between px-0.5">
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                {bottomTab === 'pinned' ? 'Các liên kết đã ghim' : 'Tất cả liên kết'}
-              </h2>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-white/80 dark:bg-white/10 border border-white/90 dark:border-white/10 text-slate-600 dark:text-slate-300">
-                {filteredTools.length} mục
-              </span>
-            </div>
-
-            {/* View Sorting Controls */}
-            <div className="flex items-center gap-1.5 text-[11px]">
-              <span className="text-slate-400 dark:text-slate-500 hidden sm:inline">Sắp xếp:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="border border-white/80 dark:border-white/10 bg-white/60 dark:bg-white/10 rounded-md py-0.5 pl-2 pr-6 text-[11px] font-medium text-slate-700 dark:text-slate-200 focus:ring-0 focus:outline-none cursor-pointer"
-              >
-                <option value="recent">Mới cập nhật</option>
-                <option value="clicks">Lượt truy cập</option>
-                <option value="az">Tên A-Z</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Links Grid: High-Density 3-Column PC Layout */}
-          {filteredTools.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {filteredTools.map(tool => (
-                <ToolCardItem
-                  key={tool.id}
-                  tool={tool}
-                  onOpenTool={handleOpenTool}
-                  onTogglePin={handleTogglePin}
-                  onEdit={(t) => {
-                    setEditingTool(t);
-                    setIsAddModalOpen(true);
-                  }}
-                  onDelete={handleDeleteTool}
-                  onCopyUrl={handleCopyUrl}
-                  onShare={handleShare}
-                />
-              ))}
-            </div>
-          ) : (
-            /* Modern Friendly Empty State */
-            <div className="glass-panel rounded-2xl p-10 text-center flex flex-col items-center justify-center space-y-3 my-4">
-              <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-500/20">
-                <span className="material-symbols-outlined text-[28px]">
-                  {searchQuery ? 'search_off' : 'add_link'}
-                </span>
-              </div>
-              <div className="max-w-sm">
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                  {searchQuery ? 'Không tìm thấy kết quả phù hợp' : 'Chưa có công cụ nào trong mục này'}
-                </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {searchQuery
-                    ? `Thử tìm kiếm với từ khóa khác hoặc tạo mới liên kết.`
-                    : 'Bắt đầu thêm các đường link công cụ yêu thích. Dữ liệu sẽ tự động lưu và đồng bộ Firebase.'}
-                </p>
-              </div>
-              <div className="pt-1 flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    setEditingTool(null);
-                    setIsAddModalOpen(true);
-                  }}
-                  className="liquid-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer active:scale-95 transition"
-                  type="button"
-                >
-                  <span className="material-symbols-outlined text-[16px]">add</span>
-                  <span>Tạo liên kết mới ngay</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
+        {/* VIEW 4: CÀI ĐẶT (SETTINGS) */}
+        {activeTab === 'settings' && (
+          <SettingsView
+            currentUser={currentUser}
+            onLogin={handleLogin}
+            onLogout={handleLogout}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+            openInNewTab={openInNewTab}
+            onToggleOpenInNewTab={() => {
+              setOpenInNewTab((prev) => {
+                const next = !prev;
+                localStorage.setItem('toolhub_open_new_tab_v1', String(next));
+                showToast(next ? 'Đã bật mở liên kết trong tab mới' : 'Đã tắt mở trong tab mới');
+                return next;
+              });
+            }}
+            hapticEnabled={hapticEnabled}
+            onToggleHaptic={() => {
+              setHapticEnabled((prev) => {
+                const next = !prev;
+                localStorage.setItem('toolhub_haptic_v1', String(next));
+                showToast(next ? 'Đã bật rung phản hồi' : 'Đã tắt rung phản hồi');
+                return next;
+              });
+            }}
+            categoryNamesPreview={categoryNamesPreview || 'Bảo hành, Giá thu cũ, Nghiệp vụ'}
+            onOpenCategoryManager={() => {
+              setNewCategoryName('');
+              setIsCategoryModalOpen(true);
+            }}
+            toolsCount={tools.length}
+            onRequestClearAll={requestClearAllTools}
+          />
+        )}
       </main>
 
-      {/* Simple Footer (Ultra-thin Liquid Style) */}
-      <footer className="border-t border-white/60 dark:border-white/10 bg-white/50 dark:bg-[#101524]/60 backdrop-blur-md py-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400 relative z-10">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            <span>ToolHub • Đồng bộ Firestore đám mây thời gian thực</span>
-          </div>
-          <p>© 2025 ToolHub Workspace. Thiết kế tối giản, kính lỏng &amp; tốc độ cao.</p>
-        </div>
-      </footer>
-
-      {/* Floating Glassmorphic Bottom Navigation Bar (Mobile Only) */}
+      {/* Mobile-Only Fixed Bottom Navigation Bar */}
       <BottomNavBar
-        currentTab={bottomTab}
-        onSelectTab={(tab) => {
-          if (tab === 'settings') {
-            setIsSettingsOpen(true);
-          } else {
-            setBottomTab(tab);
-          }
-        }}
+        currentTab={activeTab}
+        onSelectTab={setActiveTab}
         onOpenAddModal={() => {
           setEditingTool(null);
           setIsAddModalOpen(true);
         }}
-        onExportBackup={handleExportBackup}
         pinnedCount={pinnedTools.length}
       />
 
-      {/* Add / Edit Tool Modal */}
+      {/* PC Right-Click Context Menu */}
+      <ContextMenu
+        tool={contextMenuState?.tool ?? null}
+        position={contextMenuState?.position ?? null}
+        onClose={() => setContextMenuState(null)}
+        onOpen={handleOpenTool}
+        onCopyUrl={handleCopyUrl}
+        onShare={handleShare}
+        onTogglePin={handleTogglePin}
+        onEdit={(t) => {
+          setEditingTool(t);
+          setIsAddModalOpen(true);
+        }}
+        onDelete={requestDeleteTool}
+        openInNewTab={openInNewTab}
+      />
+
+      {/* Add / Edit Link Modal */}
       <AddToolModal
         isOpen={isAddModalOpen}
         onClose={() => {
@@ -704,243 +1130,161 @@ export default function App() {
           setEditingTool(null);
         }}
         onSave={handleSaveTool}
+        onDelete={requestDeleteTool}
         editingTool={editingTool}
-        availableCategories={availableCategories.map(cat => ({
+        availableCategories={availableCategories.map((cat) => ({
           id: cat,
           name: CATEGORY_NAMES[cat] || cat
         }))}
         defaultCategory={selectedCategory}
+        isSignedIn={!!currentUser}
       />
 
-      {/* Modal Tạo nhóm phân loại mới */}
-      {isAddCategoryModalOpen && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#131b2e]/50 backdrop-blur-xs p-4 animate-fade-in"
-          onClick={() => setIsAddCategoryModalOpen(false)}
+      {/* Category Manager Modal */}
+      {isCategoryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
+          onClick={() => setIsCategoryModalOpen(false)}
         >
-          <div 
-            className="w-full max-w-sm bg-white dark:bg-[#1c2336] rounded-2xl p-5 shadow-2xl flex flex-col gap-3.5"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cat-modal-title"
+            className="w-full max-w-sm bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] p-5 shadow-xl flex flex-col gap-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-1 border-b border-black/[0.04] dark:border-white/[0.06]">
+            <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-[20px]">create_new_folder</span>
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">Tạo nhóm phân loại mới</h4>
+                <span className="material-symbols-outlined text-light-primary dark:text-dark-primary text-[20px]">
+                  create_new_folder
+                </span>
+                <h3
+                  id="cat-modal-title"
+                  className="font-semibold text-[14px] text-light-on-surface dark:text-dark-on-surface"
+                >
+                  Quản lý nhóm phân loại
+                </h3>
               </div>
-              <button 
-                onClick={() => setIsAddCategoryModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#737686] hover:bg-slate-100 dark:hover:bg-white/10"
+              <button
                 type="button"
+                aria-label="Đóng"
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
 
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Tạo nhóm phân loại tùy chỉnh để sắp xếp các công cụ (ví dụ: Sim ghép, Tra IMEI, Phần cứng, Bảng giá...).
-            </p>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = newCategoryName.trim();
-                if (!trimmed) return;
-                if (!customCategories.includes(trimmed)) {
-                  const updated = [...customCategories, trimmed];
-                  setCustomCategories(updated);
-                  localStorage.setItem('toolhub_custom_categories_v1', JSON.stringify(updated));
-                }
-                setSelectedCategory(trimmed);
-                setIsAddCategoryModalOpen(false);
-                setNewCategoryName('');
-                showToast(`Đã thêm nhóm: "${trimmed}"`);
-              }}
-              className="flex flex-col gap-3"
-            >
+            <form onSubmit={handleAddCategory} className="flex items-center gap-2">
               <input
                 type="text"
                 autoFocus
                 placeholder="Nhập tên nhóm mới..."
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-slate-100 dark:bg-white/10 text-sm text-slate-900 dark:text-white focus:bg-white dark:focus:bg-[#1a2233] focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all"
+                className="flex-1 bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
               />
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setIsAddCategoryModalOpen(false)}
-                  className="h-9 px-3.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={!newCategoryName.trim()}
-                  className="h-9 px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold shadow-xs hover:bg-blue-700 disabled:opacity-50 cursor-pointer transition-all"
-                >
-                  Tạo nhóm ngay
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={!newCategoryName.trim()}
+                className="px-3.5 py-2 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-medium disabled:opacity-45 cursor-pointer shrink-0"
+              >
+                Thêm
+              </button>
             </form>
+
+            <div className="flex flex-col divide-y divide-light-outline-variant dark:divide-dark-outline-variant max-h-56 overflow-y-auto border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px]">
+              {availableCategories
+                .filter((k) => k !== 'all')
+                .map((cat) => {
+                  const count = categoryCounts[cat] || 0;
+                  const canDelete = count === 0 && customCategories.includes(cat);
+                  return (
+                    <div
+                      key={cat}
+                      className="px-3 py-2.5 flex items-center justify-between gap-2 text-[13px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-medium text-light-on-surface dark:text-dark-on-surface truncate">
+                          {CATEGORY_NAMES[cat] || cat}
+                        </span>
+                        <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                          ({count})
+                        </span>
+                      </div>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCustomCategory(cat)}
+                          aria-label={`Xóa nhóm ${CATEGORY_NAMES[cat] || cat}`}
+                          className="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[17px]">delete</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Settings Modal (Cài đặt & Dữ liệu) */}
-      {isSettingsOpen && (
-        <div 
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#131b2e]/50 backdrop-blur-xs transition-opacity p-0 sm:p-4"
-          onClick={() => setIsSettingsOpen(false)}
+      {/* Custom Confirmation Dialog (replaces native confirm()) */}
+      {confirmDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
+          onClick={() => setConfirmDialog(null)}
         >
-          <div 
-            className="w-full sm:max-w-md bg-white dark:bg-[#1c2336] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4 max-h-[90vh]"
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-dialog-title"
+            className="w-full max-w-sm bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] p-5 shadow-xl flex flex-col gap-3"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-1 border-b border-black/[0.04] dark:border-white/[0.06]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-[22px]">tune</span>
-                <h3 className="font-bold text-base text-slate-900 dark:text-white">Cài đặt &amp; Dữ liệu</h3>
-              </div>
-              <button 
-                onClick={() => setIsSettingsOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[#737686] hover:bg-slate-100 dark:hover:bg-white/10"
-                type="button"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
-            {/* Auth status block inside Settings */}
-            <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-white/10 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {currentUser?.photoURL ? (
-                  <img src={currentUser.photoURL} alt="Avatar" className="w-8 h-8 rounded-full object-cover shrink-0" />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-blue-600/15 flex items-center justify-center text-blue-600 shrink-0">
-                    <span className="material-symbols-outlined text-[20px]">person</span>
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                    {currentUser ? (currentUser.displayName || 'Tài khoản Google') : 'Chưa đăng nhập'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    {currentUser ? currentUser.email : 'Đăng nhập để đồng bộ Firebase'}
-                  </div>
-                </div>
-              </div>
-
-              {currentUser ? (
-                <button
-                  onClick={handleLogout}
-                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-white/10 text-xs font-semibold text-red-600 dark:text-red-400 border border-black/[0.04] dark:border-white/10 shadow-2xs hover:bg-red-50 cursor-pointer"
-                  type="button"
-                >
-                  Đăng xuất
-                </button>
-              ) : (
-                <button
-                  onClick={handleLogin}
-                  className="px-3 py-1.5 rounded-xl bg-blue-600 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700 cursor-pointer"
-                  type="button"
-                >
-                  Đăng nhập
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2">
-              {/* PWA Install Button */}
-              <PWAInstallButton variant="settings" />
-
-              {/* Export */}
+            <h3
+              id="confirm-dialog-title"
+              className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+            >
+              {confirmDialog.title}
+            </h3>
+            <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
+              {confirmDialog.description}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
               <button
-                onClick={handleExportBackup}
-                className="w-full p-3 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-between hover:bg-slate-200/70 text-left transition-colors cursor-pointer"
                 type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:opacity-90 cursor-pointer"
               >
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-blue-600 dark:text-blue-400">download</span>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">Xuất file JSON sao lưu</div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Lưu toàn bộ {tools.length} liên kết về máy</div>
-                  </div>
-                </div>
-                <span className="text-xs text-blue-600 dark:text-blue-400 font-semibold">Tải về</span>
+                Hủy
               </button>
-
-              {/* Import */}
-              <input 
-                type="file" 
-                ref={fileInputRef} 
-                accept=".json" 
-                className="hidden" 
-                onChange={handleImportFile} 
-              />
               <button
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full p-3 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-between hover:bg-slate-200/70 text-left transition-colors cursor-pointer"
                 type="button"
+                onClick={() => confirmDialog.onConfirm()}
+                className={`px-4 py-2 rounded-[10px] text-[13px] font-medium text-white hover:opacity-95 cursor-pointer ${
+                  confirmDialog.destructive
+                    ? 'bg-delete-red'
+                    : 'bg-light-primary dark:bg-dark-primary dark:text-dark-on-primary'
+                }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-emerald-600 dark:text-emerald-400">upload_file</span>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">Nhập từ file JSON</div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Khôi phục dữ liệu hoặc tải lên Firebase</div>
-                  </div>
-                </div>
-                <span className="text-xs text-emerald-600 font-semibold">Chọn file</span>
-              </button>
-
-              {/* Clear */}
-              <button
-                onClick={async () => {
-                  if (confirm('Xóa sạch toàn bộ các liên kết?')) {
-                    if (currentUser) {
-                      try {
-                        setIsSyncing(true);
-                        for (const tool of tools) {
-                          await deleteDoc(doc(db, 'tools', tool.id));
-                        }
-                        showToast('Đã xóa sạch công cụ trên Firebase!');
-                      } catch (err) {
-                        handleFirestoreError(err, OperationType.DELETE, 'tools');
-                      } finally {
-                        setIsSyncing(false);
-                      }
-                    } else {
-                      setTools([]);
-                      showToast('Đã xóa toàn bộ công cụ!');
-                    }
-                    setIsSettingsOpen(false);
-                  }
-                }}
-                className="w-full p-3 rounded-xl bg-red-50 dark:bg-red-950/30 flex items-center justify-between hover:bg-red-100 dark:hover:bg-red-950/50 text-left transition-colors cursor-pointer"
-                type="button"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-red-600">delete_sweep</span>
-                  <div>
-                    <div className="text-xs font-bold text-red-600">Xóa sạch toàn bộ</div>
-                    <div className="text-[11px] text-slate-500">Làm trống danh sách để bắt đầu lại</div>
-                  </div>
-                </div>
-                <span className="text-xs text-red-600 font-semibold">Xóa hết</span>
+                {confirmDialog.confirmLabel}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Toast Notification */}
-      <div 
-        className={`fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-semibold shadow-lg flex items-center gap-2 transition-all duration-300 pointer-events-none ${
-          toastMessage ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
+      {/* Minimalist Pill Toast Feedback */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={`fixed bottom-[84px] md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-light-on-surface dark:bg-dark-on-surface text-light-surface dark:text-dark-surface text-[13px] font-medium shadow-lg pointer-events-none whitespace-nowrap transition-opacity duration-150 ${
+          toastMessage ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        <span className="material-symbols-outlined text-[18px] text-emerald-400">check_circle</span>
-        <span>{toastMessage}</span>
+        {toastMessage}
       </div>
     </div>
   );

@@ -1,52 +1,61 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ToolItem } from '../types';
 
 interface AddToolModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (toolData: Omit<ToolItem, 'id' | 'clickCount'> & { id?: string }) => void;
+  onDelete?: (id: string) => void;
   editingTool?: ToolItem | null;
   availableCategories?: { id: string; name: string }[];
   defaultCategory?: string;
+  isSignedIn?: boolean;
 }
 
 const AVAILABLE_ICONS = [
-  'link', 'shield', 'sell', 'smartphone', 'brush', 'code', 'menu_book', 'api', 'monitoring', 'folder',
-  'build', 'shopping_bag', 'receipt_long', 'support_agent', 'cloud', 'security'
+  { id: 'verified_user', label: 'Bảo hành' },
+  { id: 'sell', label: 'Bảng giá' },
+  { id: 'smartphone', label: 'Điện thoại' },
+  { id: 'currency_exchange', label: 'Thu cũ' },
+  { id: 'build', label: 'Kỹ thuật' },
+  { id: 'devices', label: 'Thiết bị' },
+  { id: 'link', label: 'Liên kết' },
+  { id: 'shield', label: 'Bảo mật' },
+  { id: 'menu_book', label: 'Tài liệu' },
+  { id: 'code', label: 'Mã nguồn' },
+  { id: 'shopping_bag', label: 'Bán hàng' },
+  { id: 'folder', label: 'Thư mục' }
 ];
 
 export const AddToolModal: React.FC<AddToolModalProps> = ({
   isOpen,
   onClose,
   onSave,
+  onDelete,
   editingTool,
   availableCategories = [],
-  defaultCategory
+  defaultCategory,
+  isSignedIn = false
 }) => {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
   const [category, setCategory] = useState('warranty');
-  const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [isAddingCustomCategory, setIsAddingCustomCategory] = useState(false);
   const [customCategoryInput, setCustomCategoryInput] = useState('');
-  const [icon, setIcon] = useState('link');
+  const [icon, setIcon] = useState('verified_user');
   const [isPinned, setIsPinned] = useState(false);
   const [error, setError] = useState('');
 
-  // Built-in starter categories
-  const baseCategories = [
-    { id: 'warranty', name: 'Bảo hành (Xiaomi, Samsung, Apple...)' },
-    { id: 'trade_in', name: 'Giá thu cũ (CellphoneS, TGDĐ...)' },
-    { id: 'tech', name: 'Kỹ thuật / ROM / IMEI' },
-    { id: 'accessories', name: 'Phụ kiện & Linh kiện' },
-    { id: 'tools', name: 'Công cụ tiện ích' }
-  ];
-
-  // Merge availableCategories from tools without duplicate IDs
-  const mergedCategories = React.useMemo(() => {
+  const mergedCategories = useMemo(() => {
+    const base = [
+      { id: 'warranty', name: 'Bảo hành' },
+      { id: 'trade_in', name: 'Giá thu cũ' },
+      { id: 'tech', name: 'Nghiệp vụ' }
+    ];
     const map = new Map<string, string>();
-    baseCategories.forEach(c => map.set(c.id, c.name));
-    availableCategories.forEach(c => {
+    base.forEach((c) => map.set(c.id, c.name));
+    availableCategories.forEach((c) => {
       if (c.id !== 'all') {
         map.set(c.id, c.name || c.id);
       }
@@ -55,22 +64,23 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
   }, [availableCategories]);
 
   useEffect(() => {
+    if (!isOpen) return;
+
     if (editingTool) {
       setName(editingTool.name);
       setUrl(editingTool.url);
       setLabel(editingTool.label || '');
       const cat = editingTool.category || 'warranty';
-      const existsInList = mergedCategories.some(c => c.id === cat);
-      if (existsInList) {
+      if (mergedCategories.some((c) => c.id === cat)) {
         setCategory(cat);
-        setIsCustomCategory(false);
+        setIsAddingCustomCategory(false);
         setCustomCategoryInput('');
       } else {
-        setCategory('__custom__');
-        setIsCustomCategory(true);
+        setCategory(cat);
+        setIsAddingCustomCategory(true);
         setCustomCategoryInput(cat);
       }
-      setIcon(editingTool.icon || 'link');
+      setIcon(editingTool.icon || 'verified_user');
       setIsPinned(!!editingTool.isPinned);
     } else {
       setName('');
@@ -78,30 +88,50 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
       setLabel('');
       if (defaultCategory && defaultCategory !== 'all') {
         setCategory(defaultCategory);
-        setIsCustomCategory(false);
       } else {
         setCategory(mergedCategories[0]?.id || 'warranty');
-        setIsCustomCategory(false);
       }
+      setIsAddingCustomCategory(false);
       setCustomCategoryInput('');
-      setIcon('link');
+      setIcon('verified_user');
       setIsPinned(false);
     }
     setError('');
   }, [editingTool, isOpen, defaultCategory, mergedCategories]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const handlePasteUrl = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text?.trim()) {
+        setUrl(text.trim());
+        setError('');
+      }
+    } catch {
+      setError('Trình duyệt chưa cấp quyền dán tự động, vui lòng dán trực tiếp vào ô URL.');
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Vui lòng nhập Tên công cụ / Nút');
+      setError('Vui lòng nhập tên công cụ.');
       return;
     }
 
     let cleanUrl = url.trim();
     if (!cleanUrl) {
-      setError('Vui lòng nhập Địa chỉ URL');
+      setError('Vui lòng nhập đường dẫn URL.');
       return;
     }
 
@@ -112,26 +142,28 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
     try {
       new URL(cleanUrl);
     } catch {
-      setError('Đường dẫn URL không hợp lệ (Ví dụ: https://domain.com)');
+      setError('Đường dẫn URL không hợp lệ (VD: https://samsung.com/vn)');
       return;
     }
 
-    // Determine final category string
     let finalCategory = category;
-    if (isCustomCategory) {
-      const cleanCustom = customCategoryInput.trim();
-      if (!cleanCustom) {
-        setError('Vui lòng nhập tên cho nhóm phân loại mới');
+    if (isAddingCustomCategory) {
+      const trimmedCustom = customCategoryInput.trim();
+      if (!trimmedCustom) {
+        setError('Vui lòng nhập tên nhóm phân loại mới.');
         return;
       }
-      finalCategory = cleanCustom;
+      finalCategory = trimmedCustom;
     }
+
+    const matchedCategory = mergedCategories.find((c) => c.id === finalCategory);
+    const fallbackLabel = matchedCategory ? matchedCategory.name : finalCategory;
 
     onSave({
       id: editingTool?.id,
       name: name.trim(),
       url: cleanUrl,
-      label: label.trim() || 'Công cụ',
+      label: label.trim() || fallbackLabel,
       category: finalCategory,
       icon: icon || 'link',
       isPinned
@@ -141,212 +173,326 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
   };
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#131b2e]/50 backdrop-blur-xs transition-opacity animate-fade-in p-0 sm:p-4"
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 sm:p-4 animate-fade-in"
       onClick={onClose}
     >
-      <div 
-        className="w-full sm:max-w-md bg-white dark:bg-[#1c2336] rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl flex flex-col gap-4 max-h-[92vh] overflow-y-auto"
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-tool-modal-title"
+        className="w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-[460px] bg-light-background dark:bg-dark-background sm:rounded-[18px] sm:border sm:border-light-outline-variant sm:dark:border-dark-outline-variant shadow-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-1 border-b border-black/[0.04] dark:border-white/[0.06]">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#004ac6] dark:text-[#89b4ff] text-[22px]">
-              {editingTool ? 'edit_note' : 'add_circle'}
-            </span>
-            <h3 className="font-bold text-base text-[#131b2e] dark:text-[#eef0ff]">
-              {editingTool ? 'Chỉnh sửa liên kết' : 'Thêm công cụ mới'}
-            </h3>
+        {/* Contextual Sticky Header (52px) */}
+        <header className="h-[52px] px-4 bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Quay lại"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface hover:opacity-80 transition-opacity cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <h2
+              id="add-tool-modal-title"
+              className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate"
+            >
+              {editingTool ? 'Chỉnh sửa liên kết' : 'Thêm liên kết mới'}
+            </h2>
           </div>
-          <button 
+
+          <button
+            type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[#737686] hover:text-[#131b2e] dark:hover:text-white hover:bg-[#f2f3ff] dark:hover:bg-[#242b40] transition-colors cursor-pointer"
-            type="button"
+            className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[20px]">close</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              close
+            </span>
           </button>
-        </div>
+        </header>
 
-        {error && (
-          <div className="p-2.5 text-xs text-red-600 bg-red-50 dark:bg-red-950/40 rounded-xl border border-red-200">
-            {error}
-          </div>
-        )}
+        {/* Form Body */}
+        <form id="add-tool-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 py-5 flex flex-col gap-4">
+          {error && (
+            <div className="px-3.5 py-2.5 rounded-[12px] bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-[12px] font-medium text-delete-red dark:text-red-300 flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                error
+              </span>
+              <span>{error}</span>
+            </div>
+          )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-          {/* Tên công cụ */}
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-[#434655] dark:text-[#b0b4c8]">
-              Tên công cụ / Tên nút *
-            </label>
-            <input 
-              className="h-10 px-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] text-[#131b2e] dark:text-[#eef0ff] text-sm focus:bg-white dark:focus:bg-[#181d2c] focus:ring-2 focus:ring-[#004ac6] focus:outline-none transition-all"
-              placeholder="Ví dụ: Check bảo hành Xiaomi DGCare, Bảng giá CellphoneS..."
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-
-          {/* Địa chỉ URL */}
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-[#434655] dark:text-[#b0b4c8]">
-              Địa chỉ URL *
-            </label>
-            <input 
-              className="h-10 px-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] text-[#131b2e] dark:text-[#eef0ff] text-sm font-mono focus:bg-white dark:focus:bg-[#181d2c] focus:ring-2 focus:ring-[#004ac6] focus:outline-none transition-all"
-              placeholder="https://..."
-              type="text"
-              required
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-          </div>
-
-          {/* Nhãn nút */}
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-[#434655] dark:text-[#b0b4c8]">
-              Nhãn hiển thị (Badge ngắn gọn)
-            </label>
-            <input 
-              className="h-10 px-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] text-[#131b2e] dark:text-[#eef0ff] text-sm focus:bg-white dark:focus:bg-[#181d2c] focus:ring-2 focus:ring-[#004ac6] focus:outline-none transition-all"
-              placeholder="Ví dụ: Xiaomi VN, Giá thu, Samsung..."
-              type="text"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-          </div>
-
-          {/* Nhóm phân loại - Có hỗ trợ tự thêm nhóm mới */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-[#434655] dark:text-[#b0b4c8]">
-                Nhóm phân loại
+          {/* Card 1: Link Details */}
+          <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-4">
+            {/* Tên công cụ */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="tool-name-input"
+                className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface"
+              >
+                Tên công cụ
               </label>
-              {!isCustomCategory ? (
+              <input
+                id="tool-name-input"
+                type="text"
+                autoFocus
+                placeholder="VD: Check bảo hành Samsung"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 text-[14px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary transition-colors"
+              />
+            </div>
+
+            {/* Đường dẫn URL */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="tool-url-input"
+                  className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface"
+                >
+                  Đường dẫn (URL)
+                </label>
+                <button
+                  type="button"
+                  onClick={handlePasteUrl}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-light-primary dark:text-dark-primary hover:opacity-80 transition-opacity cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    content_paste
+                  </span>
+                  <span>Dán nhanh</span>
+                </button>
+              </div>
+              <div className="flex items-center w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary focus-within:ring-1 focus-within:ring-light-primary dark:focus-within:ring-dark-primary transition-colors">
+                <span
+                  className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
+                  aria-hidden="true"
+                >
+                  link
+                </span>
+                <input
+                  id="tool-url-input"
+                  type="text"
+                  inputMode="url"
+                  placeholder="https://..."
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  className="w-full bg-transparent border-0 p-0 font-mono text-[12px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:ring-0"
+                />
+              </div>
+            </div>
+
+            {/* Nhãn hiển thị ngắn */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="tool-label-input"
+                className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface flex items-center justify-between"
+              >
+                <span>Nhãn ngắn</span>
+                <span className="text-[11px] font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Tùy chọn
+                </span>
+              </label>
+              <input
+                id="tool-label-input"
+                type="text"
+                placeholder="VD: Bảo hành, Giá thu cũ, Xiaomi VN..."
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 text-[14px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary transition-colors"
+              />
+            </div>
+          </section>
+
+          {/* Card 2: Category & Icon */}
+          <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-4">
+            {/* Nhóm phân loại */}
+            <div className="flex flex-col gap-2">
+              <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface">
+                Nhóm phân loại
+              </span>
+              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Chọn nhóm phân loại">
+                {mergedCategories.map((cat) => {
+                  const active = !isAddingCustomCategory && category === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setIsAddingCustomCategory(false);
+                        setCategory(cat.id);
+                      }}
+                      className={`inline-flex items-center px-3 py-1 rounded-full text-[13px] font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                          : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
+
                 <button
                   type="button"
                   onClick={() => {
-                    setIsCustomCategory(true);
+                    setIsAddingCustomCategory((prev) => !prev);
                     setCustomCategoryInput('');
                   }}
-                  className="text-[11px] font-semibold text-[#004ac6] dark:text-[#89b4ff] hover:underline flex items-center gap-0.5 cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[13px] font-medium border border-dashed transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                    isAddingCustomCategory
+                      ? 'border-light-primary dark:border-dark-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
+                      : 'border-light-outline dark:border-dark-outline text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary'
+                  }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]">add</span>
-                  <span>Tự tạo nhóm mới</span>
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    add
+                  </span>
+                  <span>Nhóm</span>
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCustomCategory(false);
-                    setCategory(mergedCategories[0]?.id || 'warranty');
-                  }}
-                  className="text-[11px] font-semibold text-[#737686] hover:underline cursor-pointer"
-                >
-                  Chọn nhóm có sẵn
-                </button>
+              </div>
+
+              {isAddingCustomCategory && (
+                <div className="mt-1">
+                  <input
+                    type="text"
+                    placeholder="Nhập tên nhóm mới (VD: Sim ghép, Tra IMEI...)"
+                    value={customCategoryInput}
+                    onChange={(e) => setCustomCategoryInput(e.target.value)}
+                    className="w-full bg-light-background dark:bg-dark-background border border-light-primary dark:border-dark-primary rounded-[12px] px-3 py-2 text-[14px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none focus:ring-1 focus:ring-light-primary dark:focus:ring-dark-primary"
+                  />
+                </div>
               )}
             </div>
 
-            {isCustomCategory ? (
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <span className="material-symbols-outlined absolute left-3 top-2.5 text-[#004ac6] dark:text-[#89b4ff] text-[18px]">
-                    folder_open
+            {/* Biểu tượng */}
+            <div className="flex flex-col gap-2">
+              <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface">
+                Biểu tượng
+              </span>
+              <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label="Chọn biểu tượng">
+                {AVAILABLE_ICONS.map((item) => {
+                  const active = icon === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={item.label}
+                      aria-pressed={active}
+                      title={item.label}
+                      onClick={() => setIcon(item.id)}
+                      className={`h-11 rounded-[12px] flex items-center justify-center border transition-colors duration-150 cursor-pointer ${
+                        active
+                          ? 'bg-light-primary-container dark:bg-dark-primary-container border-light-primary dark:border-dark-primary text-light-on-primary-container dark:text-dark-on-primary-container'
+                          : 'bg-light-background dark:bg-dark-background border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                        {item.id}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Card 3: Pin & Firebase Sync Options */}
+          <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-primary dark:text-dark-primary shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    push_pin
                   </span>
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="Nhập tên nhóm mới (VD: Phần cứng, Sim số, Tra IMEI...)"
-                    value={customCategoryInput}
-                    onChange={(e) => setCustomCategoryInput(e.target.value)}
-                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] text-[#131b2e] dark:text-[#eef0ff] text-sm focus:bg-white dark:focus:bg-[#181d2c] focus:ring-2 focus:ring-[#004ac6] focus:outline-none transition-all border border-[#004ac6]/30"
-                  />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Ghim truy cập nhanh
+                  </p>
+                  <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Hiển thị ở dải thẻ trên cùng
+                  </p>
                 </div>
               </div>
-            ) : (
-              <select 
-                className="h-10 px-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] text-[#131b2e] dark:text-[#eef0ff] text-sm focus:bg-white dark:focus:bg-[#181d2c] focus:ring-2 focus:ring-[#004ac6] focus:outline-none cursor-pointer"
-                value={category}
-                onChange={(e) => {
-                  if (e.target.value === '__add_new__') {
-                    setIsCustomCategory(true);
-                    setCustomCategoryInput('');
-                  } else {
-                    setCategory(e.target.value);
-                  }
-                }}
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPinned}
+                aria-label="Bật ghim truy cập nhanh"
+                onClick={() => setIsPinned((prev) => !prev)}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center shrink-0 cursor-pointer ${
+                  isPinned
+                    ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                    : 'bg-light-outline dark:bg-dark-outline justify-start'
+                }`}
               >
-                {mergedCategories.map(cat => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-                <option value="__add_new__" className="font-bold text-[#004ac6]">
-                  ➕ + Thêm nhóm phân loại mới...
-                </option>
-              </select>
-            )}
-          </div>
-
-          {/* Chọn Icon */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-semibold text-[#434655] dark:text-[#b0b4c8]">
-              Biểu tượng đại diện:
-            </label>
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-              {AVAILABLE_ICONS.map((ic) => (
-                <button
-                  key={ic}
-                  type="button"
-                  onClick={() => setIcon(ic)}
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-                    icon === ic
-                      ? 'bg-[#004ac6] text-white shadow-xs scale-105'
-                      : 'bg-[#f2f3ff] dark:bg-[#242b40] text-[#434655] dark:text-[#b0b4c8] hover:bg-[#eaedff]'
+                <span
+                  className={`w-5 h-5 rounded-full shadow-sm ${
+                    isPinned
+                      ? 'bg-light-on-primary dark:bg-dark-on-primary'
+                      : 'bg-light-surface dark:bg-dark-surface'
                   }`}
-                >
-                  <span className="material-symbols-outlined text-[19px]">{ic}</span>
-                </button>
-              ))}
+                />
+              </button>
             </div>
-          </div>
 
-          {/* Ghim lên đầu */}
-          <div className="flex items-center gap-2 pt-1">
-            <input 
-              id="pin-tool-check"
-              type="checkbox"
-              checked={isPinned}
-              onChange={(e) => setIsPinned(e.target.checked)}
-              className="w-4 h-4 rounded text-[#004ac6] focus:ring-[#004ac6] cursor-pointer"
-            />
-            <label htmlFor="pin-tool-check" className="text-xs text-[#131b2e] dark:text-[#eef0ff] font-medium cursor-pointer select-none">
-              Ghim công cụ này lên thanh truy cập nhanh trên cùng
-            </label>
-          </div>
+            <div className="px-4 py-3 flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isSignedIn ? 'bg-sync-green' : 'bg-light-outline dark:bg-dark-outline'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                {isSignedIn
+                  ? 'Tự động đồng bộ lên Firebase khi lưu'
+                  : 'Lưu cục bộ trên thiết bị (đăng nhập để đồng bộ Firebase)'}
+              </span>
+            </div>
+          </section>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-black/[0.04] dark:border-white/[0.06]">
-            <button 
-              className="h-10 px-4 rounded-xl text-[#131b2e] dark:text-[#eef0ff] text-xs font-semibold hover:bg-[#f2f3ff] dark:hover:bg-[#242b40] transition-colors cursor-pointer"
-              type="button"
-              onClick={onClose}
-            >
-              Hủy bỏ
-            </button>
-            <button 
-              className="h-10 px-5 rounded-xl bg-[#004ac6] text-white text-xs font-semibold shadow-sm hover:bg-[#2563eb] active:scale-95 transition-all cursor-pointer"
-              type="submit"
-            >
-              {editingTool ? 'Lưu thay đổi' : 'Lưu vào Firebase'}
-            </button>
-          </div>
+          {/* Delete button in Edit Mode */}
+          {editingTool && onDelete && (
+            <div className="flex justify-center pt-1 pb-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDelete(editingTool.id);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[12px] text-[13px] font-medium text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  delete
+                </span>
+                <span>Xóa liên kết này</span>
+              </button>
+            </div>
+          )}
         </form>
+
+        {/* Sticky Bottom Action Bar */}
+        <footer className="bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] shrink-0">
+          <button
+            type="submit"
+            form="add-tool-form"
+            className="w-full py-3 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-1.5 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              check
+            </span>
+            <span>{editingTool ? 'Cập nhật liên kết' : 'Lưu liên kết'}</span>
+          </button>
+        </footer>
       </div>
     </div>
   );

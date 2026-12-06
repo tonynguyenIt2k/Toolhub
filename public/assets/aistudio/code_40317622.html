@@ -1,0 +1,518 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>ToolHub — Quản lý liên kết cửa hàng</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'cobalt': '#1D4ED8',
+        'sync-green': '#10B981',
+        'pin-amber': '#B45309',
+        'on-pin-amber': '#FFFFFF',
+        'edit-blue': '#2563EB',
+        'on-edit-blue': '#FFFFFF',
+        'delete-red': '#DC2626',
+        'on-delete-red': '#FFFFFF',
+        'light-primary': '#1D4ED8',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#EFF6FF',
+        'light-on-primary-container': '#1E40AF',
+        'light-background': '#F8F9FB',
+        'light-on-background': '#111827',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#111827',
+        'light-surface-variant': '#F3F4F6',
+        'light-on-surface-variant': '#6A707E',
+        'light-outline': '#9CA3AF',
+        'light-outline-variant': '#E5E7EB',
+        'dark-primary': '#60A5FA',
+        'dark-on-primary': '#0F172A',
+        'dark-primary-container': '#1E3A8A',
+        'dark-on-primary-container': '#DBEAFE',
+        'dark-background': '#0F1117',
+        'dark-on-background': '#F9FAFB',
+        'dark-surface': '#181B24',
+        'dark-on-surface': '#F9FAFB',
+        'dark-surface-variant': '#232733',
+        'dark-on-surface-variant': '#9CA3AF',
+        'dark-outline': '#6B7280',
+        'dark-outline-variant': '#2D3240',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '14px',
+        'xl': '18px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '-0.2px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'swipe-reveal': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'swipe-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'swipe-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary-container selection:text-light-on-primary-container">
+
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-light-background dark:bg-dark-background flex flex-col relative pb-[92px]" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- 1. Mobile Header (52px) -->
+    <header class="sticky top-0 z-30 h-[52px] px-gutter-lg bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <div class="w-8 h-8 rounded-sm bg-light-primary dark:bg-dark-primary flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[18px] text-light-on-primary dark:text-dark-on-primary" aria-hidden="true">bolt</span>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-gutter-xs">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface leading-none">ToolHub</span>
+          </div>
+          <div class="flex items-center gap-gutter-xs mt-0.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-sync-green shrink-0" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Firebase • Đã đồng bộ</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <button id="theme-toggle" type="button" aria-label="Chuyển chế độ sáng tối" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <span id="theme-icon" class="material-symbols-outlined text-[18px]">dark_mode</span>
+        </button>
+        <button type="button" aria-label="Tài khoản Google" class="w-8 h-8 rounded-full overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant shrink-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBZisVxCgD_hCQz6pyxG25OhTKYQZlkiP23N_S7YddgvwIQii60Bv-uTFhYPqJ6d9xKpUcSUMYlUHbhXTmDACSDvS8TRUMuT754V_6PVtwXctvKtUytS2LZzyAiuq79jYQfUtxrQxAHsJUL6C85BtS9fWKQaFjXR98ilYkzGHH8avwKQpCIMgixhMl28dTMP2HRy6qAesRP0a5Rt7GpJVZrYeS2hgHCy1Mldh6bUL04RjfgORvnQw" alt="Nhân viên cửa hàng" class="w-full h-full object-cover">
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scroll Content -->
+    <main class="flex-1 flex flex-col gap-gutter-xl pt-gutter-lg">
+
+      <!-- 2. Search Bar & Horizontal Category Pills -->
+      <section aria-label="Tìm kiếm và phân loại" class="flex flex-col gap-gutter-md">
+        <div class="px-gutter-lg">
+          <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" onsubmit="return false;" class="flex items-center w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-md px-gutter-md py-gutter-sm focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-gutter-sm shrink-0" aria-hidden="true">search</span>
+            <input id="tool-search" type="search" aria-label="Tìm công cụ hoặc tên miền" placeholder="Tìm công cụ, tên miền..." class="w-full bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:ring-0">
+          </form>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm overflow-x-auto no-scrollbar px-gutter-lg" role="tablist" aria-label="Nhóm phân loại">
+          <button type="button" data-category="all" data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" aria-pressed="true" class="category-pill inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Tất cả (7)</span>
+          </button>
+
+          <button type="button" data-category="warranty" data-component-id="chip-action" data-component-type="chip" data-component-variant="action" aria-pressed="false" class="category-pill inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Bảo hành (4)</span>
+          </button>
+
+          <button type="button" data-category="tradein" data-component-id="chip-action" data-component-type="chip" data-component-variant="action" aria-pressed="false" class="category-pill inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Giá thu cũ (2)</span>
+          </button>
+
+          <button type="button" data-category="ops" data-component-id="chip-action" data-component-type="chip" data-component-variant="action" aria-pressed="false" class="category-pill inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Nghiệp vụ (1)</span>
+          </button>
+
+          <button type="button" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface dark:bg-dark-surface border border-dashed border-light-outline dark:border-dark-outline text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Nhóm</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. Pinned Quick Access (2.5 cards visible on 390px) -->
+      <section aria-labelledby="pinned-heading" class="flex flex-col gap-gutter-sm">
+        <div class="px-gutter-lg flex items-center justify-between">
+          <div class="flex items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary" aria-hidden="true">push_pin</span>
+            <h2 id="pinned-heading" data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Ghim truy cập nhanh</h2>
+          </div>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Chạm để mở</span>
+        </div>
+
+        <div class="flex items-stretch gap-gutter-md overflow-x-auto no-scrollbar px-gutter-lg">
+          <!-- Pinned Card 1 -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" onclick="openTool(&#39;Bảng giá nhập CellphoneS&#39;, &#39;https://thucudoimoi.cellphones.com.vn&#39;)" class="w-[136px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-md cursor-pointer hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <header class="flex items-start justify-between gap-gutter-xs">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">sell</span>
+              </span>
+              <button type="button" aria-label="Sao chép liên kết Bảng giá nhập CellphoneS" onclick="event.stopPropagation(); copyLink(&#39;https://thucudoimoi.cellphones.com.vn&#39;)" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-[15px]">content_copy</span>
+              </button>
+            </header>
+            <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface line-clamp-2">Bảng giá nhập CellphoneS</h3>
+          </article>
+
+          <!-- Pinned Card 2 -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" onclick="openTool(&#39;Tra bảo hành Samsung&#39;, &#39;https://samsung.com/vn/support/warranty&#39;)" class="w-[136px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-md cursor-pointer hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <header class="flex items-start justify-between gap-gutter-xs">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified_user</span>
+              </span>
+              <button type="button" aria-label="Sao chép liên kết Tra bảo hành Samsung" onclick="event.stopPropagation(); copyLink(&#39;https://samsung.com/vn/support/warranty&#39;)" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-[15px]">content_copy</span>
+              </button>
+            </header>
+            <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface line-clamp-2">Tra bảo hành Samsung</h3>
+          </article>
+
+          <!-- Pinned Card 3 (Peeking ~0.5 card to hint horizontal scroll) -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" onclick="openTool(&#39;Check Xiaomi Quốc tế&#39;, &#39;https://mi.com/global/verify&#39;)" class="w-[136px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-md cursor-pointer hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <header class="flex items-start justify-between gap-gutter-xs">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">smartphone</span>
+              </span>
+              <button type="button" aria-label="Sao chép liên kết Check Xiaomi Quốc tế" onclick="event.stopPropagation(); copyLink(&#39;https://mi.com/global/verify&#39;)" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-[15px]">content_copy</span>
+              </button>
+            </header>
+            <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface line-clamp-2">Check Xiaomi Quốc tế</h3>
+          </article>
+
+          <!-- Pinned Card 4 -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" onclick="openTool(&#39;Trợ giá thu cũ&#39;, &#39;https://trogia.cellphones.com.vn&#39;)" class="w-[136px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-md cursor-pointer hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <header class="flex items-start justify-between gap-gutter-xs">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">currency_exchange</span>
+              </span>
+              <button type="button" aria-label="Sao chép liên kết Trợ giá thu cũ" onclick="event.stopPropagation(); copyLink(&#39;https://trogia.cellphones.com.vn&#39;)" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-[15px]">content_copy</span>
+              </button>
+            </header>
+            <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface line-clamp-2">Trợ giá thu cũ</h3>
+          </article>
+        </div>
+      </section>
+
+      <!-- 4. All Links List (1-column, tap card to open, 1 card showing Swipe-to-reveal) -->
+      <section aria-labelledby="all-links-heading" class="px-gutter-lg flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 id="all-links-heading" data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Tất cả liên kết</h2>
+          <span id="visible-count" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">7 mục</span>
+        </div>
+
+        <div id="links-list" class="flex flex-col gap-gutter-sm">
+
+          <!-- Link 1: Bảng giá nhập CellphoneS -->
+          <a href="#open-cellphones" data-category="tradein" data-search="bảng giá nhập cellphones thucudoimoi.cellphones.com.vn giá thu cũ" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); openTool(&#39;Bảng giá nhập CellphoneS&#39;, &#39;https://thucudoimoi.cellphones.com.vn&#39;)" class="link-row flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">sell</span>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-gutter-sm mb-0.5">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Bảng giá nhập CellphoneS</h3>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Giá thu cũ</span>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">thucudoimoi.cellphones.com.vn</p>
+            </div>
+          </a>
+
+          <!-- Link 2: Trợ giá thu cũ (Illustrated in Swipe-to-reveal state!) -->
+          <div data-category="tradein" data-search="trợ giá thu cũ trogia.cellphones.com.vn giá thu cũ" class="link-row relative w-full rounded-lg overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-variant dark:bg-dark-surface-variant">
+            <!-- Revealed 3 colored action buttons behind -->
+            <div class="absolute inset-y-0 right-0 flex items-stretch z-0" aria-label="Thao tác nhanh">
+              <button type="button" onclick="showToast(&#39;Đã ghim Trợ giá thu cũ&#39;)" class="w-[54px] bg-pin-amber text-on-pin-amber flex flex-col items-center justify-center gap-0.5 hover:opacity-95 transition-opacity duration-state-change">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">push_pin</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">Ghim</span>
+              </button>
+              <button type="button" onclick="showToast(&#39;Đang mở sửa: Trợ giá thu cũ&#39;)" class="w-[54px] bg-edit-blue text-on-edit-blue flex flex-col items-center justify-center gap-0.5 hover:opacity-95 transition-opacity duration-state-change">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">edit</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">Sửa</span>
+              </button>
+              <button type="button" onclick="showToast(&#39;Đã xóa Trợ giá thu cũ&#39;)" class="w-[54px] bg-delete-red text-on-delete-red flex flex-col items-center justify-center gap-0.5 hover:opacity-95 transition-opacity duration-state-change">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm">Xóa</span>
+              </button>
+            </div>
+
+            <!-- Foremost card slid left to reveal the 3 buttons (162px = 3 * 54px) -->
+            <a id="swipe-demo-card" href="#open-trogia" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); toggleSwipeDemo();" class="relative z-10 flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border-r border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md -translate-x-[162px] transition-transform duration-swipe-reveal ease-swipe-reveal">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">currency_exchange</span>
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-gutter-sm mb-0.5">
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Trợ giá thu cũ</h3>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Giá thu cũ</span>
+                </div>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">trogia.cellphones.com.vn</p>
+              </div>
+            </a>
+          </div>
+
+          <!-- Link 3: Tra bảo hành Samsung -->
+          <a href="#open-samsung" data-category="warranty" data-search="tra bảo hành samsung samsung.com/vn bảo hành" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); openTool(&#39;Tra bảo hành Samsung&#39;, &#39;https://samsung.com/vn/support/warranty&#39;)" class="link-row flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-gutter-sm mb-0.5">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Tra bảo hành Samsung</h3>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Bảo hành</span>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">samsung.com/vn/support/warranty</p>
+            </div>
+          </a>
+
+          <!-- Link 4: Check Xiaomi Quốc tế -->
+          <a href="#open-xiaomi" data-category="warranty" data-search="check xiaomi quốc tế mi.com/global/verify bảo hành" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); openTool(&#39;Check Xiaomi Quốc tế&#39;, &#39;https://mi.com/global/verify&#39;)" class="link-row flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">smartphone</span>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-gutter-sm mb-0.5">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Check Xiaomi Quốc tế</h3>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Bảo hành</span>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">mi.com/global/verify</p>
+            </div>
+          </a>
+
+          <!-- Link 5: Check bảo hành Apple -->
+          <a href="#open-apple" data-category="warranty" data-search="check bảo hành apple checkcoverage.apple.com bảo hành" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); openTool(&#39;Check bảo hành Apple&#39;, &#39;https://checkcoverage.apple.com&#39;)" class="link-row flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">devices</span>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-gutter-sm mb-0.5">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Check bảo hành Apple</h3>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Bảo hành</span>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">checkcoverage.apple.com</p>
+            </div>
+          </a>
+
+          <!-- Link 6: Tra cứu bảo hành OPPO -->
+          <a href="#open-oppo" data-category="warranty" data-search="tra cứu bảo hành oppo support.oppo.com/vn bảo hành" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); openTool(&#39;Tra cứu bảo hành OPPO&#39;, &#39;https://support.oppo.com/vn/warranty-check&#39;)" class="link-row flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">phonelink_setup</span>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-gutter-sm mb-0.5">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Tra cứu bảo hành OPPO</h3>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Bảo hành</span>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">support.oppo.com/vn/warranty-check</p>
+            </div>
+          </a>
+
+          <!-- Link 7: Nghiệp vụ kỹ thuật -->
+          <a href="#open-ops" data-category="ops" data-search="nghiệp vụ kỹ thuật sop.kythuat.internal.vn nghiệp vụ" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" onclick="event.preventDefault(); openTool(&#39;Nghiệp vụ kỹ thuật&#39;, &#39;https://sop.kythuat.internal.vn&#39;)" class="link-row flex items-center gap-gutter-md w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg px-gutter-md py-gutter-md hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">build</span>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-gutter-sm mb-0.5">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Nghiệp vụ kỹ thuật</h3>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">Nghiệp vụ</span>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">sop.kythuat.internal.vn</p>
+            </div>
+          </a>
+
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Toast Feedback -->
+    <div id="toast" class="fixed bottom-[88px] left-1/2 -translate-x-1/2 z-40 px-gutter-lg py-gutter-sm rounded-full bg-light-on-surface dark:bg-dark-on-surface text-light-surface dark:text-dark-surface opacity-0 pointer-events-none transition-opacity duration-state-change whitespace-nowrap">
+      <span id="toast-text" data-design-text-token="label-md" class="font-label text-label-md">Đã sao chép liên kết</span>
+    </div>
+
+    <!-- 5. Fixed Bottom Navigation Bar (4 equal tabs + 1 central blue '+' button) -->
+    <nav aria-label="Điều hướng chính" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-sm pt-gutter-sm pb-[max(12px,env(safe-area-inset-bottom))]">
+      <div class="grid grid-cols-5 items-center">
+        <!-- Tab 1: Tất cả -->
+        <button type="button" onclick="showToast(&#39;Đang xem: Tất cả liên kết&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-primary dark:text-dark-primary">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">apps</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Tất cả</span>
+        </button>
+
+        <!-- Tab 2: Yêu thích -->
+        <button type="button" onclick="showToast(&#39;Đang xem: Yêu thích&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">favorite</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Yêu thích</span>
+        </button>
+
+        <!-- Center FAB: + -->
+        <div class="flex items-center justify-center">
+          <button type="button" aria-label="Thêm liên kết mới" onclick="showToast(&#39;Mở form thêm liên kết mới&#39;)" class="w-12 h-12 -mt-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-md flex items-center justify-center hover:opacity-95 active:scale-95 transition-transform duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">add</span>
+          </button>
+        </div>
+
+        <!-- Tab 3: Sao lưu -->
+        <button type="button" onclick="showToast(&#39;Firebase đã sao lưu lúc 12:26&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">cloud_done</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Sao lưu</span>
+        </button>
+
+        <!-- Tab 4: Cài đặt -->
+        <button type="button" onclick="showToast(&#39;Đang mở: Cài đặt&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">settings</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Cài đặt</span>
+        </button>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    // Dark/Light mode toggle
+    const themeToggle = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-icon');
+    themeToggle.addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+    });
+
+    // Toast helper
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toast-text');
+      toastText.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 1800);
+    }
+
+    function copyLink(url) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      showToast('Đã sao chép liên kết');
+    }
+
+    function openTool(name) {
+      showToast('Đang mở ' + name + '...');
+    }
+
+    // Toggle swipe demo card
+    let swipeOpen = true;
+    function toggleSwipeDemo() {
+      const card = document.getElementById('swipe-demo-card');
+      swipeOpen = !swipeOpen;
+      if (swipeOpen) {
+        card.classList.add('-translate-x-[168px]');
+      } else {
+        card.classList.remove('-translate-x-[168px]');
+      }
+    }
+
+    // Category filter & search
+    const pills = document.querySelectorAll('.category-pill');
+    const rows = document.querySelectorAll('.link-row');
+    const searchInput = document.getElementById('tool-search');
+    const countLabel = document.getElementById('visible-count');
+    let activeCategory = 'all';
+
+    function applyFilter() {
+      const q = searchInput.value.trim().toLowerCase();
+      let visible = 0;
+      rows.forEach((row) => {
+        const cat = row.getAttribute('data-category');
+        const text = (row.getAttribute('data-search') || '').toLowerCase();
+        const matchesCat = activeCategory === 'all' || cat === activeCategory;
+        const matchesQuery = !q || text.includes(q);
+        if (matchesCat && matchesQuery) {
+          row.classList.remove('hidden');
+          visible++;
+        } else {
+          row.classList.add('hidden');
+        }
+      });
+      countLabel.textContent = visible + ' mục';
+    }
+
+    pills.forEach((pill) => {
+      pill.addEventListener('click', () => {
+        activeCategory = pill.getAttribute('data-category');
+        pills.forEach((p) => {
+          const isSelected = p === pill;
+          p.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+          if (isSelected) {
+            p.className = 'category-pill inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0';
+          } else {
+            p.className = 'category-pill inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0';
+          }
+        });
+        applyFilter();
+      });
+    });
+
+    searchInput.addEventListener('input', applyFilter);
+  </script>
+
+
+</body></html>

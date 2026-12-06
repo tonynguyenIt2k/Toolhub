@@ -1,0 +1,359 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>ToolHub — Cài đặt</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'cobalt': '#1D4ED8',
+        'sync-green': '#10B981',
+        'pin-amber': '#B45309',
+        'on-pin-amber': '#FFFFFF',
+        'edit-blue': '#2563EB',
+        'on-edit-blue': '#FFFFFF',
+        'delete-red': '#DC2626',
+        'on-delete-red': '#FFFFFF',
+        'light-primary': '#1D4ED8',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#EFF6FF',
+        'light-on-primary-container': '#1E40AF',
+        'light-background': '#F8F9FB',
+        'light-on-background': '#111827',
+        'light-surface': '#FFFFFF',
+        'light-on-surface': '#111827',
+        'light-surface-variant': '#F3F4F6',
+        'light-on-surface-variant': '#6A707E',
+        'light-outline': '#9CA3AF',
+        'light-outline-variant': '#E5E7EB',
+        'dark-primary': '#60A5FA',
+        'dark-on-primary': '#0F172A',
+        'dark-primary-container': '#1E3A8A',
+        'dark-on-primary-container': '#DBEAFE',
+        'dark-background': '#0F1117',
+        'dark-on-background': '#F9FAFB',
+        'dark-surface': '#181B24',
+        'dark-on-surface': '#F9FAFB',
+        'dark-surface-variant': '#232733',
+        'dark-on-surface-variant': '#9CA3AF',
+        'dark-outline': '#6B7280',
+        'dark-outline-variant': '#2D3240',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '14px',
+        'xl': '18px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '-0.2px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'swipe-reveal': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'swipe-reveal': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'swipe-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased selection:bg-light-primary-container selection:text-light-on-primary-container">
+
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-light-background dark:bg-dark-background flex flex-col relative pb-[92px]" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- 1. Mobile Header (52px, identical shell) -->
+    <header class="sticky top-0 z-30 h-[52px] px-gutter-lg bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <div class="w-8 h-8 rounded-sm bg-light-primary dark:bg-dark-primary flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[18px] text-light-on-primary dark:text-dark-on-primary" aria-hidden="true">bolt</span>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-gutter-xs">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface leading-none">ToolHub</span>
+          </div>
+          <div class="flex items-center gap-gutter-xs mt-0.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-sync-green shrink-0" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Firebase • Đã đồng bộ</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <button id="theme-toggle" type="button" aria-label="Chuyển chế độ sáng tối" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+          <span id="theme-icon" class="material-symbols-outlined text-[18px]">dark_mode</span>
+        </button>
+        <button type="button" aria-label="Tài khoản Google" class="w-8 h-8 rounded-full overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant shrink-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCkV76MR2BwUDIgq9gMxg4GbyU0H3-sonT9UeveZXOtx8Sd6Z4v0I3T_HEksPDcCDeDlutgBe1RzXKoFAfYW89WoEZUOrz2Ed-94b4UYEdmrthU9vL8AhPaGX-1wBrOt1lI9i9zOiXr2cgSwx3qMb8GwNrICw9558wVtx5F7-yiL9ZXYMyJLreAFgqsryARelobq_bdTA-1c_JWg819qMpUYzgaveGK4R7XU1XMi31swnRD8WuF3g" alt="Nhân viên cửa hàng" class="w-full h-full object-cover">
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scroll Content -->
+    <main class="flex-1 flex flex-col gap-gutter-xl pt-gutter-lg px-gutter-lg">
+
+      <!-- Identity Block -->
+      <section aria-label="Tài khoản nhân viên" class="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg flex items-center gap-gutter-md">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCkV76MR2BwUDIgq9gMxg4GbyU0H3-sonT9UeveZXOtx8Sd6Z4v0I3T_HEksPDcCDeDlutgBe1RzXKoFAfYW89WoEZUOrz2Ed-94b4UYEdmrthU9vL8AhPaGX-1wBrOt1lI9i9zOiXr2cgSwx3qMb8GwNrICw9558wVtx5F7-yiL9ZXYMyJLreAFgqsryARelobq_bdTA-1c_JWg819qMpUYzgaveGK4R7XU1XMi31swnRD8WuF3g" alt="Minh Anh" class="w-12 h-12 rounded-full object-cover border border-light-outline-variant dark:border-dark-outline-variant shrink-0">
+        <div class="min-w-0 flex-1">
+          <h1 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Minh Anh • Nhân viên</h1>
+          <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">minhanh.store@gmail.com</p>
+        </div>
+        <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Google</span>
+        </span>
+      </section>
+
+      <!-- Group 1: Giao diện & Thao tác -->
+      <section aria-labelledby="pref-heading" class="flex flex-col gap-gutter-sm">
+        <h2 id="pref-heading" data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Giao diện &amp; Thao tác</h2>
+
+        <div class="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+
+          <!-- Toggle: Dark Mode -->
+          <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dark_mode</span>
+              </span>
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Chế độ tối (Dark Mode)</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Giảm chói khi làm việc buổi tối</p>
+              </div>
+            </div>
+            <button id="dark-switch" type="button" role="switch" aria-checked="false" aria-label="Bật chế độ tối" onclick="toggleDarkSwitch()" class="w-11 h-6 rounded-full bg-light-outline dark:bg-dark-outline p-0.5 transition-colors duration-state-change flex items-center justify-start shrink-0">
+              <span class="w-5 h-5 rounded-full bg-light-surface dark:bg-dark-surface shadow-sm"></span>
+            </button>
+          </div>
+
+          <!-- Toggle: Open in new tab -->
+          <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_new</span>
+              </span>
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Mở liên kết trong tab mới</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Giữ nguyên danh sách ToolHub ở nền</p>
+              </div>
+            </div>
+            <button type="button" role="switch" aria-checked="true" aria-label="Mở liên kết trong tab mới" onclick="toggleGenericSwitch(this, &#39;Mở liên kết trong tab mới&#39;)" class="w-11 h-6 rounded-full bg-light-primary dark:bg-dark-primary p-0.5 transition-colors duration-state-change flex items-center justify-end shrink-0">
+              <span class="w-5 h-5 rounded-full bg-light-on-primary dark:bg-dark-on-primary shadow-sm"></span>
+            </button>
+          </div>
+
+          <!-- Toggle: Haptic feedback -->
+          <div class="p-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">vibration</span>
+              </span>
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Rung phản hồi khi chạm</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Hỗ trợ thao tác một tay nhanh</p>
+              </div>
+            </div>
+            <button type="button" role="switch" aria-checked="true" aria-label="Rung phản hồi khi chạm" onclick="toggleGenericSwitch(this, &#39;Rung phản hồi&#39;)" class="w-11 h-6 rounded-full bg-light-primary dark:bg-dark-primary p-0.5 transition-colors duration-state-change flex items-center justify-end shrink-0">
+              <span class="w-5 h-5 rounded-full bg-light-on-primary dark:bg-dark-on-primary shadow-sm"></span>
+            </button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Group 2: PWA & Quản lý -->
+      <section aria-labelledby="pwa-heading" class="flex flex-col gap-gutter-sm">
+        <h2 id="pwa-heading" data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Ứng dụng PWA</h2>
+
+        <div class="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-lg divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+          <button type="button" onclick="showToast(&#39;Đang mở hướng dẫn cài đặt PWA lên màn hình chính&#39;)" class="w-full p-gutter-md flex items-center justify-between gap-gutter-md hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change text-left">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">install_mobile</span>
+              </span>
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Thêm vào màn hình chính</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Chạy toàn màn hình như ứng dụng gốc</p>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <button type="button" onclick="showToast(&#39;Đang quản lý 3 nhóm phân loại&#39;)" class="w-full p-gutter-md flex items-center justify-between gap-gutter-md hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change text-left">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">folder</span>
+              </span>
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface dark:text-dark-on-surface">Quản lý nhóm phân loại</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Bảo hành, Giá thu cũ, Nghiệp vụ</p>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+          </button>
+
+          <div class="px-gutter-md py-gutter-md flex items-center justify-between gap-gutter-md">
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Phiên bản ứng dụng</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">v1.4.2 • PWA</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Isolated Destructive Action -->
+      <div class="pt-gutter-xs pb-gutter-lg">
+        <button type="button" onclick="showToast(&#39;Đã đăng xuất tài khoản Google&#39;)" class="w-full py-gutter-md rounded-lg bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-delete-red flex items-center justify-center gap-gutter-xs hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Đăng xuất tài khoản</span>
+        </button>
+      </div>
+
+    </main>
+
+    <!-- Toast Feedback -->
+    <div id="toast" class="fixed bottom-[88px] left-1/2 -translate-x-1/2 z-40 px-gutter-lg py-gutter-sm rounded-full bg-light-on-surface dark:bg-dark-on-surface text-light-surface dark:text-dark-surface opacity-0 pointer-events-none transition-opacity duration-state-change whitespace-nowrap">
+      <span id="toast-text" data-design-text-token="label-md" class="font-label text-label-md">Đã cập nhật cài đặt</span>
+    </div>
+
+    <!-- 5. Fixed Bottom Navigation Bar (identical shell, Cài đặt active) -->
+    <nav aria-label="Điều hướng chính" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-gutter-sm pt-gutter-sm pb-[max(12px,env(safe-area-inset-bottom))]">
+      <div class="grid grid-cols-5 items-center">
+        <!-- Tab 1: Tất cả -->
+        <button type="button" onclick="showToast(&#39;Chuyển sang: Tất cả&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">apps</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Tất cả</span>
+        </button>
+
+        <!-- Tab 2: Yêu thích -->
+        <button type="button" onclick="showToast(&#39;Chuyển sang: Yêu thích&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">favorite</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Yêu thích</span>
+        </button>
+
+        <!-- Center FAB: + -->
+        <div class="flex items-center justify-center">
+          <button type="button" aria-label="Thêm liên kết mới" onclick="showToast(&#39;Mở form thêm liên kết mới&#39;)" class="w-12 h-12 -mt-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-md flex items-center justify-center hover:opacity-95 active:scale-95 transition-transform duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">add</span>
+          </button>
+        </div>
+
+        <!-- Tab 3: Sao lưu -->
+        <button type="button" onclick="showToast(&#39;Chuyển sang: Sao lưu&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">cloud_done</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Sao lưu</span>
+        </button>
+
+        <!-- Tab 4: Cài đặt (Active) -->
+        <button type="button" onclick="showToast(&#39;Đang xem: Cài đặt&#39;)" class="flex flex-col items-center justify-center gap-0.5 py-gutter-xs text-light-primary dark:text-dark-primary">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">settings</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm whitespace-nowrap">Cài đặt</span>
+        </button>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    const themeToggle = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-icon');
+    const darkSwitch = document.getElementById('dark-switch');
+
+    function syncDarkUI(isDark) {
+      themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+      darkSwitch.setAttribute('aria-checked', isDark ? 'true' : 'false');
+      if (isDark) {
+        darkSwitch.className = 'w-11 h-6 rounded-full bg-light-primary dark:bg-dark-primary p-0.5 transition-colors duration-state-change flex items-center justify-end shrink-0';
+      } else {
+        darkSwitch.className = 'w-11 h-6 rounded-full bg-light-outline dark:bg-dark-outline p-0.5 transition-colors duration-state-change flex items-center justify-start shrink-0';
+      }
+    }
+
+    themeToggle.addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      syncDarkUI(isDark);
+    });
+
+    function toggleDarkSwitch() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      syncDarkUI(isDark);
+    }
+
+    function toggleGenericSwitch(btn, label) {
+      const next = btn.getAttribute('aria-checked') !== 'true';
+      btn.setAttribute('aria-checked', next ? 'true' : 'false');
+      if (next) {
+        btn.className = 'w-11 h-6 rounded-full bg-light-primary dark:bg-dark-primary p-0.5 transition-colors duration-state-change flex items-center justify-end shrink-0';
+      } else {
+        btn.className = 'w-11 h-6 rounded-full bg-light-outline dark:bg-dark-outline p-0.5 transition-colors duration-state-change flex items-center justify-start shrink-0';
+      }
+      showToast((next ? 'Đã bật ' : 'Đã tắt ') + label);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toast-text');
+      toastText.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 1800);
+    }
+  </script>
+
+
+</body></html>

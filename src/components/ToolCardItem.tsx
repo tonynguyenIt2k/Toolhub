@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { ToolItem } from '../types';
+import { CATEGORY_NAMES } from '../data/defaultTools';
 
 interface ToolCardItemProps {
   tool: ToolItem;
@@ -7,9 +8,15 @@ interface ToolCardItemProps {
   onTogglePin: (id: string) => void;
   onEdit: (tool: ToolItem) => void;
   onDelete: (id: string) => void;
-  onCopyUrl: (url: string) => void;
-  onShare: (tool: ToolItem) => void;
+  onContextMenu: (e: React.MouseEvent, tool: ToolItem) => void;
+  isSwipedOpen: boolean;
+  onSwipeOpenChange: (id: string | null) => void;
+  openInNewTab: boolean;
+  variant?: 'default' | 'favorite';
+  onHaptic?: () => void;
 }
+
+const SWIPE_ACTION_WIDTH = 162; // 3 buttons * 54px
 
 export const ToolCardItem: React.FC<ToolCardItemProps> = ({
   tool,
@@ -17,183 +24,229 @@ export const ToolCardItem: React.FC<ToolCardItemProps> = ({
   onTogglePin,
   onEdit,
   onDelete,
-  onCopyUrl,
-  onShare
+  onContextMenu,
+  isSwipedOpen,
+  onSwipeOpenChange,
+  openInNewTab,
+  variant = 'default',
+  onHaptic
 }) => {
-  const [showDropdown, setShowDropdown] = useState(false);
+  const [dragOffset, setDragOffset] = useState<number>(isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0);
+  const [isDragging, setIsDragging] = useState(false);
 
-  let hostname = '';
+  const touchStartRef = useRef<{ x: number; y: number; initialOffset: number } | null>(null);
+  const swipeLockedRef = useRef<'horizontal' | 'vertical' | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  useEffect(() => {
+    if (!isDragging) {
+      setDragOffset(isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0);
+    }
+  }, [isSwipedOpen, isDragging]);
+
+  let displayUrl = tool.url;
   try {
-    hostname = new URL(tool.url).hostname.replace('www.', '');
+    const parsed = new URL(tool.url);
+    const host = parsed.hostname.replace(/^www\./, '');
+    const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/$/, '') : '';
+    displayUrl = `${host}${path}`;
   } catch {
-    hostname = tool.url;
+    displayUrl = tool.url;
   }
 
+  const badgeText = tool.label?.trim() || CATEGORY_NAMES[tool.category] || tool.category;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      initialOffset: isSwipedOpen ? -SWIPE_ACTION_WIDTH : 0
+    };
+    swipeLockedRef.current = null;
+    suppressNextClickRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!touchStartRef.current || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - touchStartRef.current.x;
+    const dy = touch.clientY - touchStartRef.current.y;
+
+    if (!swipeLockedRef.current) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        swipeLockedRef.current = 'horizontal';
+        setIsDragging(true);
+        suppressNextClickRef.current = true;
+      } else if (Math.abs(dy) > 10) {
+        swipeLockedRef.current = 'vertical';
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (swipeLockedRef.current === 'horizontal') {
+      const next = Math.max(-SWIPE_ACTION_WIDTH, Math.min(0, touchStartRef.current.initialOffset + dx));
+      setDragOffset(next);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (swipeLockedRef.current === 'horizontal') {
+      const shouldOpen = dragOffset < -SWIPE_ACTION_WIDTH / 3;
+      setIsDragging(false);
+      setDragOffset(shouldOpen ? -SWIPE_ACTION_WIDTH : 0);
+      if (shouldOpen !== isSwipedOpen) {
+        onHaptic?.();
+      }
+      onSwipeOpenChange(shouldOpen ? tool.id : null);
+    }
+    touchStartRef.current = null;
+    swipeLockedRef.current = null;
+  };
+
+  const handleCardClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (suppressNextClickRef.current) {
+      e.preventDefault();
+      suppressNextClickRef.current = false;
+      return;
+    }
+    if (isSwipedOpen) {
+      e.preventDefault();
+      onSwipeOpenChange(null);
+      return;
+    }
+    onHaptic?.();
+    onOpenTool(tool);
+  };
+
   return (
-    <a
-      href={tool.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={() => onOpenTool(tool)}
-      className="liquid-glass rounded-xl p-2.5 hover:border-blue-300 dark:hover:border-blue-500/40 transition-all shadow-xs relative group block no-underline cursor-pointer active:scale-[0.99]"
-      title={`Mở ${tool.name}`}
+    <div
+      className="relative w-full rounded-[14px] overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-150 bg-light-surface-variant dark:bg-dark-surface-variant"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContextMenu(e, tool);
+      }}
     >
-      <div className="flex items-center justify-between gap-2">
-        {/* Left Clickable Area (Icon, Name, Label, Domain) */}
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 ring-1 ring-blue-500/20 group-hover:scale-105 transition-transform">
-            <span className="material-symbols-outlined text-[17px]">
-              {tool.icon || 'link'}
-            </span>
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 leading-tight flex-wrap">
-              <h3 className="text-xs font-semibold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                {tool.name}
-              </h3>
-              {tool.label && (
-                <span className="px-1.5 py-0.2 text-[9.5px] font-medium rounded-full bg-blue-50/80 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200/50 dark:border-blue-700/50 shrink-0">
-                  {tool.label}
-                </span>
-              )}
-            </div>
-            <p className="text-2xs text-slate-400 dark:text-slate-500 font-mono truncate mt-0.5">
-              {hostname}
-            </p>
-          </div>
-        </div>
-
-        {/* Right Actions: Copy, Share, Menu & Subtle Arrow Indicator (No 'Mở' button) */}
-        <div 
-          className="flex items-center gap-0.5 sm:gap-1 shrink-0" 
+      {/* Mobile Swipe-to-Reveal 3 Colored Action Buttons Behind Card */}
+      <div
+        className="absolute inset-y-0 right-0 flex items-stretch z-0 md:hidden"
+        aria-label="Thao tác nhanh"
+      >
+        <button
+          type="button"
           onClick={(e) => {
-            e.preventDefault();
             e.stopPropagation();
+            onHaptic?.();
+            onSwipeOpenChange(null);
+            onTogglePin(tool.id);
           }}
+          className="w-[54px] bg-pin-amber text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
         >
-          {/* Copy Button */}
-          <button
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onCopyUrl(tool.url);
-            }}
-            aria-label="Sao chép liên kết"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/10 active:scale-95 transition cursor-pointer"
-            title="Sao chép liên kết"
-            type="button"
-          >
-            <span className="material-symbols-outlined text-[15px]">content_copy</span>
-          </button>
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            {tool.isPinned ? 'keep_off' : 'push_pin'}
+          </span>
+          <span className="text-[11px] font-medium leading-[14px]">
+            {tool.isPinned ? 'Bỏ' : 'Ghim'}
+          </span>
+        </button>
 
-          {/* Share Button */}
-          <button
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onShare(tool);
-            }}
-            aria-label="Chia sẻ"
-            className="hidden xs:flex p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/10 active:scale-95 transition cursor-pointer"
-            title="Chia sẻ"
-            type="button"
-          >
-            <span className="material-symbols-outlined text-[15px]">share</span>
-          </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onHaptic?.();
+            onSwipeOpenChange(null);
+            onEdit(tool);
+          }}
+          className="w-[54px] bg-edit-blue text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            edit
+          </span>
+          <span className="text-[11px] font-medium leading-[14px]">Sửa</span>
+        </button>
 
-          {/* More options menu */}
-          <div className="relative">
-            <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setShowDropdown(!showDropdown);
-              }}
-              aria-label="Thao tác khác"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
-              type="button"
-            >
-              <span className="material-symbols-outlined text-[16px]">more_vert</span>
-            </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onHaptic?.();
+            onSwipeOpenChange(null);
+            onDelete(tool.id);
+          }}
+          className="w-[54px] bg-delete-red text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            delete
+          </span>
+          <span className="text-[11px] font-medium leading-[14px]">Xóa</span>
+        </button>
+      </div>
 
-            {showDropdown && (
-              <>
-                <div 
-                  className="fixed inset-0 z-20" 
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setShowDropdown(false);
-                  }} 
-                />
-                <div 
-                  className="absolute right-0 top-8 z-30 w-36 bg-white dark:bg-[#1f2638] rounded-xl shadow-lg border border-black/[0.06] dark:border-white/[0.08] p-1 flex flex-col gap-0.5 text-xs"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                >
-                  <button
-                    onClick={() => {
-                      setShowDropdown(false);
-                      onEdit(tool);
-                    }}
-                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-left hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer"
-                    type="button"
-                  >
-                    <span className="material-symbols-outlined text-[15px] text-blue-600">edit</span>
-                    <span>Sửa liên kết</span>
-                  </button>
+      {/* Foreground Semantic Link Card (1 Click / 1 Tap Opens Link Directly) */}
+      <a
+        href={tool.url}
+        target={openInNewTab ? '_blank' : '_self'}
+        rel={openInNewTab ? 'noopener noreferrer' : undefined}
+        onClick={handleCardClick}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        style={{
+          transform: dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined
+        }}
+        title={`${tool.name} — Chuột phải để tùy chọn`}
+        className={`relative z-10 flex items-center gap-3 w-full bg-light-surface dark:bg-dark-surface px-3 py-3 no-underline cursor-pointer ${
+          isDragging
+            ? 'transition-none'
+            : 'transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]'
+        } ${dragOffset !== 0 ? 'rounded-[14px] border-r border-light-outline-variant dark:border-dark-outline-variant' : ''}`}
+      >
+        <span className="inline-flex items-center justify-center w-10 h-10 rounded-[12px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+            {tool.icon || 'link'}
+          </span>
+        </span>
 
-                  <button
-                    onClick={() => {
-                      setShowDropdown(false);
-                      onTogglePin(tool.id);
-                    }}
-                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-left hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer"
-                    type="button"
-                  >
-                    <span className="material-symbols-outlined text-[15px] text-amber-500">
-                      {tool.isPinned ? 'bookmark_remove' : 'push_pin'}
-                    </span>
-                    <span>{tool.isPinned ? 'Bỏ ghim' : 'Ghim nhanh'}</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setShowDropdown(false);
-                      onShare(tool);
-                    }}
-                    className="xs:hidden flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-left hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer"
-                    type="button"
-                  >
-                    <span className="material-symbols-outlined text-[15px] text-teal-600">share</span>
-                    <span>Chia sẻ</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setShowDropdown(false);
-                      onDelete(tool.id);
-                    }}
-                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-left hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 cursor-pointer"
-                    type="button"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">delete</span>
-                    <span>Xóa</span>
-                  </button>
-                </div>
-              </>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 mb-0.5">
+            <h3 className="text-[15px] font-semibold leading-[20px] tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+              {tool.name}
+            </h3>
+            {badgeText && (
+              <span className="text-[11px] font-medium leading-[14px] px-2 py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                {badgeText}
+              </span>
             )}
           </div>
-
-          {/* Subtle Arrow indicator on the right edge */}
-          <span className="material-symbols-outlined text-[15px] text-slate-300 dark:text-slate-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all ml-0.5 pointer-events-none">
-            arrow_outward
-          </span>
+          <p className="font-mono text-[12px] leading-[16px] tracking-[-0.2px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+            {displayUrl}
+          </p>
         </div>
-      </div>
-    </a>
+
+        {/* Favorite Heart Action (shown in Favorites tab, matching Stitch Yêu thích) */}
+        {variant === 'favorite' && (
+          <button
+            type="button"
+            aria-label={`Bỏ yêu thích ${tool.name}`}
+            title="Bỏ yêu thích"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onHaptic?.();
+              onTogglePin(tool.id);
+            }}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-primary dark:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors shrink-0 cursor-pointer"
+          >
+            <span className="material-symbols-outlined fill text-[18px]" aria-hidden="true">
+              favorite
+            </span>
+          </button>
+        )}
+      </a>
+    </div>
   );
 };

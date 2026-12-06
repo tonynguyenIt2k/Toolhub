@@ -5,75 +5,82 @@ interface PinnedQuickBarProps {
   pinnedTools: ToolItem[];
   onOpenTool: (tool: ToolItem) => void;
   onCopyUrl: (url: string) => void;
+  onContextMenu: (e: React.MouseEvent, tool: ToolItem) => void;
+  openInNewTab: boolean;
 }
 
 export const PinnedQuickBar: React.FC<PinnedQuickBarProps> = ({
   pinnedTools,
   onOpenTool,
-  onCopyUrl
+  onCopyUrl,
+  onContextMenu,
+  openInNewTab
 }) => {
   if (pinnedTools.length === 0) return null;
 
   return (
-    <section className="space-y-1.5" data-purpose="quick-access">
-      <div className="flex items-center justify-between px-0.5">
+    <section aria-labelledby="pinned-heading" className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-[16px]">
-            bookmark
+          <span
+            className="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary"
+            aria-hidden="true"
+          >
+            push_pin
           </span>
-          <h2 className="text-2xs sm:text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+          <h2
+            id="pinned-heading"
+            className="text-[13px] font-semibold leading-[18px] tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+          >
             Ghim truy cập nhanh
           </h2>
         </div>
-        <span className="text-2xs text-slate-400 dark:text-slate-500 font-medium">
-          Chạm là mở
+        <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          Chạm để mở
         </span>
       </div>
 
-      {/* Horizontal scroll on mobile, responsive grid on desktop */}
-      <div className="-mx-3.5 sm:mx-0 px-3.5 sm:px-0 overflow-x-auto no-scrollbar flex md:grid md:grid-cols-4 lg:grid-cols-5 gap-2 pb-0.5">
-        {pinnedTools.map(tool => (
+      {/* Horizontal scroll peeking ~2.5 cards on mobile, 4-5 col grid on desktop */}
+      <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex md:grid md:grid-cols-4 lg:grid-cols-5 items-stretch gap-3 overflow-x-auto no-scrollbar">
+        {pinnedTools.map((tool) => (
           <a
             key={tool.id}
             href={tool.url}
-            target="_blank"
-            rel="noopener noreferrer"
+            target={openInNewTab ? '_blank' : '_self'}
+            rel={openInNewTab ? 'noopener noreferrer' : undefined}
             onClick={() => onOpenTool(tool)}
-            className="w-32 md:w-auto shrink-0 liquid-glass p-2.5 rounded-xl flex flex-col justify-between hover:border-blue-300 dark:hover:border-blue-500/40 transition-all active:scale-[0.98] group no-underline cursor-pointer"
-            title={`Chạm để mở ${tool.name}`}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onContextMenu(e, tool);
+            }}
+            title={`Mở ${tool.name}`}
+            className="w-[136px] md:w-auto shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3 flex flex-col justify-between gap-3 cursor-pointer hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-150 no-underline active:scale-[0.99]"
           >
-            {/* Top row: Icon + Copy button + Outward Arrow */}
-            <div className="flex items-center justify-between mb-2">
-              <span className="w-6 h-6 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center ring-1 ring-blue-500/20 group-hover:scale-110 transition-transform">
-                <span className="material-symbols-outlined text-[14px]">
+            <div className="flex items-start justify-between gap-1">
+              <span className="inline-flex items-center justify-center w-8 h-8 rounded-[8px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   {tool.icon || 'link'}
                 </span>
               </span>
-
-              <div className="flex items-center gap-0.5">
-                <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onCopyUrl(tool.url);
-                  }}
-                  aria-label="Sao chép"
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 transition cursor-pointer"
-                  title="Sao chép liên kết"
-                  type="button"
-                >
-                  <span className="material-symbols-outlined text-[13px]">content_copy</span>
-                </button>
-                <span className="material-symbols-outlined text-[13px] text-slate-300 dark:text-slate-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all">
-                  arrow_outward
+              <button
+                type="button"
+                aria-label={`Sao chép liên kết ${tool.name}`}
+                title="Sao chép liên kết"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onCopyUrl(tool.url);
+                }}
+                className="inline-flex items-center justify-center w-7 h-7 rounded-[8px] text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-150 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  content_copy
                 </span>
-              </div>
+              </button>
             </div>
-
-            {/* Title */}
-            <p className="text-xs font-semibold text-slate-800 dark:text-white truncate leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+            <h3 className="text-[13px] font-semibold leading-[18px] tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface line-clamp-2">
               {tool.name}
-            </p>
+            </h3>
           </a>
         ))}
       </div>

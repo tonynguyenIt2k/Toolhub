@@ -13,16 +13,28 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
-  // If already running as an installed PWA (standalone window), hide button
   if (isInstalled) {
     if (variant === 'settings') {
       return (
-        <div className="w-full p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-between text-emerald-700 dark:text-emerald-400">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[20px]">check_circle</span>
-            <span className="text-xs font-semibold">Đã cài đặt dạng ứng dụng</span>
+        <div className="w-full p-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-emerald-50 dark:bg-emerald-950/50 text-sync-green shrink-0">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                check_circle
+              </span>
+            </span>
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Đã cài đặt dạng ứng dụng
+              </p>
+              <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                Đang chạy ở chế độ toàn màn hình (PWA)
+              </p>
+            </div>
           </div>
-          <span className="text-[11px] opacity-80">Standalone</span>
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-sync-green shrink-0">
+            Đã cài
+          </span>
         </div>
       );
     }
@@ -43,21 +55,25 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           onClick={handleAction}
           title="Cài đặt ToolHub về máy"
-          className={`flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl bg-[#eaedff] dark:bg-[#242b40] text-[#004ac6] dark:text-[#89b4ff] hover:bg-[#d8e0ff] text-xs font-semibold shadow-2xs active:scale-95 transition-all cursor-pointer border border-[#004ac6]/20 ${className}`}
+          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[12px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 ${className}`}
           type="button"
         >
-          <span className="material-symbols-outlined text-[17px]">install_mobile</span>
-          <span className="hidden xs:inline">Cài ứng dụng</span>
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            install_mobile
+          </span>
+          <span className="hidden lg:inline">Cài ứng dụng</span>
         </button>
       )}
 
       {variant === 'banner' && (
         <button
           onClick={handleAction}
-          className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#004ac6] text-white hover:bg-[#2563eb] text-xs font-semibold shadow-xs active:scale-95 transition-all cursor-pointer ${className}`}
+          className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-95 transition-all cursor-pointer ${className}`}
           type="button"
         >
-          <span className="material-symbols-outlined text-[16px]">install_mobile</span>
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            install_mobile
+          </span>
           <span>Cài ứng dụng về máy</span>
         </button>
       )}
@@ -65,100 +81,105 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {variant === 'settings' && (
         <button
           onClick={handleAction}
-          className={`w-full p-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] flex items-center justify-between hover:bg-[#eaedff] text-left transition-colors cursor-pointer ${className}`}
+          className={`w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer ${className}`}
           type="button"
         >
-          <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-[#004ac6] dark:text-[#89b4ff]">install_mobile</span>
-            <div>
-              <div className="text-xs font-bold text-[#131b2e] dark:text-[#eef0ff]">
-                Cài đặt ứng dụng (PWA)
-              </div>
-              <div className="text-[11px] text-[#737686]">
-                Dùng như app độc lập, mở ngay từ màn hình chính
-              </div>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                install_mobile
+              </span>
+            </span>
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Thêm vào màn hình chính
+              </p>
+              <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                Chạy toàn màn hình như ứng dụng gốc
+              </p>
             </div>
           </div>
-          <span className="text-xs text-[#004ac6] dark:text-[#89b4ff] font-semibold">Cài đặt</span>
+          <span
+            className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
+            aria-hidden="true"
+          >
+            chevron_right
+          </span>
         </button>
       )}
 
-      {/* Modal hướng dẫn cài đặt cho iOS Safari hoặc trình duyệt Desktop */}
+      {/* Install Guide Modal */}
       {showGuide && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#131b2e]/60 backdrop-blur-xs p-4 animate-fade-in"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
           onClick={() => setShowGuide(false)}
         >
-          <div 
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1c2336] p-5 shadow-2xl flex flex-col gap-3.5"
+          <div
+            className="w-full max-w-sm rounded-[18px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant p-5 shadow-xl flex flex-col gap-3.5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-1 border-b border-black/[0.04] dark:border-white/[0.06]">
+            <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#004ac6] dark:text-[#89b4ff] text-[22px]">
+                <span className="material-symbols-outlined text-light-primary dark:text-dark-primary text-[20px]">
                   {isIOS ? 'phone_iphone' : 'desktop_windows'}
                 </span>
-                <h3 className="font-bold text-sm text-[#131b2e] dark:text-[#eef0ff]">
-                  {isIOS ? 'Cài đặt trên iPhone / iPad' : 'Cài đặt ToolHub'}
+                <h3 className="font-semibold text-[14px] text-light-on-surface dark:text-dark-on-surface">
+                  {isIOS ? 'Cài đặt trên iPhone / iPad' : 'Cài đặt ứng dụng ToolHub'}
                 </h3>
               </div>
-              <button 
+              <button
                 onClick={() => setShowGuide(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#737686] hover:bg-[#f2f3ff] dark:hover:bg-[#242b40]"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
                 type="button"
+                aria-label="Đóng"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
 
             {isIOS ? (
-              <div className="flex flex-col gap-2.5 text-xs text-[#434655] dark:text-[#b0b4c8] leading-relaxed">
-                <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40]">
-                  <span className="w-5 h-5 rounded-full bg-[#004ac6] text-white flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
+              <div className="flex flex-col gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
+                <div className="flex items-start gap-2.5 p-2.5 rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant">
+                  <span className="w-5 h-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
                     1
                   </span>
                   <div>
-                    Chạm vào biểu tượng <strong>Chia sẻ (Share)</strong> <span className="material-symbols-outlined text-[15px] align-middle text-[#004ac6]">ios_share</span> ở thanh dưới Safari.
+                    Chạm biểu tượng <strong className="text-light-on-surface dark:text-dark-on-surface">Chia sẻ (Share)</strong> ở thanh dưới trình duyệt Safari.
                   </div>
                 </div>
-
-                <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40]">
-                  <span className="w-5 h-5 rounded-full bg-[#004ac6] text-white flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
+                <div className="flex items-start gap-2.5 p-2.5 rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant">
+                  <span className="w-5 h-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
                     2
                   </span>
                   <div>
-                    Cuộn xuống và chọn <strong>"Thêm vào Màn hình chính" (Add to Home Screen)</strong> <span className="material-symbols-outlined text-[15px] align-middle text-[#004ac6]">add_box</span>.
+                    Chọn <strong className="text-light-on-surface dark:text-dark-on-surface">Thêm vào Màn hình chính</strong> (Add to Home Screen).
                   </div>
                 </div>
-
-                <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40]">
-                  <span className="w-5 h-5 rounded-full bg-[#004ac6] text-white flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
+                <div className="flex items-start gap-2.5 p-2.5 rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant">
+                  <span className="w-5 h-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">
                     3
                   </span>
                   <div>
-                    Bấm <strong>Thêm (Add)</strong> ở góc trên bên phải. Biểu tượng ToolHub sẽ xuất hiện trên màn hình chính của bạn như một App độc lập!
+                    Bấm <strong className="text-light-on-surface dark:text-dark-on-surface">Thêm</strong> để mở ToolHub toàn màn hình như ứng dụng gốc.
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-2.5 text-xs text-[#434655] dark:text-[#b0b4c8] leading-relaxed">
-                <p>
-                  Để cài ToolHub về máy tính hoặc điện thoại Android:
-                </p>
-                <div className="p-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] flex flex-col gap-1.5">
-                  <div className="font-semibold text-[#131b2e] dark:text-[#eef0ff]">
-                    • Trên Chrome / Edge (Máy tính):
+              <div className="flex flex-col gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
+                <div className="p-3 rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
+                    Trên Chrome / Edge (Máy tính)
                   </div>
                   <div>
-                    Bấm vào biểu tượng <strong>Cài đặt</strong> <span className="material-symbols-outlined text-[15px] align-middle text-[#004ac6]">install_desktop</span> ở thanh địa chỉ URL bên phải, hoặc chọn Menu (⋮) ➜ <em>"Cài đặt ToolHub..."</em>.
+                    Bấm biểu tượng cài đặt ở góc phải thanh địa chỉ URL, hoặc chọn Menu (⋮) → Cài đặt ToolHub.
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#f2f3ff] dark:bg-[#242b40] flex flex-col gap-1.5">
-                  <div className="font-semibold text-[#131b2e] dark:text-[#eef0ff]">
-                    • Trên Android (Chrome):
+                <div className="p-3 rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant">
+                  <div className="font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
+                    Trên Android (Chrome)
                   </div>
                   <div>
-                    Bấm Menu (⋮) ở góc trên bên phải ➜ Chọn <strong>"Cài đặt ứng dụng"</strong> hoặc <strong>"Thêm vào màn hình chính"</strong>.
+                    Bấm Menu (⋮) ở góc trên bên phải → Chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.
                   </div>
                 </div>
               </div>
@@ -166,7 +187,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
             <button
               onClick={() => setShowGuide(false)}
-              className="mt-1 w-full h-9 rounded-xl bg-[#004ac6] text-white text-xs font-semibold hover:bg-[#2563eb] cursor-pointer transition-all"
+              className="mt-1 w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-medium hover:opacity-95 cursor-pointer transition-opacity"
               type="button"
             >
               Đã hiểu
