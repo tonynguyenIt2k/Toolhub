@@ -274,7 +274,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setCopiedHourlyBtn(true);
                   window.setTimeout(() => setCopiedHourlyBtn(false), 1400);
                 }}
-                className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-2 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                className="group w-full py-2.5 rounded-[12px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_8px_-2px_rgba(0,90,193,0.45),inset_0_1px_0_rgba(255,255,255,0.24)] flex items-center justify-center gap-2 text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
               >
                 <AnimatedCopyIcon size={19} copied={copiedHourlyBtn} />
                 <span>{copiedHourlyBtn ? `Đã sao chép khung ${hourlyData.slot}h` : `Sao chép báo cáo ${hourlyData.slot}h`}</span>
@@ -458,7 +458,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setCopiedShiftBtn(true);
                   window.setTimeout(() => setCopiedShiftBtn(false), 1400);
                 }}
-                className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-2 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                className="group w-full py-2.5 rounded-[12px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_8px_-2px_rgba(0,90,193,0.45),inset_0_1px_0_rgba(255,255,255,0.24)] flex items-center justify-center gap-2 text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
               >
                 <AnimatedCopyIcon size={19} copied={copiedShiftBtn} />
                 <span>{copiedShiftBtn ? 'Đã sao chép báo cáo ca' : 'Sao chép báo cáo ca'}</span>

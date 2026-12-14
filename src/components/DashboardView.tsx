@@ -480,9 +480,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   setCopiedHourly(true);
                   window.setTimeout(() => setCopiedHourly(false), 1400);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all shrink-0 cursor-pointer"
+                className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_6px_-2px_rgba(0,90,193,0.42),inset_0_1px_0_rgba(255,255,255,0.24)] text-[12px] font-semibold active:scale-[0.97] transition-all shrink-0 cursor-pointer"
               >
-                <AnimatedCopyIcon size={18} copied={copiedHourly} />
+                <AnimatedCopyIcon size={17} copied={copiedHourly} />
                 <span>{copiedHourly ? 'Đã chép' : 'Sao chép'}</span>
               </button>
             </div>
@@ -824,9 +824,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   setClipboardError('');
                   setIsPasteModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
+                className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_6px_-2px_rgba(0,90,193,0.42),inset_0_1px_0_rgba(255,255,255,0.24)] text-[12px] font-semibold active:scale-[0.97] transition-all cursor-pointer"
               >
-                <AnimatedPasteIcon size={18} />
+                <AnimatedPasteIcon size={17} />
                 <span>Dán lịch</span>
               </button>
 
@@ -835,9 +835,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => openManualShiftModal()}
                 aria-label="Thêm ca thủ công"
                 title="Thêm ca thủ công"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
+                className="group inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
               >
-                <AnimatedPlusIcon size={18} onSolidBg={false} />
+                <AnimatedPlusIcon size={15} onSolidBg={false} />
               </button>
 
               {sortedSchedules.length > 0 && (

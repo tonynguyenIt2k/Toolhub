@@ -67,9 +67,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             aria-label="Thêm liên kết mới"
             onClick={onOpenAddModal}
-            className="w-12 h-12 -mt-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-md flex items-center justify-center hover:opacity-95 active:scale-95 transition-transform duration-150 cursor-pointer"
+            className="group w-12 h-12 -mt-5 rounded-full bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/50 dark:border-[#B0D5FF]/50 shadow-[0_6px_16px_-4px_rgba(0,90,193,0.55),inset_0_1px_0_rgba(255,255,255,0.28)] flex items-center justify-center active:scale-95 transition-all duration-150 cursor-pointer"
           >
-            <AnimatedPlusIcon size={22} />
+            <AnimatedPlusIcon size={21} />
           </button>
         </div>
 

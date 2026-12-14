@@ -180,9 +180,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="hidden md:inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-medium hover:opacity-95 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="group hidden md:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[11px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] dark:hover:from-[#9ACBFF] dark:hover:to-[#75AFFF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_8px_-2px_rgba(0,90,193,0.45),inset_0_1px_0_rgba(255,255,255,0.24)] dark:shadow-[0_2px_10px_-2px_rgba(122,179,255,0.35),inset_0_1px_0_rgba(255,255,255,0.5)] text-[13px] font-semibold tracking-[-0.01em] active:scale-[0.97] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <AnimatedPlusIcon size={18} />
+            <AnimatedPlusIcon size={15} />
             <span>Thêm liên kết</span>
           </button>
         </div>

@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 
 export const LORDICON_CODES = {
-  tools: 'sbiheqdr',      // 409-tool-outline
-  dashboard: 'cnpvyndp',  // system-regular-41-home
+  brand: 'fwkrbvja',      // wired-outline-409-tool (v2)
+  tools: 'eouimtlu',      // system-regular-24-view-1 (v2)
+  dashboard: 'cnpvyndp',  // system-regular-41-home (v2)
   reports: 'lyrrgrsl',    // system-regular-14-article
   pinned: 'jjoolpwc',     // wired-outline-20-love-heart
   settings: 'lecprnjb',   // system-regular-63-settings-cog
@@ -145,7 +146,7 @@ interface IconProps {
 
 export const AnimatedBoltIcon: React.FC<IconProps> = ({ className = '', size = 20 }) => (
   <LordIcon
-    name="tools"
+    name="brand"
     size={size}
     tone="on-primary"
     trigger="hover"
@@ -354,7 +355,6 @@ export const AnimatedNavIcon: React.FC<{
     tone={active ? 'accent' : 'muted'}
     trigger="hover"
     target="button"
-    replayKey={active ? 'active' : 'idle'}
     stroke="bold"
     className={className}
   />
@@ -362,16 +362,20 @@ export const AnimatedNavIcon: React.FC<{
 
 export const AnimatedPlusIcon: React.FC<IconProps & { onSolidBg?: boolean }> = ({
   className = '',
-  size = 19,
-  onSolidBg = true
+  size = 15
 }) => (
-  <LordIcon
-    name="plus"
-    size={size}
-    tone={onSolidBg ? 'on-primary' : 'muted'}
-    trigger="hover"
-    target="button"
-    stroke="bold"
-    className={className}
-  />
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.7"
+    strokeLinecap="round"
+    className={`shrink-0 transition-transform duration-200 ease-out group-hover:rotate-90 ${className}`}
+    aria-hidden="true"
+  >
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </svg>
 );
