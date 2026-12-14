@@ -180,9 +180,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="group hidden md:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[11px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] dark:hover:from-[#9ACBFF] dark:hover:to-[#75AFFF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_8px_-2px_rgba(0,90,193,0.45),inset_0_1px_0_rgba(255,255,255,0.24)] dark:shadow-[0_2px_10px_-2px_rgba(122,179,255,0.35),inset_0_1px_0_rgba(255,255,255,0.5)] text-[13px] font-semibold tracking-[-0.01em] active:scale-[0.97] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            className="group hidden md:inline-flex items-center gap-2 h-8 pl-2 pr-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12.5px] font-semibold tracking-[-0.01em] active:scale-[0.97] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <AnimatedPlusIcon size={15} />
+            <span
+              className="w-[18px] h-[18px] rounded-[5px] bg-[#0B57D0]/12 dark:bg-[#8EC0FF]/18 flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <AnimatedPlusIcon size={12} />
+            </span>
             <span>Thêm liên kết</span>
           </button>
         </div>

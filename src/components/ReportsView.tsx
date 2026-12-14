@@ -274,9 +274,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setCopiedHourlyBtn(true);
                   window.setTimeout(() => setCopiedHourlyBtn(false), 1400);
                 }}
-                className="group w-full py-2.5 rounded-[12px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_8px_-2px_rgba(0,90,193,0.45),inset_0_1px_0_rgba(255,255,255,0.24)] flex items-center justify-center gap-2 text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
+                className="group w-full py-2.5 rounded-[11px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] flex items-center justify-center gap-2 text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
               >
-                <AnimatedCopyIcon size={19} copied={copiedHourlyBtn} />
+                <AnimatedCopyIcon size={19} copied={copiedHourlyBtn} onSolidBg={false} />
                 <span>{copiedHourlyBtn ? `Đã sao chép khung ${hourlyData.slot}h` : `Sao chép báo cáo ${hourlyData.slot}h`}</span>
               </button>
             </section>
@@ -458,9 +458,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   setCopiedShiftBtn(true);
                   window.setTimeout(() => setCopiedShiftBtn(false), 1400);
                 }}
-                className="group w-full py-2.5 rounded-[12px] bg-gradient-to-b from-[#1A6CE8] to-[#0052B8] hover:from-[#2375F0] hover:to-[#005AC1] dark:from-[#8BC0FF] dark:to-[#66A4FF] text-white dark:text-[#081222] border border-[#0048A3]/60 dark:border-[#B0D5FF]/50 shadow-[0_2px_8px_-2px_rgba(0,90,193,0.45),inset_0_1px_0_rgba(255,255,255,0.24)] flex items-center justify-center gap-2 text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
+                className="group w-full py-2.5 rounded-[11px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] flex items-center justify-center gap-2 text-[13px] font-semibold active:scale-[0.98] transition-all cursor-pointer"
               >
-                <AnimatedCopyIcon size={19} copied={copiedShiftBtn} />
+                <AnimatedCopyIcon size={19} copied={copiedShiftBtn} onSolidBg={false} />
                 <span>{copiedShiftBtn ? 'Đã sao chép báo cáo ca' : 'Sao chép báo cáo ca'}</span>
               </button>
             </section>
@@ -477,7 +477,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               id="reminder-schedule-heading"
               className="text-[13px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
             >
-              Nhắc nhở báo cáo tự động (1 chạm sao chép)
+              Nhắc nhở báo cáo tự động
             </h2>
           </div>
 
