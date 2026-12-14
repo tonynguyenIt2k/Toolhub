@@ -163,5 +163,48 @@ service cloud.firestore {
         && incoming().dateKey == existing().dateKey;
       allow delete: if isSignedIn() && isValidId(reportId) && existing().userId == request.auth.uid;
     }
+
+    function isValidStudySchedule(data) {
+      return data.keys().hasAll(['userId', 'subject', 'weekdayKey', 'session', 'mode'])
+        && data.keys().hasOnly([
+          'userId', 'subject', 'weekdayKey', 'session', 'startTime', 'endTime',
+          'periods', 'room', 'instructor', 'mode', 'dateStr', 'note', 'color',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.subject is string && data.subject.size() > 0 && data.subject.size() <= 120
+        && data.weekdayKey is string && data.weekdayKey in ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+        && data.session is string && data.session in ['morning', 'afternoon', 'evening']
+        && data.mode is string && data.mode in ['offline', 'online', 'exam']
+        && (!('startTime' in data) || (data.startTime is string && data.startTime.size() <= 10))
+        && (!('endTime' in data) || (data.endTime is string && data.endTime.size() <= 10))
+        && (!('periods' in data) || (data.periods is string && data.periods.size() <= 30))
+        && (!('room' in data) || (data.room is string && data.room.size() <= 80))
+        && (!('instructor' in data) || (data.instructor is string && data.instructor.size() <= 80))
+        && (!('dateStr' in data) || (data.dateStr is string && data.dateStr.size() <= 20))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && (!('color' in data) || (data.color is string && data.color in ['cobalt', 'emerald', 'amber', 'violet', 'rose', 'slate']))
+        && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 2000))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
+    }
+
+    // Study Schedules collection: private to the authenticated owner
+    match /studySchedules/{studyId} {
+      allow get: if isSignedIn() && isValidId(studyId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(studyId) && isValidStudySchedule(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(studyId)
+        && isValidStudySchedule(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'subject', 'weekdayKey', 'session', 'startTime', 'endTime',
+          'periods', 'room', 'instructor', 'mode', 'dateStr', 'note',
+          'color', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(studyId) && existing().userId == request.auth.uid;
+    }
   }
 }

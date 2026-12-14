@@ -228,6 +228,102 @@
         "completedShifts",
         "updatedAt"
       ]
+    },
+    "studySchedule": {
+      "title": "StudyEntry",
+      "description": "A class or exam schedule entry for the user's weekly study timetable",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Subject or course name"
+        },
+        "weekdayKey": {
+          "type": "string",
+          "enum": ["T2", "T3", "T4", "T5", "T6", "T7", "CN"],
+          "description": "Normalized weekday key (T2..T7, CN)"
+        },
+        "session": {
+          "type": "string",
+          "enum": ["morning", "afternoon", "evening"],
+          "description": "Session of day (morning, afternoon, evening)"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Optional start time HH:MM"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Optional end time HH:MM"
+        },
+        "periods": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Optional class periods e.g. Tiết 1 - 3"
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Classroom code or online room label"
+        },
+        "instructor": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Instructor name"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["offline", "online", "exam"],
+          "description": "Class delivery mode or exam flag"
+        },
+        "dateStr": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional specific date DD/MM for exam or makeup class"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional notes or online meeting link"
+        },
+        "color": {
+          "type": "string",
+          "enum": ["cobalt", "emerald", "amber", "violet", "rose", "slate"],
+          "description": "Optional subject color tag"
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Ordering index by weekday and start time"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Creation timestamp ISO string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "weekdayKey",
+        "session",
+        "mode"
+      ]
     }
   },
   "firestore": {
@@ -246,6 +342,10 @@
     "/dailyReports/{reportId}": {
       "schema": "dailyReport",
       "description": "Daily synced report counters and completed slots per user (keyed as {uid}_{YYYY-MM-DD})"
+    },
+    "/studySchedules/{studyId}": {
+      "schema": "studySchedule",
+      "description": "Collection of user weekly class and exam schedule entries, strictly private to their owner"
     }
   }
 }

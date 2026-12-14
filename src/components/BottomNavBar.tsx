@@ -18,7 +18,10 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   hasActiveReminder = false
 }) => {
   const settingsActive =
-    currentTab === 'settings' || currentTab === 'backup' || currentTab === 'pinned';
+    currentTab === 'settings' ||
+    currentTab === 'backup' ||
+    currentTab === 'pinned' ||
+    currentTab === 'study';
 
   return (
     <nav

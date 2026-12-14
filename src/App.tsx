@@ -25,7 +25,7 @@ import {
   handleFirestoreError,
   OperationType
 } from './firebase';
-import { ToolItem, TaskItem, TaskPriority, ScheduleEntry } from './types';
+import { ToolItem, TaskItem, TaskPriority, ScheduleEntry, StudyEntry } from './types';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
 import { HeaderBar, AppTab } from './components/HeaderBar';
 import { SidebarNav } from './components/SidebarNav';
@@ -38,9 +38,11 @@ import { BackupView, BackupRecord } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
 import { ReportsView } from './components/ReportsView';
 import { DashboardView } from './components/DashboardView';
+import { StudyScheduleView } from './components/StudyScheduleView';
 import { NotificationPopup } from './components/NotificationPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ParsedScheduleItem } from './utils/scheduleParser';
+import { ParsedStudyItem, STUDY_WEEKDAYS } from './utils/studyParser';
 import {
   playNotificationChime,
   sendNativeOSNotification,
@@ -126,6 +128,19 @@ export default function App() {
   const [schedules, setSchedules] = useState<ScheduleEntry[]>(() => {
     try {
       const saved = localStorage.getItem('toolhub_schedules_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [studyEntries, setStudyEntries] = useState<StudyEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_study_schedules_v1');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -539,11 +554,12 @@ export default function App() {
     setContextMenuState(null);
   }, [activeTab, selectedCategory]);
 
-  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, dailyReports)
+  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, studySchedules, dailyReports)
   useEffect(() => {
     let unsubTools: (() => void) | null = null;
     let unsubTasks: (() => void) | null = null;
     let unsubSchedules: (() => void) | null = null;
+    let unsubStudySchedules: (() => void) | null = null;
     let unsubDailyReport: (() => void) | null = null;
 
     const cleanupListeners = () => {
@@ -558,6 +574,10 @@ export default function App() {
       if (unsubSchedules) {
         unsubSchedules();
         unsubSchedules = null;
+      }
+      if (unsubStudySchedules) {
+        unsubStudySchedules();
+        unsubStudySchedules = null;
       }
       if (unsubDailyReport) {
         unsubDailyReport();
@@ -675,6 +695,62 @@ export default function App() {
           },
           (error) => {
             handleFirestoreError(error, OperationType.LIST, 'schedules');
+          }
+        );
+
+        const studyQuery = query(
+          collection(db, 'studySchedules'),
+          where('userId', '==', user.uid),
+          limit(120)
+        );
+        unsubStudySchedules = onSnapshot(
+          studyQuery,
+          (snapshot) => {
+            const remoteStudy: StudyEntry[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              const validWk = (STUDY_WEEKDAYS as readonly string[]).includes(data.weekdayKey)
+                ? data.weekdayKey
+                : 'T2';
+              const validSession =
+                data.session === 'afternoon' || data.session === 'evening'
+                  ? data.session
+                  : 'morning';
+              const validMode =
+                data.mode === 'online' || data.mode === 'exam' ? data.mode : 'offline';
+              const validColor =
+                data.color === 'emerald' ||
+                data.color === 'amber' ||
+                data.color === 'violet' ||
+                data.color === 'rose' ||
+                data.color === 'slate'
+                  ? data.color
+                  : 'cobalt';
+
+              remoteStudy.push({
+                id: docSnap.id,
+                userId: data.userId,
+                subject: data.subject || 'Môn học',
+                weekdayKey: validWk,
+                session: validSession,
+                startTime: data.startTime || '',
+                endTime: data.endTime || '',
+                periods: data.periods || '',
+                room: data.room || '',
+                instructor: data.instructor || '',
+                mode: validMode,
+                dateStr: data.dateStr || '',
+                note: data.note || '',
+                color: validColor,
+                sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 0,
+                createdAt: data.createdAt,
+                updatedAt: data.updatedAt
+              });
+            });
+            setStudyEntries(remoteStudy);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'studySchedules');
           }
         );
 
@@ -878,6 +954,14 @@ export default function App() {
       // ignore
     }
   }, [schedules]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_study_schedules_v1', JSON.stringify(studyEntries));
+    } catch {
+      // ignore
+    }
+  }, [studyEntries]);
 
   // Google Login
   const handleLogin = async () => {
@@ -1445,6 +1529,258 @@ export default function App() {
     });
   };
 
+  // --- STUDY SCHEDULES CRUD (Firestore + local fallback) ---
+  const handleSaveSingleStudy = async (
+    entry: Omit<StudyEntry, 'id'> & { id?: string }
+  ) => {
+    const now = new Date().toISOString();
+    const studyId = entry.id || `study_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const safeSubject = (entry.subject || 'Môn học').trim().slice(0, 120);
+    if (!safeSubject) return;
+    const safeWk = (STUDY_WEEKDAYS as readonly string[]).includes(entry.weekdayKey)
+      ? entry.weekdayKey
+      : 'T2';
+    const safeSession =
+      entry.session === 'afternoon' || entry.session === 'evening' ? entry.session : 'morning';
+    const safeMode = entry.mode === 'online' || entry.mode === 'exam' ? entry.mode : 'offline';
+    const safeColor =
+      entry.color === 'emerald' ||
+      entry.color === 'amber' ||
+      entry.color === 'violet' ||
+      entry.color === 'rose' ||
+      entry.color === 'slate'
+        ? entry.color
+        : 'cobalt';
+    const safeStartTime = (entry.startTime || '').trim().slice(0, 10);
+    const safeEndTime = (entry.endTime || '').trim().slice(0, 10);
+    const safePeriods = (entry.periods || '').trim().slice(0, 30);
+    const safeRoom = (entry.room || '').trim().slice(0, 80);
+    const safeInstructor = (entry.instructor || '').trim().slice(0, 80);
+    const safeDateStr = (entry.dateStr || '').trim().slice(0, 20);
+    const safeNote = (entry.note || '').trim().slice(0, 240);
+    const safeSortOrder = Math.max(0, Math.min(2000, Math.floor(Number(entry.sortOrder) || 0)));
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const docRef = doc(db, 'studySchedules', studyId);
+        if (entry.id) {
+          await updateDoc(docRef, {
+            subject: safeSubject,
+            weekdayKey: safeWk,
+            session: safeSession,
+            startTime: safeStartTime,
+            endTime: safeEndTime,
+            periods: safePeriods,
+            room: safeRoom,
+            instructor: safeInstructor,
+            mode: safeMode,
+            dateStr: safeDateStr,
+            note: safeNote,
+            color: safeColor,
+            sortOrder: safeSortOrder,
+            updatedAt: now
+          });
+          showToast('Đã cập nhật buổi học');
+        } else {
+          await setDoc(docRef, {
+            userId: currentUser.uid,
+            subject: safeSubject,
+            weekdayKey: safeWk,
+            session: safeSession,
+            startTime: safeStartTime,
+            endTime: safeEndTime,
+            periods: safePeriods,
+            room: safeRoom,
+            instructor: safeInstructor,
+            mode: safeMode,
+            dateStr: safeDateStr,
+            note: safeNote,
+            color: safeColor,
+            sortOrder: safeSortOrder,
+            createdAt: now,
+            updatedAt: now
+          });
+          showToast('Đã thêm môn học vào thời khóa biểu');
+        }
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          entry.id ? OperationType.UPDATE : OperationType.CREATE,
+          `studySchedules/${studyId}`
+        );
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      if (entry.id) {
+        setStudyEntries((prev) =>
+          prev.map((item) =>
+            item.id === entry.id
+              ? {
+                  ...item,
+                  subject: safeSubject,
+                  weekdayKey: safeWk,
+                  session: safeSession,
+                  startTime: safeStartTime,
+                  endTime: safeEndTime,
+                  periods: safePeriods,
+                  room: safeRoom,
+                  instructor: safeInstructor,
+                  mode: safeMode,
+                  dateStr: safeDateStr,
+                  note: safeNote,
+                  color: safeColor,
+                  sortOrder: safeSortOrder,
+                  updatedAt: now
+                }
+              : item
+          )
+        );
+        showToast('Đã cập nhật buổi học');
+      } else {
+        setStudyEntries((prev) => [
+          ...prev,
+          {
+            id: studyId,
+            subject: safeSubject,
+            weekdayKey: safeWk,
+            session: safeSession,
+            startTime: safeStartTime,
+            endTime: safeEndTime,
+            periods: safePeriods,
+            room: safeRoom,
+            instructor: safeInstructor,
+            mode: safeMode,
+            dateStr: safeDateStr,
+            note: safeNote,
+            color: safeColor,
+            sortOrder: safeSortOrder,
+            createdAt: now,
+            updatedAt: now
+          }
+        ]);
+        showToast('Đã thêm môn học vào thời khóa biểu');
+      }
+    }
+  };
+
+  const handleSavePastedStudy = async (
+    entries: ParsedStudyItem[],
+    mode: 'replace' | 'append'
+  ) => {
+    if (entries.length === 0) return;
+    const now = new Date().toISOString();
+    const baseTime = Date.now();
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const batch = writeBatch(db);
+        if (mode === 'replace') {
+          studyEntries.forEach((oldItem) => {
+            batch.delete(doc(db, 'studySchedules', oldItem.id));
+          });
+        }
+        entries.forEach((entry, idx) => {
+          const studyId = `study_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+          const safeWk = (STUDY_WEEKDAYS as readonly string[]).includes(entry.weekdayKey)
+            ? entry.weekdayKey
+            : 'T2';
+          batch.set(doc(db, 'studySchedules', studyId), {
+            userId: currentUser.uid,
+            subject: (entry.subject || 'Môn học').trim().slice(0, 120),
+            weekdayKey: safeWk,
+            session: entry.session,
+            startTime: (entry.startTime || '').trim().slice(0, 10),
+            endTime: (entry.endTime || '').trim().slice(0, 10),
+            periods: (entry.periods || '').trim().slice(0, 30),
+            room: (entry.room || '').trim().slice(0, 80),
+            instructor: (entry.instructor || '').trim().slice(0, 80),
+            mode: entry.mode,
+            dateStr: (entry.dateStr || '').trim().slice(0, 20),
+            note: (entry.note || '').trim().slice(0, 240),
+            color: entry.color || 'cobalt',
+            sortOrder: Math.max(0, Math.min(2000, Math.floor(entry.sortOrder || idx))),
+            createdAt: now,
+            updatedAt: now
+          });
+        });
+        await batch.commit();
+        showToast(`Đã lưu thời khóa biểu (${entries.length} buổi học)`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'studySchedules');
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      const created: StudyEntry[] = entries.map((entry, idx) => ({
+        id: `study_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+        subject: (entry.subject || 'Môn học').trim().slice(0, 120),
+        weekdayKey: (STUDY_WEEKDAYS as readonly string[]).includes(entry.weekdayKey)
+          ? entry.weekdayKey
+          : 'T2',
+        session: entry.session,
+        startTime: (entry.startTime || '').trim().slice(0, 10),
+        endTime: (entry.endTime || '').trim().slice(0, 10),
+        periods: (entry.periods || '').trim().slice(0, 30),
+        room: (entry.room || '').trim().slice(0, 80),
+        instructor: (entry.instructor || '').trim().slice(0, 80),
+        mode: entry.mode,
+        dateStr: (entry.dateStr || '').trim().slice(0, 20),
+        note: (entry.note || '').trim().slice(0, 240),
+        color: entry.color || 'cobalt',
+        sortOrder: Math.max(0, Math.min(2000, Math.floor(entry.sortOrder || idx))),
+        createdAt: now,
+        updatedAt: now
+      }));
+      setStudyEntries((prev) => (mode === 'replace' ? created : [...prev, ...created]));
+      showToast(`Đã lưu thời khóa biểu (${entries.length} buổi học)`);
+    }
+  };
+
+  const handleDeleteStudy = async (id: string) => {
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'studySchedules', id));
+        showToast('Đã xóa buổi học');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `studySchedules/${id}`);
+      }
+    } else {
+      setStudyEntries((prev) => prev.filter((item) => item.id !== id));
+      showToast('Đã xóa buổi học');
+    }
+  };
+
+  const requestClearStudy = () => {
+    setConfirmDialog({
+      title: 'Xóa toàn bộ thời khóa biểu?',
+      description: `Bạn có chắc muốn xóa tất cả ${studyEntries.length} buổi học hiện có?`,
+      confirmLabel: 'Xóa lịch học',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            const batch = writeBatch(db);
+            studyEntries.forEach((item) => batch.delete(doc(db, 'studySchedules', item.id)));
+            await batch.commit();
+            showToast('Đã xóa toàn bộ lịch học');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, 'studySchedules');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setStudyEntries([]);
+          showToast('Đã xóa toàn bộ lịch học');
+        }
+      }
+    });
+  };
+
   // Copy Quick Report (Hourly)
   const handleCopyHourlyReport = (slotOverride?: HourlySlot) => {
     const slotToUse = slotOverride ?? hourlyData.slot;
@@ -1815,6 +2151,7 @@ export default function App() {
         toolsCount={tools.length}
         pinnedCount={pinnedTools.length}
         pendingTasksCount={pendingTasksCount}
+        studyCount={studyEntries.length}
         hasActiveReminder={!!activeReminder}
       />
 
@@ -2063,6 +2400,7 @@ export default function App() {
           <DashboardView
             tasks={tasks}
             schedules={schedules}
+            studyEntries={studyEntries}
             hourlyData={hourlyData}
             onChangeHourly={setHourlyData}
             onCopyHourly={handleCopyHourlyReport}
@@ -2078,6 +2416,21 @@ export default function App() {
             onDeleteSchedule={handleDeleteSchedule}
             onRequestClearSchedule={requestClearSchedule}
             onOpenReports={() => setActiveTab('reports')}
+            onOpenStudy={() => setActiveTab('study')}
+            onCopyText={handleCopyText}
+            onHaptic={triggerHaptic}
+          />
+        )}
+
+        {/* VIEW 1.8: LỊCH HỌC & THỜI KHÓA BIỂU */}
+        {activeTab === 'study' && (
+          <StudyScheduleView
+            studyEntries={studyEntries}
+            workSchedules={schedules}
+            onSaveSingleStudy={handleSaveSingleStudy}
+            onSavePastedStudy={handleSavePastedStudy}
+            onDeleteStudy={handleDeleteStudy}
+            onRequestClearStudy={requestClearStudy}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />
@@ -2267,7 +2620,9 @@ export default function App() {
             }}
             onOpenBackup={() => setActiveTab('backup')}
             onOpenFavorites={() => setActiveTab('pinned')}
+            onOpenStudy={() => setActiveTab('study')}
             pinnedCount={pinnedTools.length}
+            studyCount={studyEntries.length}
             toolsCount={tools.length}
             onRequestClearAll={requestClearAllTools}
           />

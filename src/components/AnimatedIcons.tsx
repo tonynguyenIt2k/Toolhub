@@ -18,7 +18,8 @@ export const LORDICON_CODES = {
   files: 'ghhwiltn',      // 245-edit-document-outline
   bell: 'vspbqszr',       // system-regular-46-notification-bell
   arrowRight: 'vduvxizq', // system-regular-161-trending-flat
-  plus: 'zrkkrrpl'        // 49-plus-circle-outline
+  plus: 'zrkkrrpl',       // 49-plus-circle-outline
+  study: 'zyzoecaw'       // system-regular-19-book (v2)
 } as const;
 
 export type LordiconName = keyof typeof LORDICON_CODES;
@@ -211,6 +212,17 @@ export const AnimatedCalendarIcon: React.FC<IconProps> = ({ className = '', size
   />
 );
 
+export const AnimatedStudyIcon: React.FC<IconProps> = ({ className = '', size = 24 }) => (
+  <LordIcon
+    name="study"
+    size={size}
+    tone="accent"
+    trigger="hover"
+    stroke="bold"
+    className={className}
+  />
+);
+
 export const AnimatedChecklistIcon: React.FC<IconProps> = ({ className = '', size = 24 }) => (
   <LordIcon
     name="checklist"
@@ -343,7 +355,7 @@ export const AnimatedThemeIcon: React.FC<{ isDark: boolean; size?: number; class
 );
 
 export const AnimatedNavIcon: React.FC<{
-  kind: 'tools' | 'dashboard' | 'reports' | 'pinned' | 'settings';
+  kind: 'tools' | 'dashboard' | 'study' | 'reports' | 'pinned' | 'settings';
   active?: boolean;
   hovered?: boolean;
   size?: number;

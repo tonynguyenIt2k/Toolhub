@@ -44,3 +44,28 @@ export interface ScheduleEntry {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type StudySession = 'morning' | 'afternoon' | 'evening';
+export type StudyMode = 'offline' | 'online' | 'exam';
+export type StudyColor = 'cobalt' | 'emerald' | 'amber' | 'violet' | 'rose' | 'slate';
+
+export interface StudyEntry {
+  id: string;
+  userId?: string;
+  subject: string;       // Tên môn học (VD: Lập trình Web)
+  weekdayKey: string;    // T2..T7, CN
+  session: StudySession; // morning | afternoon | evening
+  startTime?: string;    // VD: 07:30
+  endTime?: string;      // VD: 10:00
+  periods?: string;      // VD: Tiết 1 - 3
+  room?: string;         // Phòng học hoặc link Online (VD: A2-304)
+  instructor?: string;   // Giảng viên
+  mode: StudyMode;       // offline | online | exam
+  dateStr?: string;      // Ngày cụ thể (DD/MM) nếu là lịch thi hoặc học bù
+  note?: string;         // Ghi chú thêm
+  color?: StudyColor;    // Màu nhấn phân biệt môn
+  sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+

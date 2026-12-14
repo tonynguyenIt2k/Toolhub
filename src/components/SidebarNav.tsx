@@ -23,6 +23,7 @@ interface SidebarNavProps {
   toolsCount?: number;
   pinnedCount?: number;
   pendingTasksCount?: number;
+  studyCount?: number;
   hasActiveReminder?: boolean;
 }
 
@@ -40,6 +41,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   toolsCount = 0,
   pinnedCount = 0,
   pendingTasksCount = 0,
+  studyCount = 0,
   hasActiveReminder = false
 }) => {
   const workspaceItems: {
@@ -50,6 +52,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   }[] = [
     { id: 'tools', label: 'Tất cả liên kết', badge: toolsCount },
     { id: 'dashboard', label: 'Tổng quan', badge: pendingTasksCount },
+    { id: 'study', label: 'Lịch học', badge: studyCount },
     { id: 'reports', label: 'Báo cáo nhanh', alert: hasActiveReminder },
     { id: 'pinned', label: 'Yêu thích', badge: pinnedCount }
   ];

@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { TaskItem, TaskPriority, ScheduleEntry, ShiftCategory } from '../types';
+import { TaskItem, TaskPriority, ScheduleEntry, ShiftCategory, StudyEntry } from '../types';
 import {
   ParsedScheduleItem,
   SHIFT_TYPE_LABELS,
@@ -12,6 +12,11 @@ import {
   getWeekdayKeyFromDate,
   normalizeDateStr
 } from '../utils/scheduleParser';
+import {
+  formatStudyTimeRange,
+  isStudyEntryToday,
+  sortStudyEntries
+} from '../utils/studyParser';
 import { HOURLY_SLOTS, HourlySlot, HourlyReportData } from '../utils/reportHelpers';
 import { StepperControl } from './StepperControl';
 import {
@@ -22,12 +27,14 @@ import {
   AnimatedCopyIcon,
   AnimatedPasteIcon,
   AnimatedReportIcon,
-  AnimatedPlusIcon
+  AnimatedPlusIcon,
+  AnimatedStudyIcon
 } from './AnimatedIcons';
 
 interface DashboardViewProps {
   tasks: TaskItem[];
   schedules: ScheduleEntry[];
+  studyEntries: StudyEntry[];
   hourlyData: HourlyReportData;
   onChangeHourly: (next: HourlyReportData) => void;
   onCopyHourly: (slot?: HourlySlot) => void;
@@ -56,6 +63,7 @@ interface DashboardViewProps {
   onDeleteSchedule: (id: string) => Promise<void> | void;
   onRequestClearSchedule: () => void;
   onOpenReports: () => void;
+  onOpenStudy: () => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -108,6 +116,7 @@ function getTodayLabelVi(now: Date): string {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   tasks,
   schedules,
+  studyEntries,
   hourlyData,
   onChangeHourly,
   onCopyHourly,
@@ -123,6 +132,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onDeleteSchedule,
   onRequestClearSchedule,
   onOpenReports,
+  onOpenStudy,
   onCopyText,
   onHaptic
 }) => {
@@ -184,11 +194,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
   }, [tasks, taskFilter]);
 
-  // Derived Schedule sorted list & today's shift
+  // Derived Schedule sorted list & today's shift + today's study classes
   const sortedSchedules = useMemo(() => sortScheduleEntries(schedules), [schedules]);
   const todaySchedule = useMemo(
     () => sortedSchedules.find((entry) => isScheduleEntryToday(entry)) || null,
     [sortedSchedules]
+  );
+  const todayStudyEntries = useMemo(
+    () => sortStudyEntries(studyEntries).filter((entry) => isStudyEntryToday(entry)),
+    [studyEntries]
   );
 
   // Live parser output for Smart Paste modal
@@ -322,8 +336,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="w-full flex flex-col gap-5">
-      {/* Top 3-Card Daily Overview Strip */}
-      <section aria-label="Tổng quan hôm nay" className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 md:gap-3">
+      {/* Top 4-Card Daily Overview Strip */}
+      <section aria-label="Tổng quan hôm nay" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-3">
         {/* KPI 1: Ca hôm nay */}
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -370,6 +384,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* KPI 2: Lịch học hôm nay */}
+        <button
+          type="button"
+          onClick={onOpenStudy}
+          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Lịch học hôm nay
+            </span>
+            <AnimatedStudyIcon
+              size={25}
+              className="group-hover:scale-105 transition-transform shrink-0"
+            />
+          </div>
+
+          {todayStudyEntries.length > 0 ? (
+            <div className="w-full min-w-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-[16px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+                  {todayStudyEntries[0].subject}
+                </p>
+                <span className="text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0 tabular-nums">
+                  {todayStudyEntries.length} buổi
+                </span>
+              </div>
+              <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
+                {[
+                  formatStudyTimeRange(todayStudyEntries[0]) || todayStudyEntries[0].periods,
+                  todayStudyEntries[0].room
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Xem thời khóa biểu'}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-baseline justify-between gap-2 w-full">
+              <span className="text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                {studyEntries.length > 0 ? 'Hôm nay không có môn' : 'Chưa có thời khóa biểu'}
+              </span>
+              <span className="text-[12px] font-semibold text-light-primary dark:text-dark-primary shrink-0">
+                Mở TKB
+              </span>
+            </div>
+          )}
+        </button>
 
         {/* KPI 2: Việc cần làm */}
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">

@@ -16,7 +16,9 @@ interface SettingsViewProps {
   onOpenCategoryManager: () => void;
   onOpenBackup: () => void;
   onOpenFavorites: () => void;
+  onOpenStudy: () => void;
   pinnedCount: number;
+  studyCount: number;
   toolsCount: number;
   onRequestClearAll: () => void;
 }
@@ -35,7 +37,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenCategoryManager,
   onOpenBackup,
   onOpenFavorites,
+  onOpenStudy,
   pinnedCount,
+  studyCount,
   toolsCount,
   onRequestClearAll
 }) => {
@@ -225,6 +229,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
           <PWAInstallButton variant="settings" />
+
+          <button
+            type="button"
+            onClick={onOpenStudy}
+            className="w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  school
+                </span>
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Lịch học &amp; Thời khóa biểu
+                </p>
+                <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
+                  {studyCount > 0 ? `${studyCount} buổi học trong tuần` : 'Chưa có lịch học nào'}
+                </p>
+              </div>
+            </div>
+            <span
+              className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
+              aria-hidden="true"
+            >
+              chevron_right
+            </span>
+          </button>
 
           <button
             type="button"

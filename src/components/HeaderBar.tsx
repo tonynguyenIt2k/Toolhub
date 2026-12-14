@@ -8,7 +8,7 @@ import {
   AnimatedPlusIcon
 } from './AnimatedIcons';
 
-export type AppTab = 'tools' | 'dashboard' | 'pinned' | 'reports' | 'backup' | 'settings';
+export type AppTab = 'tools' | 'dashboard' | 'study' | 'pinned' | 'reports' | 'backup' | 'settings';
 
 interface HeaderBarProps {
   onOpenAddModal: () => void;
@@ -45,6 +45,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }[] = [
     { id: 'tools', label: 'Tất cả' },
     { id: 'dashboard', label: 'Tổng quan', badge: pendingTasksCount },
+    { id: 'study', label: 'Lịch học' },
     { id: 'reports', label: 'Báo cáo', alert: hasActiveReminder },
     { id: 'pinned', label: 'Yêu thích', badge: pinnedCount },
     { id: 'settings', label: 'Cài đặt' }
