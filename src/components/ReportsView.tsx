@@ -113,7 +113,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       : 'unsupported';
 
   return (
-    <div className="w-full max-w-4xl mx-auto flex flex-col gap-5">
+    <div className="w-full max-w-[1440px] flex flex-col gap-5">
       {/* Segmented Control: Báo cáo khung giờ / Báo cáo nhập cũ ca */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div

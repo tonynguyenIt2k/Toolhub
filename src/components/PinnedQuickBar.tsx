@@ -40,8 +40,8 @@ export const PinnedQuickBar: React.FC<PinnedQuickBarProps> = ({
         </span>
       </div>
 
-      {/* Horizontal scroll peeking ~2.5 cards on mobile, 4-5 col grid on desktop */}
-      <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex md:grid md:grid-cols-4 lg:grid-cols-5 items-stretch gap-3 overflow-x-auto no-scrollbar">
+      {/* Horizontal scroll peeking ~2.5 cards on mobile, fluid 3-6 col grid on desktop */}
+      <div className="-mx-4 px-4 sm:mx-0 sm:px-0 flex md:grid md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 items-stretch gap-3 overflow-x-auto no-scrollbar">
         {pinnedTools.map((tool) => (
           <a
             key={tool.id}

@@ -445,13 +445,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </section>
 
-      {/* Main 2-Column Workspace: Left Quick Counter + Tasks, Right Work Schedule */}
+      {/* Main Workspace: 2 columns on lg/xl, panoramic 3 columns side-by-side on 2xl monitors */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-6 flex flex-col gap-5">
+        <div className="lg:col-span-6 2xl:contents flex flex-col gap-5">
           {/* QUICK HOURLY COUNTER WIDGET */}
           <section
             aria-labelledby="quick-hourly-heading"
-            className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+            className="2xl:col-span-4 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
           >
             <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -561,7 +561,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* VIỆC CẦN LÀM */}
           <section
             aria-labelledby="tasks-section-heading"
-            className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+            className="2xl:col-span-4 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
           >
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
@@ -798,7 +798,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* RIGHT COLUMN: LỊCH LÀM VIỆC */}
         <section
           aria-labelledby="schedule-section-heading"
-          className="lg:col-span-6 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+          className="lg:col-span-6 2xl:col-span-4 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
         >
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">

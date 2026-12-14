@@ -51,8 +51,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-30 w-full h-[52px] md:h-[58px] bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant transition-colors duration-150">
-      <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header className="md:hidden sticky top-0 z-30 w-full h-[52px] bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant transition-colors duration-150">
+      <div className="w-full h-full px-4 flex items-center justify-between gap-4">
         {/* Zone 1: Brand + Live Firebase Sync Status */}
         <button
           type="button"

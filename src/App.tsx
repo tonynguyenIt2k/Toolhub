@@ -28,6 +28,7 @@ import {
 import { ToolItem, TaskItem, TaskPriority, ScheduleEntry } from './types';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
 import { HeaderBar, AppTab } from './components/HeaderBar';
+import { SidebarNav } from './components/SidebarNav';
 import { PinnedQuickBar } from './components/PinnedQuickBar';
 import { ToolCardItem } from './components/ToolCardItem';
 import { AddToolModal } from './components/AddToolModal';
@@ -305,6 +306,25 @@ export default function App() {
   const notifiedIdsRef = useRef<Set<string>>(new Set());
   const [reportSyncReady, setReportSyncReady] = useState<boolean>(false);
   const lastSyncedReportSigRef = useRef<string>('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('toolhub_sidebar_collapsed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('toolhub_sidebar_collapsed_v1', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   // Persist report state
   useEffect(() => {
@@ -1767,10 +1787,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background flex flex-col transition-colors duration-150">
-      {/* Offline Banner */}
-      <OfflineIndicator />
-
+    <div className="min-h-screen w-full bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background flex flex-col md:flex-row transition-colors duration-150">
       {/* Hidden File Input for JSON Import */}
       <input
         type="file"
@@ -1780,8 +1797,10 @@ export default function App() {
         onChange={handleImportFile}
       />
 
-      {/* Sticky Minimalist Header */}
-      <HeaderBar
+      {/* Desktop Modern Collapsible Left Sidebar */}
+      <SidebarNav
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
         onOpenAddModal={() => {
           setEditingTool(null);
           setIsAddModalOpen(true);
@@ -1793,42 +1812,66 @@ export default function App() {
         isSyncing={isSyncing}
         currentTab={activeTab}
         onSelectTab={setActiveTab}
+        toolsCount={tools.length}
         pinnedCount={pinnedTools.length}
         pendingTasksCount={pendingTasksCount}
         hasActiveReminder={!!activeReminder}
       />
 
-      {/* Floating Zalo / Facebook-Style Heads-Up Push Notification */}
-      <NotificationPopup
-        reminder={activeReminder}
-        onCopyNow={handleCopyFromActiveReminder}
-        onEditNumbers={() => {
-          if (!activeReminder) return;
-          if (activeReminder.slot) {
-            setHourlyData((prev) => ({ ...prev, slot: activeReminder.slot! }));
-          }
-          if (activeReminder.shift) {
-            setShiftData((prev) => ({ ...prev, shift: activeReminder.shift! }));
-          }
-          setReportSubTab(activeReminder.kind);
-          setActiveTab('reports');
-          setActiveReminder(null);
-        }}
-        onDismiss={handleDismissReminder}
-      />
+      {/* Right Workspace Column (Full Fluid Width) */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Offline Banner */}
+        <OfflineIndicator />
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[96px] md:pb-10 flex flex-col gap-5">
+        {/* Mobile-Only Sticky Header */}
+        <HeaderBar
+          onOpenAddModal={() => {
+            setEditingTool(null);
+            setIsAddModalOpen(true);
+          }}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+          currentUser={currentUser}
+          onLogin={handleLogin}
+          isSyncing={isSyncing}
+          currentTab={activeTab}
+          onSelectTab={setActiveTab}
+          pinnedCount={pinnedTools.length}
+          pendingTasksCount={pendingTasksCount}
+          hasActiveReminder={!!activeReminder}
+        />
+
+        {/* Floating Zalo / Facebook-Style Heads-Up Push Notification */}
+        <NotificationPopup
+          reminder={activeReminder}
+          onCopyNow={handleCopyFromActiveReminder}
+          onEditNumbers={() => {
+            if (!activeReminder) return;
+            if (activeReminder.slot) {
+              setHourlyData((prev) => ({ ...prev, slot: activeReminder.slot! }));
+            }
+            if (activeReminder.shift) {
+              setShiftData((prev) => ({ ...prev, shift: activeReminder.shift! }));
+            }
+            setReportSubTab(activeReminder.kind);
+            setActiveTab('reports');
+            setActiveReminder(null);
+          }}
+          onDismiss={handleDismissReminder}
+        />
+
+        {/* Main Content — Full Widescreen Canvas */}
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 md:pt-6 pb-[96px] md:pb-10 flex flex-col gap-5">
         {/* VIEW 1: TẤT CẢ (HOME) */}
         {activeTab === 'tools' && (
           <>
             {/* Search & Category Pills */}
             <section aria-label="Tìm kiếm và phân loại" className="flex flex-col gap-3">
-              <div className="flex flex-col md:flex-row md:items-center gap-3">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-3">
                 <form
                   role="search"
                   onSubmit={(e) => e.preventDefault()}
-                  className="flex items-center w-full md:w-[340px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
+                  className="flex items-center w-full lg:w-[340px] xl:w-[380px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
                 >
                   <span
                     className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
@@ -1861,9 +1904,9 @@ export default function App() {
                   )}
                 </form>
 
-                {/* Horizontal Category Pills */}
+                {/* Category Pills: Horizontal scroll on mobile, clean wrap on desktop */}
                 <div
-                  className="-mx-4 px-4 sm:mx-0 sm:px-0 flex items-center gap-2 overflow-x-auto no-scrollbar flex-1"
+                  className="-mx-4 px-4 sm:mx-0 sm:px-0 flex items-center md:flex-wrap gap-2 overflow-x-auto md:overflow-visible no-scrollbar flex-1"
                   role="tablist"
                   aria-label="Nhóm phân loại"
                 >
@@ -1959,7 +2002,7 @@ export default function App() {
               </div>
 
               {filteredTools.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 md:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 md:gap-3">
                   {filteredTools.map((tool) => (
                     <ToolCardItem
                       key={tool.id}
@@ -2042,11 +2085,11 @@ export default function App() {
 
         {/* VIEW 2: YÊU THÍCH (FAVORITES / PINNED) */}
         {activeTab === 'pinned' && (
-          <div className="w-full max-w-4xl mx-auto flex flex-col gap-5">
+          <div className="w-full flex flex-col gap-5">
             <form
               role="search"
               onSubmit={(e) => e.preventDefault()}
-              className="flex items-center w-full bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
+              className="flex items-center w-full lg:max-w-[440px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
             >
               <span
                 className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
@@ -2097,7 +2140,7 @@ export default function App() {
               </div>
 
               {filteredFavorites.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 md:gap-3">
                   {filteredFavorites.map((tool) => (
                     <ToolCardItem
                       key={tool.id}
@@ -2230,6 +2273,7 @@ export default function App() {
           />
         )}
       </main>
+      </div>
 
       {/* Mobile-Only Fixed Bottom Navigation Bar */}
       <BottomNavBar

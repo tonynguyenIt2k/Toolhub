@@ -40,7 +40,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
   onRestoreBackup
 }) => {
   return (
-    <div className="w-full max-w-2xl mx-auto flex flex-col gap-5">
+    <div className="w-full max-w-3xl flex flex-col gap-5">
       {/* Firebase Cloud Sync Status Card */}
       <section
         aria-labelledby="sync-heading"

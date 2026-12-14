@@ -40,7 +40,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRequestClearAll
 }) => {
   return (
-    <div className="w-full max-w-2xl mx-auto flex flex-col gap-5">
+    <div className="w-full max-w-3xl flex flex-col gap-5">
       {/* Identity Block */}
       <section
         aria-label="Tài khoản nhân viên"
