@@ -46,6 +46,7 @@ import {
   updateAppBadge
 } from './utils/notificationSound';
 import {
+  HOURLY_SLOTS,
   HourlySlot,
   HourlyReportData,
   ShiftReportData,
@@ -302,6 +303,8 @@ export default function App() {
   const [activeReminder, setActiveReminder] = useState<ActiveReminder | null>(null);
   const [reportSubTab, setReportSubTab] = useState<'hourly' | 'shift'>('hourly');
   const notifiedIdsRef = useRef<Set<string>>(new Set());
+  const [reportSyncReady, setReportSyncReady] = useState<boolean>(false);
+  const lastSyncedReportSigRef = useRef<string>('');
 
   // Persist report state
   useEffect(() => {
@@ -516,11 +519,12 @@ export default function App() {
     setContextMenuState(null);
   }, [activeTab, selectedCategory]);
 
-  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules)
+  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, dailyReports)
   useEffect(() => {
     let unsubTools: (() => void) | null = null;
     let unsubTasks: (() => void) | null = null;
     let unsubSchedules: (() => void) | null = null;
+    let unsubDailyReport: (() => void) | null = null;
 
     const cleanupListeners = () => {
       if (unsubTools) {
@@ -535,11 +539,17 @@ export default function App() {
         unsubSchedules();
         unsubSchedules = null;
       }
+      if (unsubDailyReport) {
+        unsubDailyReport();
+        unsubDailyReport = null;
+      }
     };
 
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       cleanupListeners();
+      setReportSyncReady(false);
+      lastSyncedReportSigRef.current = '';
 
       if (user) {
         setIsSyncing(true);
@@ -647,6 +657,74 @@ export default function App() {
             handleFirestoreError(error, OperationType.LIST, 'schedules');
           }
         );
+
+        const todayKey = getTodayDateKey();
+        const reportDocId = `${user.uid}_${todayKey}`;
+        unsubDailyReport = onSnapshot(
+          doc(db, 'dailyReports', reportDocId),
+          (docSnap) => {
+            if (docSnap.exists()) {
+              const data = docSnap.data();
+              const validSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(
+                Number(data.slot)
+              )
+                ? (Number(data.slot) as HourlySlot)
+                : createDefaultHourlyData().slot;
+              const validShift = data.shift === 'morning' ? 'morning' : 'afternoon';
+
+              const nextHourly: HourlyReportData = {
+                slot: validSlot,
+                htktCount: Math.max(0, Number(data.htktCount) || 0),
+                consultExtraCount: Math.max(0, Number(data.consultExtraCount) || 0),
+                tradeInVisitCount: Math.max(0, Number(data.tradeInVisitCount) || 0),
+                tradeInSuccessCount: Math.max(0, Number(data.tradeInSuccessCount) || 0)
+              };
+              const nextShift: ShiftReportData = {
+                shift: validShift,
+                dateStr: typeof data.dateStr === 'string' && data.dateStr ? data.dateStr : getTodayShortDate(),
+                storeCode: typeof data.storeCode === 'string' ? data.storeCode : '679VX',
+                valuationCount: Math.max(0, Number(data.valuationCount) || 0),
+                successCount: Math.max(0, Number(data.successCount) || 0),
+                missCount: Math.max(0, Number(data.missCount) || 0),
+                returnCount: Math.max(0, Number(data.returnCount) || 0),
+                ggMapsCount: Math.max(0, Number(data.ggMapsCount) || 0),
+                buyerCount: Math.max(0, Number(data.buyerCount) || 0),
+                totalHtktCount: Math.max(0, Number(data.totalHtktCount) || 0)
+              };
+              const nextCompletedSlots = Array.isArray(data.completedSlots)
+                ? data.completedSlots.map((n: unknown) => Number(n)).filter((n: number) => !Number.isNaN(n))
+                : [];
+              const nextCompletedShifts = Array.isArray(data.completedShifts)
+                ? data.completedShifts.filter((s: unknown): s is string => typeof s === 'string')
+                : [];
+              const nextHandledIds = Array.isArray(data.handledReminderIds)
+                ? data.handledReminderIds.filter((s: unknown): s is string => typeof s === 'string')
+                : [];
+
+              lastSyncedReportSigRef.current = JSON.stringify({
+                dateKey: todayKey,
+                hourly: nextHourly,
+                shift: nextShift,
+                completedSlots: nextCompletedSlots,
+                completedShifts: nextCompletedShifts,
+                handledReminderIds: nextHandledIds
+              });
+              setReportSyncReady(true);
+
+              setHourlyData(nextHourly);
+              setShiftData(nextShift);
+              setCompletedSlotsToday(nextCompletedSlots);
+              setCompletedShiftsToday(nextCompletedShifts);
+              setHandledReminderIds(nextHandledIds);
+            } else {
+              setReportSyncReady(true);
+            }
+          },
+          (error) => {
+            setReportSyncReady(true);
+            handleFirestoreError(error, OperationType.GET, `dailyReports/${reportDocId}`);
+          }
+        );
       } else {
         setIsSyncing(false);
       }
@@ -657,6 +735,104 @@ export default function App() {
       cleanupListeners();
     };
   }, []);
+
+  // Debounced cross-device sync for today's report counters & completion progress
+  useEffect(() => {
+    if (!currentUser || !reportSyncReady) return;
+
+    const todayKey = getTodayDateKey();
+    const clampCount = (v: number) => Math.max(0, Math.min(10000, Math.floor(Number(v) || 0)));
+    const validSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(hourlyData.slot)
+      ? hourlyData.slot
+      : 18;
+    const safeCompletedSlots = Array.from(new Set(completedSlotsToday)).slice(0, 10);
+    const safeCompletedShifts = Array.from(new Set(completedShiftsToday)).slice(0, 5);
+    const safeHandledIds = Array.from(new Set(handledReminderIds)).slice(-20);
+
+    const normalizedHourly: HourlyReportData = {
+      slot: validSlot,
+      htktCount: clampCount(hourlyData.htktCount),
+      consultExtraCount: clampCount(hourlyData.consultExtraCount),
+      tradeInVisitCount: clampCount(hourlyData.tradeInVisitCount),
+      tradeInSuccessCount: clampCount(hourlyData.tradeInSuccessCount)
+    };
+    const normalizedShift: ShiftReportData = {
+      shift: shiftData.shift === 'morning' ? 'morning' : 'afternoon',
+      dateStr: (shiftData.dateStr || getTodayShortDate()).slice(0, 20),
+      storeCode: (shiftData.storeCode || '679VX').slice(0, 30),
+      valuationCount: clampCount(shiftData.valuationCount),
+      successCount: clampCount(shiftData.successCount),
+      missCount: clampCount(shiftData.missCount),
+      returnCount: clampCount(shiftData.returnCount),
+      ggMapsCount: clampCount(shiftData.ggMapsCount),
+      buyerCount: clampCount(shiftData.buyerCount),
+      totalHtktCount: clampCount(shiftData.totalHtktCount)
+    };
+
+    const sig = JSON.stringify({
+      dateKey: todayKey,
+      hourly: normalizedHourly,
+      shift: normalizedShift,
+      completedSlots: safeCompletedSlots,
+      completedShifts: safeCompletedShifts,
+      handledReminderIds: safeHandledIds
+    });
+
+    if (sig === lastSyncedReportSigRef.current) return;
+
+    const hasAnyProgress =
+      safeCompletedSlots.length > 0 ||
+      safeCompletedShifts.length > 0 ||
+      safeHandledIds.length > 0 ||
+      normalizedHourly.htktCount > 0 ||
+      normalizedHourly.consultExtraCount > 0 ||
+      normalizedHourly.tradeInVisitCount > 0 ||
+      normalizedHourly.tradeInSuccessCount > 0 ||
+      normalizedShift.valuationCount > 0 ||
+      normalizedShift.successCount > 0 ||
+      normalizedShift.missCount > 0 ||
+      normalizedShift.returnCount > 0 ||
+      normalizedShift.ggMapsCount > 0 ||
+      normalizedShift.buyerCount > 0 ||
+      normalizedShift.totalHtktCount > 0;
+
+    if (!lastSyncedReportSigRef.current && !hasAnyProgress) return;
+
+    const reportDocId = `${currentUser.uid}_${todayKey}`;
+    const timer = window.setTimeout(async () => {
+      try {
+        lastSyncedReportSigRef.current = sig;
+        await setDoc(doc(db, 'dailyReports', reportDocId), {
+          userId: currentUser.uid,
+          dateKey: todayKey,
+          slot: normalizedHourly.slot,
+          htktCount: normalizedHourly.htktCount,
+          consultExtraCount: normalizedHourly.consultExtraCount,
+          tradeInVisitCount: normalizedHourly.tradeInVisitCount,
+          tradeInSuccessCount: normalizedHourly.tradeInSuccessCount,
+          shift: normalizedShift.shift,
+          dateStr: normalizedShift.dateStr,
+          storeCode: normalizedShift.storeCode,
+          valuationCount: normalizedShift.valuationCount,
+          successCount: normalizedShift.successCount,
+          missCount: normalizedShift.missCount,
+          returnCount: normalizedShift.returnCount,
+          ggMapsCount: normalizedShift.ggMapsCount,
+          buyerCount: normalizedShift.buyerCount,
+          totalHtktCount: normalizedShift.totalHtktCount,
+          completedSlots: safeCompletedSlots,
+          completedShifts: safeCompletedShifts,
+          handledReminderIds: safeHandledIds,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        lastSyncedReportSigRef.current = '';
+        handleFirestoreError(err, OperationType.WRITE, `dailyReports/${reportDocId}`);
+      }
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [currentUser, reportSyncReady, hourlyData, shiftData, completedSlotsToday, completedShiftsToday, handledReminderIds]);
 
   // Save local cache fallback
   useEffect(() => {

@@ -417,13 +417,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               arrow_forward
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2 w-full">
-            <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
-              {completedSlotsToday.length}/{HOURLY_SLOTS.length} khung
-            </span>
-            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-              Ca nhập cũ: {completedShiftsToday.length}/2
-            </span>
+          <div className="w-full">
+            <div className="flex items-baseline justify-between gap-2 w-full">
+              <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                {completedSlotsToday.length}/{HOURLY_SLOTS.length} khung
+              </span>
+              <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                Ca nhập cũ: {completedShiftsToday.length}/2
+              </span>
+            </div>
+            <div className="mt-2 h-1.5 w-full rounded-full bg-light-surface-variant dark:bg-dark-surface-variant overflow-hidden">
+              <div
+                className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-300"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round((completedSlotsToday.length / HOURLY_SLOTS.length) * 100)
+                  )}%`
+                }}
+              />
+            </div>
           </div>
         </button>
       </section>

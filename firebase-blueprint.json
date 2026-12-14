@@ -186,6 +186,48 @@
         "shiftName",
         "shiftType"
       ]
+    },
+    "dailyReport": {
+      "title": "DailyReport",
+      "description": "Synchronized daily hourly & shift report counters and completion state per user per day",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID" },
+        "dateKey": { "type": "string", "maxLength": 20, "description": "YYYY-MM-DD date key" },
+        "slot": { "type": "number", "description": "Active hourly slot (10..22)" },
+        "htktCount": { "type": "number", "description": "HTKT customer count" },
+        "consultExtraCount": { "type": "number", "description": "Extra consulted customer count" },
+        "tradeInVisitCount": { "type": "number", "description": "Trade-in visit count" },
+        "tradeInSuccessCount": { "type": "number", "description": "Trade-in success count" },
+        "shift": { "type": "string", "enum": ["morning", "afternoon"], "description": "Active shift" },
+        "dateStr": { "type": "string", "maxLength": 20, "description": "Short DD/MM display date" },
+        "storeCode": { "type": "string", "maxLength": 30, "description": "Store code e.g. 679VX" },
+        "valuationCount": { "type": "number", "description": "Valuation count" },
+        "successCount": { "type": "number", "description": "Trade-in shift success count" },
+        "missCount": { "type": "number", "description": "Trade-in shift miss count" },
+        "returnCount": { "type": "number", "description": "Trade-in return count" },
+        "ggMapsCount": { "type": "number", "description": "Google Maps review count" },
+        "buyerCount": { "type": "number", "description": "Buyer count" },
+        "totalHtktCount": { "type": "number", "description": "Total HTKT count for shift" },
+        "completedSlots": { "type": "array", "description": "Bounded list of completed hourly slots today" },
+        "completedShifts": { "type": "array", "description": "Bounded list of completed shift keys today" },
+        "handledReminderIds": { "type": "array", "description": "Bounded list of handled reminder IDs today" },
+        "updatedAt": { "type": "string", "maxLength": 50, "description": "Last update timestamp ISO string" }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "slot",
+        "htktCount",
+        "consultExtraCount",
+        "tradeInVisitCount",
+        "tradeInSuccessCount",
+        "shift",
+        "storeCode",
+        "completedSlots",
+        "completedShifts",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -200,6 +242,10 @@
     "/schedules/{scheduleId}": {
       "schema": "schedule",
       "description": "Collection of user work schedule shifts, strictly private to their owner"
+    },
+    "/dailyReports/{reportId}": {
+      "schema": "dailyReport",
+      "description": "Daily synced report counters and completed slots per user (keyed as {uid}_{YYYY-MM-DD})"
     }
   }
 }
