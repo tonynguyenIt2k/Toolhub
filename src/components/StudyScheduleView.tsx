@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PersonalEvent,
   ScheduleEntry,
@@ -37,7 +37,12 @@ import {
   AnimatedStudyIcon
 } from './AnimatedIcons';
 import { PersonalEventsView } from './PersonalEventsView';
+import { MonthlyCalendarGrid, CalendarViewMode } from './MonthlyCalendarGrid';
+import { WeekNavigatorBar } from './WeekNavigatorBar';
+import { SwipeableRow } from './SwipeableRow';
+import { MultiSelectBar } from './MultiSelectBar';
 import { ParsedPersonalEventItem, findEventConflicts } from '../utils/eventHelpers';
+import { buildWeekData, findNextUpcomingWeekHint } from '../utils/weekHelpers';
 
 interface StudyScheduleViewProps {
   studyEntries: StudyEntry[];
@@ -51,7 +56,7 @@ interface StudyScheduleViewProps {
     mode: 'replace' | 'append'
   ) => Promise<void> | void;
   onDeleteStudy: (id: string) => Promise<void> | void;
-  onRequestClearStudy: () => void;
+  onBulkDeleteStudy: (ids: string[], onDone?: () => void) => void;
   onSavePersonalEvent: (
     event: Omit<PersonalEvent, 'id'> & { id?: string }
   ) => Promise<void> | void;
@@ -60,7 +65,7 @@ interface StudyScheduleViewProps {
     mode: 'replace' | 'append'
   ) => Promise<void> | void;
   onDeletePersonalEvent: (id: string) => Promise<void> | void;
-  onRequestClearPersonalEvents: () => void;
+  onBulkDeletePersonalEvents: (ids: string[], onDone?: () => void) => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -88,15 +93,15 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   onSaveSingleStudy,
   onSavePastedStudy,
   onDeleteStudy,
-  onRequestClearStudy,
+  onBulkDeleteStudy,
   onSavePersonalEvent,
   onSavePastedPersonalEvents,
   onDeletePersonalEvent,
-  onRequestClearPersonalEvents,
+  onBulkDeletePersonalEvents,
   onCopyText,
   onHaptic
 }) => {
-  const now = new Date();
+  const now = useMemo(() => new Date(), []);
   const todayWeekday = getWeekdayKeyFromDate(now);
   const todayLabel = getTodayLabelVi(now);
 
@@ -104,10 +109,13 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   const [activeSection, setActiveSection] = useState<'study' | 'events' | 'unified'>('study');
 
   // View & Filter state (default to chronological list for date-based training schedules)
-  const [viewMode, setViewMode] = useState<'list' | 'week'>('list');
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('list');
+  const [weekOffset, setWeekOffset] = useState(0);
   const [dayFilter, setDayFilter] = useState<'all' | string>('all');
   const [modeFilter, setModeFilter] = useState<'all' | StudyMode>('all');
   const [copiedSchedule, setCopiedSchedule] = useState(false);
+  const [swipedStudyId, setSwipedStudyId] = useState<string | null>(null);
+  const [selectedStudyIds, setSelectedStudyIds] = useState<string[]>([]);
 
   // Add / Edit Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -203,22 +211,51 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
     });
   }, [sortedEntries, dayFilter, modeFilter]);
 
-  const entriesByDay = useMemo(() => {
-    const map: Record<string, StudyEntry[]> = {};
-    STUDY_WEEKDAYS.forEach((wk) => {
-      map[wk] = [];
-    });
-    filteredEntries.forEach((entry) => {
-      const wk = entry.weekdayKey in map ? entry.weekdayKey : 'T2';
-      map[wk].push(entry);
-    });
-    return map;
-  }, [filteredEntries]);
+  const studyWeekData = useMemo(
+    () => buildWeekData(weekOffset, workSchedules, filteredEntries, personalEvents, now),
+    [weekOffset, workSchedules, filteredEntries, personalEvents, now]
+  );
 
-  const visibleDays = useMemo(() => {
-    if (dayFilter !== 'all') return [dayFilter];
-    return [...STUDY_WEEKDAYS];
-  }, [dayFilter]);
+  const visibleWeekDays = useMemo(() => {
+    if (dayFilter !== 'all') {
+      return studyWeekData.days.filter((d) => d.weekdayKey === dayFilter);
+    }
+    return studyWeekData.days;
+  }, [studyWeekData, dayFilter]);
+
+  const nextStudyWeekHint = useMemo(
+    () => findNextUpcomingWeekHint('study', weekOffset, filteredEntries, personalEvents, now),
+    [weekOffset, filteredEntries, personalEvents, now]
+  );
+
+  // Prune deleted study IDs from selection
+  useEffect(() => {
+    setSelectedStudyIds((prev) => {
+      if (prev.length === 0) return prev;
+      const existing = new Set(studyEntries.map((item) => item.id));
+      const next = prev.filter((id) => existing.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [studyEntries]);
+
+  const isSelectingStudy = selectedStudyIds.length > 0;
+  const selectedStudySet = useMemo(() => new Set(selectedStudyIds), [selectedStudyIds]);
+
+  const toggleSelectStudy = (id: string) => {
+    setSelectedStudyIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllStudy = () => {
+    onHaptic();
+    const visibleIds = filteredEntries.map((item) => item.id);
+    if (visibleIds.every((id) => selectedStudySet.has(id))) {
+      setSelectedStudyIds([]);
+    } else {
+      setSelectedStudyIds(visibleIds);
+    }
+  };
 
   // Live paste parsing
   const pasteParseResult = useMemo(
@@ -362,22 +399,22 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       {/* Top 4-Card Summary Strip */}
       <section
         aria-label="Tóm tắt lịch học"
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-3"
+        className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-2.5 md:gap-3"
       >
         {/* KPI 1: Hôm nay / Buổi gần nhất */}
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              {todayEntries.length > 0 ? `Lịch học hôm nay · ${todayLabel}` : `Buổi học sắp tới · ${todayLabel}`}
+        <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              {todayEntries.length > 0 ? `Học hôm nay · ${todayLabel}` : `Buổi sắp tới · ${todayLabel}`}
             </span>
-            <AnimatedStudyIcon size={24} className="shrink-0" />
+            <AnimatedStudyIcon size={21} className="shrink-0 sm:scale-110" />
           </div>
           {upcomingEntry ? (
             <div className="min-w-0">
-              <p className="text-[16px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+              <p className="text-[14.5px] sm:text-[16px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
                 {upcomingEntry.subject}
               </p>
-              <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
+              <p className="font-mono text-[11px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
                 {[
                   upcomingEntry.dateStr || WEEKDAY_DISPLAY[upcomingEntry.weekdayKey],
                   formatStudyTimeRange(upcomingEntry)
@@ -390,9 +427,9 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                Chưa có lịch học
+            <div className="flex items-baseline justify-between gap-1.5 min-w-0">
+              <span className="text-[12.5px] sm:text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                Chưa có lịch
               </span>
               <button
                 type="button"
@@ -400,7 +437,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   setClipboardError('');
                   setIsPasteModalOpen(true);
                 }}
-                className="text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+                className="text-[11px] sm:text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline shrink-0 cursor-pointer"
               >
                 Dán lịch
               </button>
@@ -409,24 +446,24 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         </div>
 
         {/* KPI 2: Tổng buổi */}
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Tổng lịch học / đào tạo
+        <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              Tổng lịch học
             </span>
             <span
-              className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary"
+              className="material-symbols-outlined text-[18px] sm:text-[20px] text-light-primary dark:text-dark-primary shrink-0"
               aria-hidden="true"
             >
               event_note
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
+          <div className="flex items-baseline justify-between gap-1.5 min-w-0">
+            <span className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums shrink-0">
               {sortedEntries.length} buổi
             </span>
-            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-              {todayEntries.length > 0 ? `${todayEntries.length} buổi hôm nay` : 'Chưa có hôm nay'}
+            <span className="text-[10.5px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+              {todayEntries.length > 0 ? `${todayEntries.length} hôm nay` : 'Hôm nay trống'}
             </span>
           </div>
         </div>
@@ -435,24 +472,24 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection('events')}
-          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors cursor-pointer"
+          className="soft-glass-card hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all cursor-pointer min-w-0"
         >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               Sự kiện cá nhân
             </span>
             <span
-              className="material-symbols-outlined text-[20px] text-rose-500 dark:text-rose-400"
+              className="material-symbols-outlined text-[18px] sm:text-[20px] text-rose-500 dark:text-rose-400 shrink-0"
               aria-hidden="true"
             >
               celebration
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2 w-full">
-            <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
+          <div className="flex items-baseline justify-between gap-1.5 w-full min-w-0">
+            <span className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums shrink-0">
               {personalEvents.length} sự kiện
             </span>
-            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+            <span className="text-[10.5px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               {personalEventConflictsCount > 0
                 ? `${personalEventConflictsCount} bị trùng`
                 : 'Cưới hỏi, sinh nhật...'}
@@ -464,14 +501,14 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection('unified')}
-          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors cursor-pointer"
+          className="soft-glass-card hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all cursor-pointer min-w-0"
         >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Đối chiếu ca làm &amp; sự kiện
+          <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              Đối chiếu lịch
             </span>
             <span
-              className={`material-symbols-outlined text-[20px] ${
+              className={`material-symbols-outlined text-[18px] sm:text-[20px] shrink-0 ${
                 totalAllConflicts > 0 ? 'text-delete-red' : 'text-sync-green'
               }`}
               aria-hidden="true"
@@ -479,78 +516,151 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               {totalAllConflicts > 0 ? 'warning' : 'verified'}
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2 w-full">
+          <div className="flex items-baseline justify-between gap-1.5 w-full min-w-0">
             <span
-              className={`text-[17px] font-bold tracking-[-0.2px] tabular-nums ${
+              className={`text-[14.5px] sm:text-[17px] font-bold tracking-[-0.2px] tabular-nums truncate ${
                 totalAllConflicts > 0
                   ? 'text-delete-red'
                   : 'text-light-on-surface dark:text-dark-on-surface'
               }`}
             >
-              {totalAllConflicts > 0 ? `${totalAllConflicts} lịch bị trùng` : 'Không bị trùng'}
+              {totalAllConflicts > 0 ? `${totalAllConflicts} bị trùng` : 'Không trùng'}
             </span>
-            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-              Xem lịch tổng hợp
+            <span className="text-[10.5px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate shrink-0">
+              Tổng hợp
             </span>
           </div>
         </button>
       </section>
 
-      {/* Top Segmented Section Switcher: Lịch học | Sự kiện cá nhân | Lịch tổng hợp */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="tablist"
-          aria-label="Chuyển mục lịch học và sự kiện"
-          className="inline-flex items-center p-1 rounded-[12px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant gap-1"
-        >
-          {(
-            [
-              { id: 'study', label: 'Lịch học', count: sortedEntries.length, icon: 'school' },
-              {
-                id: 'events',
-                label: 'Sự kiện cá nhân',
-                count: personalEvents.length,
-                icon: 'celebration',
-                alert: personalEventConflictsCount > 0
-              },
-              {
-                id: 'unified',
-                label: 'Lịch tổng hợp',
-                icon: 'calendar_month',
-                alert: totalAllConflicts > 0
-              }
-            ] as const
-          ).map((tab) => {
-            const active = activeSection === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveSection(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  {tab.icon}
-                </span>
-                <span>{tab.label}</span>
-                {'count' in tab && tab.count > 0 && (
-                  <span className="text-[11px] tabular-nums opacity-80">({tab.count})</span>
-                )}
-                {'alert' in tab && tab.alert && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-delete-red shrink-0" aria-hidden="true" />
-                )}
-              </button>
-            );
-          })}
+      {/* Top Segmented Section Switcher + Shared Danh sách / Theo tuần Switcher */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 min-w-0">
+          <div
+            role="tablist"
+            aria-label="Chuyển mục lịch học và sự kiện"
+            className="soft-glass-pill grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-[14px] gap-1"
+          >
+            {(
+              [
+                {
+                  id: 'study',
+                  label: 'Lịch học',
+                  mobileLabel: 'Lịch học',
+                  count: sortedEntries.length,
+                  icon: 'school'
+                },
+                {
+                  id: 'events',
+                  label: 'Sự kiện cá nhân',
+                  mobileLabel: 'Sự kiện',
+                  count: personalEvents.length,
+                  icon: 'celebration',
+                  alert: personalEventConflictsCount > 0
+                },
+                {
+                  id: 'unified',
+                  label: 'Lịch tổng hợp',
+                  mobileLabel: 'Tổng hợp',
+                  icon: 'calendar_month',
+                  alert: totalAllConflicts > 0
+                }
+              ] as const
+            ).map((tab) => {
+              const active = activeSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveSection(tab.id)}
+                  className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap min-w-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+                    {tab.icon}
+                  </span>
+                  <span className="truncate sm:hidden">{tab.mobileLabel}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
+                  {'count' in tab && tab.count > 0 && (
+                    <span className="text-[11px] tabular-nums opacity-80 shrink-0">({tab.count})</span>
+                  )}
+                  {'alert' in tab && tab.alert && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-delete-red shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Shared View Mode Switcher: Danh sách | Theo tuần | Theo tháng (applies to all 3 sections) */}
+          <div
+            role="group"
+            aria-label="Chế độ hiển thị lịch"
+            className="soft-glass-pill grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-[14px] gap-1 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                setViewMode('list');
+              }}
+              aria-pressed={viewMode === 'list'}
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+                view_agenda
+              </span>
+              <span>Danh sách</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                setViewMode('week');
+              }}
+              aria-pressed={viewMode === 'week'}
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'week'
+                  ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+                view_week
+              </span>
+              <span>Theo tuần</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                setViewMode('month');
+              }}
+              aria-pressed={viewMode === 'month'}
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'month'
+                  ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+                calendar_view_month
+              </span>
+              <span>Theo tháng</span>
+            </button>
+          </div>
         </div>
 
-        <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+        <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums px-0.5 sm:px-0">
           {onlineCount} Online · {examCount} kiểm tra · {workSchedules.length} ca làm
         </span>
       </div>
@@ -562,10 +672,11 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           workSchedules={workSchedules}
           studyEntries={studyEntries}
           mode={activeSection}
+          viewMode={viewMode}
           onSaveEvent={onSavePersonalEvent}
           onSavePastedEvents={onSavePastedPersonalEvents}
           onDeleteEvent={onDeletePersonalEvent}
-          onRequestClearEvents={onRequestClearPersonalEvents}
+          onBulkDeleteEvents={onBulkDeletePersonalEvents}
           onCopyText={onCopyText}
           onHaptic={onHaptic}
         />
@@ -573,7 +684,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       /* Main Timetable Container */
       <section
         aria-labelledby="study-schedule-heading"
-        className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+        className="soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
       >
         {/* Header Toolbar */}
         <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-3">
@@ -589,39 +700,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* View Switcher */}
-            <div className="inline-flex items-center p-0.5 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant">
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  viewMode === 'list'
-                    ? 'bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface shadow-xs'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  view_agenda
-                </span>
-                <span>Danh sách</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('week')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  viewMode === 'week'
-                    ? 'bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface shadow-xs'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  view_week
-                </span>
-                <span>Theo tuần</span>
-              </button>
-            </div>
-
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Smart Paste Button */}
             <button
               type="button"
@@ -632,7 +711,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               }}
               className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
             >
-              <AnimatedPasteIcon size={16} onSolidBg={false} />
+              <AnimatedPasteIcon size={17} onSolidBg={false} />
               <span>Dán lịch học</span>
             </button>
 
@@ -640,44 +719,45 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             <button
               type="button"
               onClick={() => openAddModal()}
-              className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+              aria-label="Thêm lịch học thủ công"
+              title="Thêm lịch học thủ công"
+              className="group inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
             >
-              <AnimatedPlusIcon size={13} />
-              <span>Thêm lịch</span>
+              <AnimatedPlusIcon size={15} onSolidBg={false} />
             </button>
 
             {sortedEntries.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleCopyAll}
-                  aria-label="Sao chép lịch học"
-                  title="Sao chép lịch học gửi Zalo"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
-                >
-                  <AnimatedCopyIcon size={16} copied={copiedSchedule} onSolidBg={false} />
-                </button>
-                <button
-                  type="button"
-                  onClick={onRequestClearStudy}
-                  aria-label="Xóa toàn bộ lịch học"
-                  title="Xóa toàn bộ lịch học"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                    delete_sweep
-                  </span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={handleCopyAll}
+                aria-label="Sao chép lịch học"
+                title="Sao chép lịch học gửi Zalo"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
+              >
+                <AnimatedCopyIcon size={16} copied={copiedSchedule} onSolidBg={false} />
+              </button>
             )}
           </div>
         </div>
+
+        {/* Multi-Select Bulk Action Bar */}
+        {isSelectingStudy && (
+          <MultiSelectBar
+            selectedCount={selectedStudyIds.length}
+            totalCount={filteredEntries.length}
+            onToggleSelectAll={handleToggleSelectAllStudy}
+            onDeleteSelected={() =>
+              onBulkDeleteStudy(selectedStudyIds, () => setSelectedStudyIds([]))
+            }
+            onCancel={() => setSelectedStudyIds([])}
+          />
+        )}
 
         {/* Filter Bar */}
         <div className="px-4 py-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/50 dark:bg-dark-background/40 flex flex-wrap items-center justify-between gap-2.5">
           {/* Weekday Filter */}
           <div
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+            className="w-full sm:w-auto max-w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar"
             role="tablist"
             aria-label="Lọc theo thứ trong tuần"
           >
@@ -717,7 +797,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           </div>
 
           {/* Mode Filter */}
-          <div className="flex items-center gap-1">
+          <div className="w-full sm:w-auto max-w-full flex items-center gap-1 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: 'all', label: 'Tất cả' },
@@ -800,12 +880,22 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   item.note && /^https?:\/\//i.test(item.note.trim()) ? item.note.trim() : null;
 
                 return (
-                  <div
+                  <SwipeableRow
                     key={item.id}
-                    className={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors group ${
+                    rowId={`study_list_${item.id}`}
+                    isSwipedOpen={swipedStudyId === `study_list_${item.id}`}
+                    onSwipeOpenChange={setSwipedStudyId}
+                    onEdit={() => openAddModal(item.weekdayKey, item)}
+                    onDelete={() => onDeleteStudy(item.id)}
+                    onHaptic={onHaptic}
+                    selectionMode={isSelectingStudy}
+                    isSelected={selectedStudySet.has(item.id)}
+                    onLongPress={() => setSelectedStudyIds([item.id])}
+                    onToggleSelect={() => toggleSelectStudy(item.id)}
+                    contentClassName={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors group ${
                       isToday
-                        ? 'bg-[#F7FAFF] dark:bg-[#131D30]/55'
-                        : 'hover:bg-light-background/50 dark:hover:bg-dark-background/40'
+                        ? 'bg-[#F4F8FF] dark:bg-[#131D30]'
+                        : 'bg-light-surface dark:bg-dark-surface hover:bg-light-background/50 dark:hover:bg-dark-background/40'
                     }`}
                   >
                     <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
@@ -939,8 +1029,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Row Actions */}
-                    <div className="flex items-center gap-1 shrink-0 md:opacity-75 md:group-hover:opacity-100 transition-opacity">
+                    {/* Row Actions (Desktop inline, Mobile via swipe-left) */}
+                    <div className="hidden md:flex items-center gap-1 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
                       <button
                         type="button"
                         onClick={() => openAddModal(item.weekdayKey, item)}
@@ -965,7 +1055,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                         </span>
                       </button>
                     </div>
-                  </div>
+                  </SwipeableRow>
                 );
               })
             ) : (
@@ -974,24 +1064,57 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </div>
             )}
           </div>
+        ) : viewMode === 'month' ? (
+          /* MONTHLY CALENDAR VIEW — Study Schedule */
+          <MonthlyCalendarGrid
+            mode="study"
+            workSchedules={workSchedules}
+            studyEntries={filteredEntries}
+            events={personalEvents}
+            onEditStudy={(item) => openAddModal(item.weekdayKey, item)}
+            onHaptic={onHaptic}
+          />
         ) : (
           /* WEEKLY GRID VIEW — Full Widescreen 7-Column Timetable */
           <div className="p-3.5 md:p-4">
+            <WeekNavigatorBar
+              weekLabel={studyWeekData.label}
+              weekOffset={weekOffset}
+              onPrevWeek={() => {
+                onHaptic();
+                setWeekOffset((w) => w - 1);
+              }}
+              onNextWeek={() => {
+                onHaptic();
+                setWeekOffset((w) => w + 1);
+              }}
+              onResetToday={() => {
+                onHaptic();
+                setWeekOffset(0);
+              }}
+              nextHint={nextStudyWeekHint}
+              onJumpToWeek={(target) => {
+                onHaptic();
+                setWeekOffset(target);
+              }}
+            />
+
             <div
               className={`grid gap-3 ${
-                visibleDays.length === 1
+                visibleWeekDays.length === 1
                   ? 'grid-cols-1 max-w-2xl'
-                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7'
               }`}
             >
-              {visibleDays.map((wk) => {
-                const dayItems = entriesByDay[wk] || [];
-                const isToday = wk === todayWeekday;
-                const dayWorkShift = workSchedules.find((s) => s.weekdayKey === wk);
+              {visibleWeekDays.map((day) => {
+                const wk = day.weekdayKey;
+                const dayItems = day.studies;
+                const isToday = day.isToday;
+                const dayWorkShift = day.shifts[0];
 
                 return (
                   <div
-                    key={wk}
+                    key={day.isoKey}
                     className={`rounded-[14px] border flex flex-col min-h-[210px] transition-colors ${
                       isToday
                         ? 'border-light-primary/60 dark:border-dark-primary/60 bg-[#F7FAFF] dark:bg-[#131D30]/60'
@@ -1007,7 +1130,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span
                             className={`text-[13px] font-bold ${
                               isToday
@@ -1016,6 +1139,9 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                             }`}
                           >
                             {WEEKDAY_DISPLAY[wk]}
+                          </span>
+                          <span className="font-mono text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                            {day.shortDate}
                           </span>
                           {isToday && (
                             <span className="text-[10.5px] font-semibold text-light-primary dark:text-dark-primary">
@@ -1034,8 +1160,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openAddModal(wk)}
-                        aria-label={`Thêm lịch học vào ${WEEKDAY_DISPLAY[wk]}`}
-                        title={`Thêm lịch vào ${WEEKDAY_DISPLAY[wk]}`}
+                        aria-label={`Thêm lịch học vào ${WEEKDAY_DISPLAY[wk]} (${day.shortDate})`}
+                        title={`Thêm lịch vào ${WEEKDAY_DISPLAY[wk]} (${day.shortDate})`}
                         className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-[#0B57D0] dark:hover:text-[#8EC0FF] hover:bg-[#E8F1FF] dark:hover:bg-[#1B2E4E] transition-colors shrink-0 cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
@@ -1049,15 +1175,26 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                       {dayItems.length > 0 ? (
                         dayItems.map((item) => {
                           const colorMeta = getColorMeta(item.color);
-                          const conflict = conflictMap.get(item.id);
-                          const eventConflicts = eventConflictMap.get(item.id) || [];
+                          const conflict = findConflictingWorkShift(item, day.shifts);
+                          const eventConflicts = findPersonalEventsForStudyEntry(item, day.events);
                           const timeRange = formatStudyTimeRange(item);
 
                           return (
-                            <div
+                            <SwipeableRow
                               key={item.id}
-                              onClick={() => openAddModal(wk, item)}
-                              className="group relative rounded-[11px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 p-2.5 flex flex-col gap-1.5 transition-colors cursor-pointer"
+                              rowId={`study_wk_${item.id}`}
+                              isSwipedOpen={swipedStudyId === `study_wk_${item.id}`}
+                              onSwipeOpenChange={setSwipedStudyId}
+                              onEdit={() => openAddModal(wk, item)}
+                              onDelete={() => onDeleteStudy(item.id)}
+                              onHaptic={onHaptic}
+                              selectionMode={isSelectingStudy}
+                              isSelected={selectedStudySet.has(item.id)}
+                              onLongPress={() => setSelectedStudyIds([item.id])}
+                              onToggleSelect={() => toggleSelectStudy(item.id)}
+                              onContentClick={() => openAddModal(wk, item)}
+                              containerClassName="group rounded-[11px] border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 transition-colors"
+                              contentClassName="bg-light-surface dark:bg-dark-surface p-2.5 flex flex-col gap-1.5 cursor-pointer"
                             >
                               <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex items-center gap-1.5 min-w-0">
@@ -1080,7 +1217,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                     onDeleteStudy(item.id);
                                   }}
                                   aria-label={`Xóa ${item.subject}`}
-                                  className="w-6 h-6 rounded-[6px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                                  className="hidden md:flex w-6 h-6 rounded-[6px] items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant opacity-0 group-hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
                                 >
                                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                                     delete
@@ -1153,7 +1290,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                   ))}
                                 </div>
                               )}
-                            </div>
+                            </SwipeableRow>
                           );
                         })
                       ) : (
@@ -1175,15 +1312,17 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
 
       {/* MODAL 1: ADD / EDIT STUDY ENTRY */}
       {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
-          onClick={() => setIsModalOpen(false)}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setIsModalOpen(false)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="study-modal-title"
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] p-5 shadow-xl flex flex-col gap-4"
+            className="soft-glass-modal relative z-10 w-full max-w-xl md:max-w-[680px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -1446,15 +1585,17 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
 
       {/* MODAL 2: SMART PASTE TRAINING / STUDY SCHEDULE */}
       {isPasteModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
-          onClick={() => setIsPasteModalOpen(false)}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setIsPasteModalOpen(false)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="paste-study-modal-title"
-            className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] p-5 shadow-xl flex flex-col gap-4"
+            className="soft-glass-modal relative z-10 w-full max-w-2xl md:max-w-[760px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">

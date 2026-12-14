@@ -44,7 +44,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
       {/* Firebase Cloud Sync Status Card */}
       <section
         aria-labelledby="sync-heading"
-        className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-4"
+        className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -132,7 +132,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           Sao lưu thủ công
         </h2>
 
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
+        <div className="soft-glass-card rounded-[18px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
           <button
             type="button"
             onClick={onExportBackup}
@@ -200,7 +200,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           Lịch sử bản sao lưu
         </h2>
 
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
+        <div className="soft-glass-card rounded-[18px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
           {backupHistory.length > 0 ? (
             backupHistory.map((item, idx) => (
               <div

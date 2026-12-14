@@ -48,12 +48,30 @@ import { ReportsView } from './components/ReportsView';
 import { DashboardView } from './components/DashboardView';
 import { StudyScheduleView } from './components/StudyScheduleView';
 import { NotificationPopup } from './components/NotificationPopup';
+import { TaskReminderPopup } from './components/TaskReminderPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { QuickAddModal } from './components/QuickAddModal';
 import { ParsedScheduleItem } from './utils/scheduleParser';
 import { ParsedStudyItem, STUDY_WEEKDAYS } from './utils/studyParser';
 import { ParsedPersonalEventItem, findEventConflicts } from './utils/eventHelpers';
 import {
+  ActiveTaskReminder,
+  buildTaskAckKey,
+  findDueTaskReminders,
+  formatTaskCountdownLabel,
+  loadTodayInProgressTaskKeys,
+  saveTodayInProgressTaskKeys
+} from './utils/taskReminderHelpers';
+import {
+  BACKGROUND_PRESETS,
+  BackgroundConfig,
+  loadBackgroundConfig,
+  saveBackgroundConfig
+} from './utils/backgroundPresets';
+import {
   playNotificationChime,
+  playTaskReminderChime,
   sendNativeOSNotification,
   updateAppBadge
 } from './utils/notificationSound';
@@ -78,8 +96,10 @@ import {
   sanitizeHourlySlotsMap,
   sanitizeShiftReportsByShift,
   getSuggestedHourlySlot,
+  getSuggestedSlotFromList,
   getSuggestedShift,
   getShiftForHourlySlot,
+  getTodayReportScope,
   aggregateShiftFromHourlySlots,
   applyHourlyAggregateToShiftCounters,
   hasHourlySlotActivity,
@@ -191,7 +211,7 @@ export default function App() {
   });
 
   // Navigation & Filters
-  const [activeTab, setActiveTab] = useState<AppTab>('tools');
+  const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
   const [favSearchQuery, setFavSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -209,6 +229,8 @@ export default function App() {
   const [editingTool, setEditingTool] = useState<ToolItem | null>(null);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   // Custom user categories
@@ -233,6 +255,32 @@ export default function App() {
       return false;
     }
   });
+
+  const [backgroundConfig, setBackgroundConfig] = useState<BackgroundConfig>(() =>
+    loadBackgroundConfig()
+  );
+
+  const handleChangeBackground = useCallback((next: BackgroundConfig) => {
+    setBackgroundConfig(next);
+    const saved = saveBackgroundConfig(next);
+    if (!saved && next.mode === 'custom') {
+      // Fallback: keep in memory if storage quota exceeded
+      try {
+        saveBackgroundConfig({ ...next, customImage: '' });
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const activeBgPreset = useMemo(
+    () => BACKGROUND_PRESETS.find((p) => p.id === backgroundConfig.presetId) || BACKGROUND_PRESETS[0],
+    [backgroundConfig.presetId]
+  );
+
+  const hasCustomWallpaper =
+    backgroundConfig.mode === 'preset' ||
+    (backgroundConfig.mode === 'custom' && !!backgroundConfig.customImage);
 
   const [openInNewTab, setOpenInNewTab] = useState<boolean>(() => {
     try {
@@ -380,6 +428,12 @@ export default function App() {
   const handleChangeHourly = useCallback(
     (next: HourlyReportData) => {
       if (next.slot !== activeHourlySlot) {
+        const scope = todayReportScopeRef.current;
+        if (scope.hasScheduleToday && !scope.isOffToday && scope.slots.length > 0) {
+          userExplicitSlotOverrideRef.current = !scope.slots.includes(next.slot);
+        } else {
+          userExplicitSlotOverrideRef.current = false;
+        }
         setActiveHourlySlot(next.slot);
         return;
       }
@@ -505,15 +559,21 @@ export default function App() {
   });
 
   const [activeReminder, setActiveReminder] = useState<ActiveReminder | null>(null);
+  const [inProgressTaskKeys, setInProgressTaskKeys] = useState<string[]>(() =>
+    loadTodayInProgressTaskKeys()
+  );
+  const [activeTaskReminders, setActiveTaskReminders] = useState<ActiveTaskReminder[]>([]);
+  const lastTaskAlertAtRef = useRef<Record<string, number>>({});
   const [reportSubTab, setReportSubTab] = useState<'hourly' | 'shift'>('hourly');
   const notifiedIdsRef = useRef<Set<string>>(new Set());
   const [reportSyncReady, setReportSyncReady] = useState<boolean>(false);
   const lastSyncedReportSigRef = useRef<string>('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('toolhub_sidebar_collapsed_v1') === 'true';
+      const saved = localStorage.getItem('toolhub_sidebar_collapsed_v1');
+      return saved === null ? true : saved === 'true';
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -605,10 +665,69 @@ export default function App() {
     }
   }, [handledReminderIds]);
 
+  useEffect(() => {
+    saveTodayInProgressTaskKeys(inProgressTaskKeys);
+  }, [inProgressTaskKeys]);
+
+  // Persistent 2-minute advance Task Reminder Checker (every 5s, re-chimes every 30s until confirmed "Đang làm")
+  useEffect(() => {
+    const checkTaskReminders = () => {
+      const nowDate = new Date();
+      const dueTasks = findDueTaskReminders(tasks, inProgressTaskKeys, nowDate);
+      setActiveTaskReminders(dueTasks);
+
+      if (dueTasks.length === 0) return;
+
+      const nowMs = Date.now();
+      const REPEAT_ALERT_MS = 30000;
+      let shouldPing = false;
+
+      for (const item of dueTasks) {
+        const lastAt = lastTaskAlertAtRef.current[item.ackKey] ?? 0;
+        if (nowMs - lastAt >= REPEAT_ALERT_MS) {
+          lastTaskAlertAtRef.current[item.ackKey] = nowMs;
+          shouldPing = true;
+        }
+      }
+
+      if (shouldPing) {
+        const top = dueTasks[0];
+        const countdown = formatTaskCountdownLabel(top);
+
+        if (reminderConfig.soundEnabled) {
+          playTaskReminderChime();
+        }
+        if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+          try {
+            navigator.vibrate([140, 70, 140]);
+          } catch {
+            // ignore
+          }
+        }
+        if (reminderConfig.browserNotifyEnabled) {
+          sendNativeOSNotification(
+            `Nhắc việc (${countdown.label}): ${top.task.title}`,
+            `Giờ thực hiện: ${top.task.dueTime || top.parsedTime.displayTime}. Mở ToolHub và xác nhận "Đang làm" để tắt nhắc.`,
+            `task_${top.ackKey}`,
+            () => setActiveTab('dashboard')
+          );
+        }
+      }
+    };
+
+    checkTaskReminders();
+    const timer = window.setInterval(checkTaskReminders, 5000);
+    return () => window.clearInterval(timer);
+  }, [tasks, inProgressTaskKeys, reminderConfig.soundEnabled, reminderConfig.browserNotifyEnabled, hapticEnabled]);
+
   // Sync browser tab title & PWA icon badge when a reminder is active (like Zalo / Facebook unread badge)
   useEffect(() => {
     const baseTitle = 'ToolHub - Tra Cứu & Quản Lý Liên Kết';
-    if (activeReminder) {
+    const totalAlerts = (activeReminder ? 1 : 0) + activeTaskReminders.length;
+    if (activeTaskReminders.length > 0) {
+      document.title = `(${totalAlerts}) Nhắc việc: ${activeTaskReminders[0].task.title} — ToolHub`;
+      updateAppBadge(totalAlerts);
+    } else if (activeReminder) {
       document.title = `(1) ${activeReminder.title} — ToolHub`;
       updateAppBadge(1);
     } else {
@@ -618,7 +737,41 @@ export default function App() {
     return () => {
       document.title = baseTitle;
     };
-  }, [activeReminder]);
+  }, [activeReminder, activeTaskReminders]);
+
+  const todayReportScope = useMemo(() => getTodayReportScope(schedules), [schedules]);
+  const todayReportScopeRef = useRef(todayReportScope);
+  todayReportScopeRef.current = todayReportScope;
+  const lastAppliedScheduleScopeRef = useRef<string>('');
+  const userExplicitSlotOverrideRef = useRef<boolean>(false);
+
+  // Auto-align active hourly slot & shift whenever today's work schedule is active
+  // (also re-clamps if Firestore synced an out-of-shift slot such as 18h during a morning shift)
+  useEffect(() => {
+    if (!todayReportScope.hasScheduleToday || todayReportScope.isOffToday) {
+      userExplicitSlotOverrideRef.current = false;
+      return;
+    }
+    const scopeSig = `${todayReportScope.slots.join(',')}|${todayReportScope.shifts.join(',')}`;
+    if (scopeSig !== lastAppliedScheduleScopeRef.current) {
+      lastAppliedScheduleScopeRef.current = scopeSig;
+      userExplicitSlotOverrideRef.current = false;
+    }
+
+    if (
+      !userExplicitSlotOverrideRef.current &&
+      todayReportScope.slots.length > 0 &&
+      !todayReportScope.slots.includes(activeHourlySlot)
+    ) {
+      setActiveHourlySlot(getSuggestedSlotFromList(todayReportScope.slots));
+    }
+    if (
+      todayReportScope.shifts.length === 1 &&
+      activeShift !== todayReportScope.shifts[0]
+    ) {
+      setActiveShift(todayReportScope.shifts[0]);
+    }
+  }, [todayReportScope, activeHourlySlot, activeShift]);
 
   // Scheduled Reminder Clock Checker (every 15s)
   useEffect(() => {
@@ -629,7 +782,10 @@ export default function App() {
         hourlySlots,
         shiftReports,
         shiftMeta,
-        handledReminderIds
+        handledReminderIds,
+        todayReportScope.hasScheduleToday
+          ? { slots: todayReportScope.slots, shifts: todayReportScope.shifts }
+          : undefined
       );
 
       if (due) {
@@ -672,7 +828,15 @@ export default function App() {
     checkSchedule();
     const timer = window.setInterval(checkSchedule, 15000);
     return () => window.clearInterval(timer);
-  }, [reminderConfig, hourlySlots, shiftReports, shiftMeta, handledReminderIds, hapticEnabled]);
+  }, [
+    reminderConfig,
+    hourlySlots,
+    shiftReports,
+    shiftMeta,
+    handledReminderIds,
+    hapticEnabled,
+    todayReportScope
+  ]);
 
   // Toast
   const [toastMessage, setToastMessage] = useState('');
@@ -699,6 +863,55 @@ export default function App() {
       }
     }
   }, [hapticEnabled]);
+
+  // Fullscreen API state & toggle handler
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    triggerHaptic();
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const currentlyFullscreen = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+
+    try {
+      if (currentlyFullscreen) {
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } else {
+        if (rootEl.requestFullscreen) {
+          await rootEl.requestFullscreen();
+        } else if (rootEl.webkitRequestFullscreen) {
+          await rootEl.webkitRequestFullscreen();
+        } else {
+          showToast('Trình duyệt không hỗ trợ Full màn hình (hãy cài PWA vào Màn hình chính)');
+        }
+      }
+    } catch {
+      showToast('Không thể bật toàn màn hình tại khung này — hãy bấm F11 hoặc mở cửa sổ riêng');
+    }
+  }, [triggerHaptic, showToast]);
 
   const recordBackupSnapshot = useCallback((snapshotTools: ToolItem[], type: 'auto' | 'manual') => {
     const entry: BackupRecord = {
@@ -733,20 +946,17 @@ export default function App() {
     }
   }, [isDark]);
 
-  // Ctrl+K shortcut to focus search
+  // Ctrl+K shortcut to open global app search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (activeTab !== 'tools' && activeTab !== 'pinned') {
-          setActiveTab('tools');
-        }
-        window.setTimeout(() => searchInputRef.current?.focus(), 20);
+        setIsGlobalSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab]);
+  }, []);
 
   // Close open swipe row when switching tabs
   useEffect(() => {
@@ -1013,12 +1223,26 @@ export default function App() {
           (docSnap) => {
             if (docSnap.exists()) {
               const data = docSnap.data();
-              const validSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(
+              const rawValidSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(
                 Number(data.slot)
               )
                 ? (Number(data.slot) as HourlySlot)
                 : getSuggestedHourlySlot();
-              const validShift: ShiftType = data.shift === 'morning' ? 'morning' : 'afternoon';
+              const rawValidShift: ShiftType = data.shift === 'morning' ? 'morning' : 'afternoon';
+              const activeScope = todayReportScopeRef.current;
+              const validSlot: HourlySlot =
+                activeScope.hasScheduleToday &&
+                !activeScope.isOffToday &&
+                activeScope.slots.length > 0 &&
+                !activeScope.slots.includes(rawValidSlot)
+                  ? getSuggestedSlotFromList(activeScope.slots)
+                  : rawValidSlot;
+              const validShift: ShiftType =
+                activeScope.hasScheduleToday &&
+                !activeScope.isOffToday &&
+                activeScope.shifts.length === 1
+                  ? activeScope.shifts[0]
+                  : rawValidShift;
 
               const nextHourlySlots = sanitizeHourlySlotsMap(data.hourlySlots, validSlot, {
                 htktCount: clampReportCount(data.htktCount),
@@ -1590,32 +1814,78 @@ export default function App() {
     });
   };
 
-  const handleClearCompletedTasks = () => {
-    const completed = tasks.filter((t) => t.completed);
-    if (completed.length === 0) return;
+  const handleBulkDeleteTasks = (ids: string[], onDone?: () => void) => {
+    const uniqueIds = Array.from(new Set(ids));
+    if (uniqueIds.length === 0) return;
 
     setConfirmDialog({
-      title: 'Xóa các việc đã hoàn thành?',
-      description: `Bạn có chắc muốn xóa ${completed.length} công việc đã hoàn thành khỏi danh sách?`,
-      confirmLabel: `Xóa ${completed.length} việc`,
+      title: `Xóa ${uniqueIds.length} công việc đã chọn?`,
+      description: `Bạn có chắc muốn xóa ${uniqueIds.length} công việc đang chọn khỏi danh sách?`,
+      confirmLabel: `Xóa ${uniqueIds.length} việc`,
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
+        const idSet = new Set(uniqueIds);
         if (currentUser) {
           try {
             setIsSyncing(true);
             const batch = writeBatch(db);
-            completed.forEach((t) => batch.delete(doc(db, 'tasks', t.id)));
+            uniqueIds.forEach((id) => batch.delete(doc(db, 'tasks', id)));
             await batch.commit();
-            showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
+            onDone?.();
+            showToast(`Đã xóa ${uniqueIds.length} công việc`);
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, 'tasks');
           } finally {
             setIsSyncing(false);
           }
         } else {
-          setTasks((prev) => prev.filter((t) => !t.completed));
-          showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
+          setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+          onDone?.();
+          showToast(`Đã xóa ${uniqueIds.length} công việc`);
+        }
+      }
+    });
+  };
+
+  const handleClearCompletedTasks = () => {
+    const completed = tasks.filter((t) => t.completed);
+    if (completed.length === 0) return;
+
+    const completedIds = completed.map((t) => t.id);
+    const idSet = new Set(completedIds);
+
+    setConfirmDialog({
+      title: 'Xóa các việc đã hoàn thành?',
+      description: `Bạn có chắc muốn xóa ${completedIds.length} công việc đã hoàn thành khỏi danh sách?`,
+      confirmLabel: `Xóa ${completedIds.length} việc`,
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            const results = await Promise.allSettled(
+              completedIds.map((id) => deleteDoc(doc(db, 'tasks', id)))
+            );
+            const failedCount = results.filter((r) => r.status === 'rejected').length;
+            setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+            if (failedCount === 0) {
+              showToast(`Đã xóa ${completedIds.length} việc đã hoàn thành`);
+            } else if (failedCount < completedIds.length) {
+              showToast(`Đã xóa ${completedIds.length - failedCount}/${completedIds.length} việc đã hoàn thành`);
+            } else {
+              showToast('Không thể xóa công việc đã xong, vui lòng thử lại');
+            }
+          } catch (err) {
+            console.error('Clear completed tasks failed:', err);
+            showToast('Không thể xóa công việc đã xong, vui lòng thử lại');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+          showToast(`Đã xóa ${completedIds.length} việc đã hoàn thành`);
         }
       }
     });
@@ -1832,29 +2102,35 @@ export default function App() {
     });
   };
 
-  const requestClearSchedule = () => {
+  const handleBulkDeleteSchedules = (ids: string[], onDone?: () => void) => {
+    const uniqueIds = Array.from(new Set(ids));
+    if (uniqueIds.length === 0) return;
+
     setConfirmDialog({
-      title: 'Xóa toàn bộ lịch làm việc?',
-      description: `Bạn có chắc muốn xóa tất cả ${schedules.length} ngày trong lịch làm việc hiện tại?`,
-      confirmLabel: 'Xóa lịch',
+      title: `Xóa ${uniqueIds.length} ngày lịch làm việc?`,
+      description: `Bạn có chắc muốn xóa ${uniqueIds.length} mục đã chọn khỏi lịch làm việc?`,
+      confirmLabel: `Xóa ${uniqueIds.length} mục`,
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
+        const idSet = new Set(uniqueIds);
         if (currentUser) {
           try {
             setIsSyncing(true);
             const batch = writeBatch(db);
-            schedules.forEach((s) => batch.delete(doc(db, 'schedules', s.id)));
+            uniqueIds.forEach((id) => batch.delete(doc(db, 'schedules', id)));
             await batch.commit();
-            showToast('Đã xóa toàn bộ lịch làm việc');
+            onDone?.();
+            showToast(`Đã xóa ${uniqueIds.length} ca làm việc`);
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, 'schedules');
           } finally {
             setIsSyncing(false);
           }
         } else {
-          setSchedules([]);
-          showToast('Đã xóa toàn bộ lịch làm việc');
+          setSchedules((prev) => prev.filter((s) => !idSet.has(s.id)));
+          onDone?.();
+          showToast(`Đã xóa ${uniqueIds.length} ca làm việc`);
         }
       }
     });
@@ -2118,29 +2394,35 @@ export default function App() {
     });
   };
 
-  const requestClearStudy = () => {
+  const handleBulkDeleteStudy = (ids: string[], onDone?: () => void) => {
+    const uniqueIds = Array.from(new Set(ids));
+    if (uniqueIds.length === 0) return;
+
     setConfirmDialog({
-      title: 'Xóa toàn bộ thời khóa biểu?',
-      description: `Bạn có chắc muốn xóa tất cả ${studyEntries.length} buổi học hiện có?`,
-      confirmLabel: 'Xóa lịch học',
+      title: `Xóa ${uniqueIds.length} buổi học đã chọn?`,
+      description: `Bạn có chắc muốn xóa ${uniqueIds.length} buổi học đang chọn khỏi lịch học?`,
+      confirmLabel: `Xóa ${uniqueIds.length} buổi`,
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
+        const idSet = new Set(uniqueIds);
         if (currentUser) {
           try {
             setIsSyncing(true);
             const batch = writeBatch(db);
-            studyEntries.forEach((item) => batch.delete(doc(db, 'studySchedules', item.id)));
+            uniqueIds.forEach((id) => batch.delete(doc(db, 'studySchedules', id)));
             await batch.commit();
-            showToast('Đã xóa toàn bộ lịch học');
+            onDone?.();
+            showToast(`Đã xóa ${uniqueIds.length} buổi học`);
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, 'studySchedules');
           } finally {
             setIsSyncing(false);
           }
         } else {
-          setStudyEntries([]);
-          showToast('Đã xóa toàn bộ lịch học');
+          setStudyEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
+          onDone?.();
+          showToast(`Đã xóa ${uniqueIds.length} buổi học`);
         }
       }
     });
@@ -2393,31 +2675,35 @@ export default function App() {
     });
   };
 
-  const requestClearPersonalEvents = () => {
+  const handleBulkDeletePersonalEvents = (ids: string[], onDone?: () => void) => {
+    const uniqueIds = Array.from(new Set(ids));
+    if (uniqueIds.length === 0) return;
+
     setConfirmDialog({
-      title: 'Xóa toàn bộ sự kiện cá nhân?',
-      description: `Bạn có chắc muốn xóa tất cả ${personalEvents.length} sự kiện cá nhân hiện có?`,
-      confirmLabel: 'Xóa sự kiện',
+      title: `Xóa ${uniqueIds.length} sự kiện đã chọn?`,
+      description: `Bạn có chắc muốn xóa ${uniqueIds.length} sự kiện cá nhân đang chọn?`,
+      confirmLabel: `Xóa ${uniqueIds.length} sự kiện`,
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
+        const idSet = new Set(uniqueIds);
         if (currentUser) {
           try {
             setIsSyncing(true);
             const batch = writeBatch(db);
-            personalEvents.forEach((item) =>
-              batch.delete(doc(db, 'personalEvents', item.id))
-            );
+            uniqueIds.forEach((id) => batch.delete(doc(db, 'personalEvents', id)));
             await batch.commit();
-            showToast('Đã xóa toàn bộ sự kiện cá nhân');
+            onDone?.();
+            showToast(`Đã xóa ${uniqueIds.length} sự kiện cá nhân`);
           } catch (err) {
             handleFirestoreError(err, OperationType.DELETE, 'personalEvents');
           } finally {
             setIsSyncing(false);
           }
         } else {
-          setPersonalEvents([]);
-          showToast('Đã xóa toàn bộ sự kiện cá nhân');
+          setPersonalEvents((prev) => prev.filter((item) => !idSet.has(item.id)));
+          onDone?.();
+          showToast(`Đã xóa ${uniqueIds.length} sự kiện cá nhân`);
         }
       }
     });
@@ -2488,6 +2774,25 @@ export default function App() {
       );
     }
     setActiveReminder(null);
+  };
+
+  const handleConfirmTaskInProgress = (task: TaskItem) => {
+    const ackKey = buildTaskAckKey(task);
+    triggerHaptic();
+    setInProgressTaskKeys((prev) => (prev.includes(ackKey) ? prev : [...prev, ackKey]));
+    delete lastTaskAlertAtRef.current[ackKey];
+    showToast(`Đã xác nhận đang làm: ${task.title}`);
+  };
+
+  const handleCompleteTaskFromReminder = (reminder: ActiveTaskReminder) => {
+    triggerHaptic();
+    setInProgressTaskKeys((prev) =>
+      prev.includes(reminder.ackKey) ? prev : [...prev, reminder.ackKey]
+    );
+    delete lastTaskAlertAtRef.current[reminder.ackKey];
+    if (!reminder.task.completed) {
+      handleToggleTask(reminder.task.id);
+    }
   };
 
   const handleTestReminder = (kind: 'hourly' | 'shift') => {
@@ -2783,7 +3088,58 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background flex flex-col md:flex-row transition-colors duration-150">
+    <div
+      className={`relative min-h-screen w-full text-light-on-background dark:text-dark-on-background flex flex-col md:flex-row transition-colors duration-150 ${
+        hasCustomWallpaper ? 'has-custom-wallpaper bg-transparent' : 'soft-glass-canvas'
+      }`}
+    >
+      {/* Full-Viewport Fixed Wallpaper Layer (Built-in Presets or Personal Photo) */}
+      {hasCustomWallpaper && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none bg-light-background dark:bg-dark-background"
+        >
+          {backgroundConfig.mode === 'custom' && backgroundConfig.customImage ? (
+            <div
+              className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-[filter,transform] duration-200"
+              style={{
+                backgroundImage: `url("${backgroundConfig.customImage}")`,
+                filter: backgroundConfig.blur > 0 ? `blur(${backgroundConfig.blur}px)` : undefined,
+                transform: backgroundConfig.blur > 0 ? 'scale(1.06)' : undefined
+              }}
+            />
+          ) : activeBgPreset?.kind === 'image' && activeBgPreset.imageUrl ? (
+            <div
+              className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-[filter,transform] duration-200"
+              style={{
+                backgroundImage: `url("${activeBgPreset.imageUrl}"), ${activeBgPreset.fallbackGradient}`,
+                filter: backgroundConfig.blur > 0 ? `blur(${backgroundConfig.blur}px)` : undefined,
+                transform: backgroundConfig.blur > 0 ? 'scale(1.06)' : undefined
+              }}
+            />
+          ) : activeBgPreset?.kind === 'gradient' ? (
+            <div
+              className="absolute inset-0 transition-[filter,transform] duration-200"
+              style={{
+                backgroundImage: isDark
+                  ? activeBgPreset.darkGradient || activeBgPreset.fallbackGradient
+                  : activeBgPreset.lightGradient || activeBgPreset.fallbackGradient,
+                filter: backgroundConfig.blur > 0 ? `blur(${backgroundConfig.blur}px)` : undefined,
+                transform: backgroundConfig.blur > 0 ? 'scale(1.04)' : undefined
+              }}
+            />
+          ) : null}
+
+          {/* Theme-aware frosted readability veil */}
+          {backgroundConfig.overlayOpacity > 0 && (
+            <div
+              className="absolute inset-0 bg-light-background dark:bg-dark-background transition-opacity duration-150"
+              style={{ opacity: backgroundConfig.overlayOpacity / 100 }}
+            />
+          )}
+        </div>
+      )}
+
       {/* Hidden File Input for JSON Import */}
       <input
         type="file"
@@ -2798,11 +3154,14 @@ export default function App() {
         collapsed={sidebarCollapsed}
         onToggleCollapse={handleToggleSidebar}
         onOpenAddModal={() => {
-          setEditingTool(null);
-          setIsAddModalOpen(true);
+          triggerHaptic();
+          setIsQuickAddOpen(true);
         }}
+        onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={handleToggleFullscreen}
         currentUser={currentUser}
         onLogin={handleLogin}
         isSyncing={isSyncing}
@@ -2818,26 +3177,18 @@ export default function App() {
       />
 
       {/* Right Workspace Column (Full Fluid Width) */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Offline Banner */}
         <OfflineIndicator />
 
         {/* Mobile-Only Sticky Header */}
         <HeaderBar
-          onOpenAddModal={() => {
-            setEditingTool(null);
-            setIsAddModalOpen(true);
-          }}
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
           currentUser={currentUser}
-          onLogin={handleLogin}
           isSyncing={isSyncing}
-          currentTab={activeTab}
           onSelectTab={setActiveTab}
-          pinnedCount={pinnedTools.length}
-          pendingTasksCount={pendingTasksCount}
-          hasActiveReminder={!!activeReminder}
+          onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
         />
 
         {/* Floating Zalo / Facebook-Style Heads-Up Push Notification */}
@@ -2859,6 +3210,15 @@ export default function App() {
           onDismiss={handleDismissReminder}
         />
 
+        {/* Persistent 2-Minute Advance Task Reminder Popup (stays active until confirmed "Đang làm") */}
+        <TaskReminderPopup
+          reminders={activeTaskReminders}
+          hasReportPopupAbove={!!activeReminder}
+          onConfirmInProgress={(rem) => handleConfirmTaskInProgress(rem.task)}
+          onCompleteTask={handleCompleteTaskFromReminder}
+          onOpenTasks={() => setActiveTab('dashboard')}
+        />
+
         {/* Main Content — Full Widescreen Canvas */}
         <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 md:pt-6 pb-[96px] md:pb-10 flex flex-col gap-5">
         {/* VIEW 1: TẤT CẢ (HOME) */}
@@ -2870,7 +3230,7 @@ export default function App() {
                 <form
                   role="search"
                   onSubmit={(e) => e.preventDefault()}
-                  className="flex items-center w-full lg:w-[340px] xl:w-[380px] shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
+                  className="hidden md:flex items-center w-full lg:w-[340px] xl:w-[380px] shrink-0 soft-glass-pill rounded-[14px] px-3.5 py-2 focus-within:border-light-primary/70 dark:focus-within:border-dark-primary/70 transition-all duration-150"
                 >
                   <span
                     className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
@@ -2897,7 +3257,7 @@ export default function App() {
                       <span className="material-symbols-outlined text-[16px]">close</span>
                     </button>
                   ) : (
-                    <kbd className="hidden md:inline-flex items-center rounded-[6px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-background dark:bg-dark-background px-1.5 py-0.5 font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0 ml-2">
+                    <kbd className="hidden md:inline-flex items-center rounded-[6px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-variant/70 dark:bg-dark-surface-variant/70 px-1.5 py-0.5 font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0 ml-2">
                       Ctrl K
                     </kbd>
                   )}
@@ -2920,10 +3280,10 @@ export default function App() {
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => setSelectedCategory(cat)}
-                        className={`inline-flex items-center px-3 py-1 rounded-full text-[13px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`inline-flex items-center px-3 py-1 rounded-full text-[13px] font-medium transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                           isSelected
-                            ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
-                            : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                            ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-sm'
+                            : 'soft-glass-pill text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                         }`}
                       >
                         <span className="tabular-nums">
@@ -2939,7 +3299,7 @@ export default function App() {
                       setNewCategoryName('');
                       setIsCategoryModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-light-surface dark:bg-dark-surface border border-dashed border-light-outline dark:border-dark-outline text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary dark:hover:border-dark-primary text-[13px] font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="soft-glass-pill inline-flex items-center gap-1 px-3 py-1 rounded-full border-dashed text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:border-light-primary/60 dark:hover:border-dark-primary/60 text-[13px] font-medium transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                       add
@@ -2990,7 +3350,7 @@ export default function App() {
                       aria-label="Sắp xếp liên kết"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as 'recent' | 'clicks' | 'az')}
-                      className="hidden sm:block bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[8px] py-1 pl-2.5 pr-6 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none cursor-pointer"
+                      className="hidden sm:block soft-glass-pill rounded-[10px] py-1 pl-2.5 pr-6 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none cursor-pointer"
                     >
                       <option value="recent">Mới nhất</option>
                       <option value="clicks">Dùng nhiều</option>
@@ -3022,7 +3382,7 @@ export default function App() {
                   ))}
                 </div>
               ) : (
-                <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] py-10 px-6 text-center flex flex-col items-center justify-center gap-2.5">
+                <div className="soft-glass-card rounded-[18px] py-10 px-6 text-center flex flex-col items-center justify-center gap-2.5">
                   <span className="inline-flex items-center justify-center w-11 h-11 rounded-[12px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container">
                     <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
                       {searchQuery ? 'search_off' : 'add_link'}
@@ -3074,16 +3434,21 @@ export default function App() {
             onToggleTask={handleToggleTask}
             onUpdateTask={handleUpdateTask}
             onDeleteTask={handleDeleteTask}
+            onBulkDeleteTasks={handleBulkDeleteTasks}
             onClearCompletedTasks={handleClearCompletedTasks}
             onSavePastedSchedule={handleSavePastedSchedule}
             onSaveSingleSchedule={handleSaveSingleSchedule}
             onDeleteSchedule={handleDeleteSchedule}
-            onRequestClearSchedule={requestClearSchedule}
+            onBulkDeleteSchedules={handleBulkDeleteSchedules}
             onSavePersonalEvent={handleSavePersonalEvent}
             onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
             onDeletePersonalEvent={handleDeletePersonalEvent}
+            onBulkDeletePersonalEvents={handleBulkDeletePersonalEvents}
             onOpenReports={() => setActiveTab('reports')}
             onOpenStudy={() => setActiveTab('study')}
+            inProgressTaskKeys={inProgressTaskKeys}
+            dueTaskIds={activeTaskReminders.map((r) => r.task.id)}
+            onConfirmTaskInProgress={handleConfirmTaskInProgress}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />
@@ -3098,11 +3463,11 @@ export default function App() {
             onSaveSingleStudy={handleSaveSingleStudy}
             onSavePastedStudy={handleSavePastedStudy}
             onDeleteStudy={handleDeleteStudy}
-            onRequestClearStudy={requestClearStudy}
+            onBulkDeleteStudy={handleBulkDeleteStudy}
             onSavePersonalEvent={handleSavePersonalEvent}
             onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
             onDeletePersonalEvent={handleDeletePersonalEvent}
-            onRequestClearPersonalEvents={requestClearPersonalEvents}
+            onBulkDeletePersonalEvents={handleBulkDeletePersonalEvents}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />
@@ -3114,7 +3479,7 @@ export default function App() {
             <form
               role="search"
               onSubmit={(e) => e.preventDefault()}
-              className="flex items-center w-full lg:max-w-[440px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-150"
+              className="hidden md:flex items-center w-full lg:max-w-[440px] soft-glass-pill rounded-[14px] px-3.5 py-2 focus-within:border-light-primary/70 dark:focus-within:border-dark-primary/70 transition-all duration-150"
             >
               <span
                 className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-2 shrink-0"
@@ -3187,7 +3552,7 @@ export default function App() {
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center text-center py-10 px-6 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] gap-2">
+                <div className="soft-glass-card flex flex-col items-center justify-center text-center py-10 px-6 rounded-[18px] gap-2">
                   <span
                     className="material-symbols-outlined text-[32px] text-light-on-surface-variant dark:text-dark-on-surface-variant"
                     aria-hidden="true"
@@ -3226,6 +3591,7 @@ export default function App() {
             onChangeReminderConfig={setReminderConfig}
             completedSlotsToday={completedSlotsToday}
             completedShiftsToday={completedShiftsToday}
+            todayReportScope={todayReportScope}
             onCopyHourly={handleCopyHourlyReport}
             onCopyShift={handleCopyShiftReport}
             onResetHourly={() => {
@@ -3319,6 +3685,9 @@ export default function App() {
             onLogout={handleLogout}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            backgroundConfig={backgroundConfig}
+            onChangeBackground={handleChangeBackground}
+            onShowToast={showToast}
             openInNewTab={openInNewTab}
             onToggleOpenInNewTab={() => {
               setOpenInNewTab((prev) => {
@@ -3360,8 +3729,8 @@ export default function App() {
         currentTab={activeTab}
         onSelectTab={setActiveTab}
         onOpenAddModal={() => {
-          setEditingTool(null);
-          setIsAddModalOpen(true);
+          triggerHaptic();
+          setIsQuickAddOpen(true);
         }}
         pendingTasksCount={pendingTasksCount}
         hasActiveReminder={!!activeReminder}
@@ -3402,17 +3771,68 @@ export default function App() {
         isSignedIn={!!currentUser}
       />
 
+      {/* App-Wide Global Search Modal */}
+      <GlobalSearchModal
+        isOpen={isGlobalSearchOpen}
+        onClose={() => setIsGlobalSearchOpen(false)}
+        tools={tools}
+        tasks={tasks}
+        schedules={schedules}
+        studyEntries={studyEntries}
+        personalEvents={personalEvents}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={handleToggleFullscreen}
+        onOpenTool={handleOpenTool}
+        onToggleTask={handleToggleTask}
+        onNavigateTab={(tab, subTab) => {
+          if (subTab) setReportSubTab(subTab);
+          setActiveTab(tab);
+        }}
+        onOpenAddTool={() => {
+          setEditingTool(null);
+          setIsAddModalOpen(true);
+        }}
+        openInNewTab={openInNewTab}
+        onHaptic={triggerHaptic}
+      />
+
+      {/* Universal Quick-Add Launcher Modal */}
+      <QuickAddModal
+        isOpen={isQuickAddOpen}
+        onClose={() => setIsQuickAddOpen(false)}
+        workSchedules={schedules}
+        studyEntries={studyEntries}
+        personalEvents={personalEvents}
+        onOpenAddTool={() => {
+          setEditingTool(null);
+          setIsAddModalOpen(true);
+        }}
+        onAddTask={handleAddTask}
+        onSaveSingleSchedule={handleSaveSingleSchedule}
+        onSavePastedSchedule={handleSavePastedSchedule}
+        onSaveSingleStudy={handleSaveSingleStudy}
+        onSavePastedStudy={handleSavePastedStudy}
+        onSavePersonalEvent={handleSavePersonalEvent}
+        onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
+        onNavigateTab={(tab) => setActiveTab(tab)}
+        onHaptic={triggerHaptic}
+      />
+
       {/* Category Manager Modal */}
       {isCategoryModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
-          onClick={() => setIsCategoryModalOpen(false)}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setIsCategoryModalOpen(false)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="cat-modal-title"
-            className="w-full max-w-sm bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] p-5 shadow-xl flex flex-col gap-4"
+            className="soft-glass-modal relative z-10 w-full max-w-md md:max-w-[520px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -3494,15 +3914,17 @@ export default function App() {
 
       {/* Custom Confirmation Dialog (replaces native confirm()) */}
       {confirmDialog && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 animate-fade-in"
-          onClick={() => setConfirmDialog(null)}
-        >
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setConfirmDialog(null)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-dialog-title"
-            className="w-full max-w-sm bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] p-5 shadow-xl flex flex-col gap-3"
+            className="soft-glass-modal relative z-10 w-full max-w-md md:max-w-[480px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-3.5 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <h3
@@ -3538,11 +3960,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Minimalist Pill Toast Feedback */}
+      {/* Minimalist Soft-Glass Pill Toast Feedback */}
       <div
         role="status"
         aria-live="polite"
-        className={`fixed bottom-[84px] md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-light-on-surface dark:bg-dark-on-surface text-light-surface dark:text-dark-surface text-[13px] font-medium shadow-lg pointer-events-none whitespace-nowrap transition-opacity duration-150 ${
+        className={`soft-glass-dock fixed bottom-[88px] md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-light-on-surface dark:text-dark-on-surface text-[13px] font-semibold pointer-events-none whitespace-nowrap transition-opacity duration-150 ${
           toastMessage ? 'opacity-100' : 'opacity-0'
         }`}
       >

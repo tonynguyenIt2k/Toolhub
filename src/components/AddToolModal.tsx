@@ -173,19 +173,21 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 sm:p-4 animate-fade-in"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="soft-glass-scrim fixed inset-0"
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-tool-modal-title"
-        className="w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-[460px] bg-light-background dark:bg-dark-background sm:rounded-[18px] sm:border sm:border-light-outline-variant sm:dark:border-dark-outline-variant shadow-xl flex flex-col overflow-hidden"
+        className="soft-glass-modal relative z-10 w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-xl md:max-w-[640px] sm:rounded-[26px] flex flex-col overflow-hidden animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Contextual Sticky Header (52px) */}
-        <header className="h-[52px] px-4 bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2 shrink-0">
+        <header className="h-[54px] sm:h-[60px] px-4 sm:px-6 bg-white/35 dark:bg-white/[0.04] border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -199,7 +201,7 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
             </button>
             <h2
               id="add-tool-modal-title"
-              className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate"
+              className="text-[15.5px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate"
             >
               {editingTool ? 'Chỉnh sửa liên kết' : 'Thêm liên kết mới'}
             </h2>
@@ -209,18 +211,18 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors cursor-pointer"
+            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
               close
             </span>
           </button>
         </header>
 
         {/* Form Body */}
-        <form id="add-tool-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 py-5 flex flex-col gap-4">
+        <form id="add-tool-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto soft-glass-scroll px-4 sm:px-6 py-5 flex flex-col gap-4">
           {error && (
-            <div className="px-3.5 py-2.5 rounded-[12px] bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-[12px] font-medium text-delete-red dark:text-red-300 flex items-center gap-2">
+            <div className="px-3.5 py-2.5 rounded-[12px] bg-red-50/85 dark:bg-red-950/45 border border-red-200 dark:border-red-900/60 text-[12px] font-medium text-delete-red dark:text-red-300 flex items-center gap-2">
               <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                 error
               </span>
@@ -229,7 +231,7 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
           )}
 
           {/* Card 1: Link Details */}
-          <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-4">
+          <section className="soft-glass-subcard rounded-[16px] p-4 flex flex-col gap-4">
             {/* Tên công cụ */}
             <div className="flex flex-col gap-1.5">
               <label
@@ -311,7 +313,7 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
           </section>
 
           {/* Card 2: Category & Icon */}
-          <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-4">
+          <section className="soft-glass-subcard rounded-[16px] p-4 flex flex-col gap-4">
             {/* Nhóm phân loại */}
             <div className="flex flex-col gap-2">
               <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface">
@@ -405,7 +407,7 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
           </section>
 
           {/* Card 3: Pin & Firebase Sync Options */}
-          <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+          <section className="soft-glass-subcard rounded-[16px] divide-y divide-white/55 dark:divide-white/10">
             <div className="p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-primary dark:text-dark-primary shrink-0">
@@ -481,11 +483,11 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
         </form>
 
         {/* Sticky Bottom Action Bar */}
-        <footer className="bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] shrink-0">
+        <footer className="bg-white/35 dark:bg-white/[0.04] border-t border-white/60 dark:border-white/10 px-4 sm:px-6 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] shrink-0">
           <button
             type="submit"
             form="add-tool-form"
-            className="w-full py-3 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-1.5 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+            className="w-full py-3 rounded-[14px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-1.5 text-[13px] font-semibold hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               check

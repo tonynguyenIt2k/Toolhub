@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppTab } from './HeaderBar';
-import { AnimatedNavIcon } from './AnimatedIcons';
+import { AnimatedNavIcon, AnimatedPlusIcon } from './AnimatedIcons';
 
 interface BottomNavBarProps {
   currentTab: AppTab;
@@ -24,96 +24,106 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     currentTab === 'study';
 
   return (
-    <nav
-      aria-label="Điều hướng chính"
-      className="fixed bottom-0 inset-x-0 z-30 md:hidden bg-light-surface dark:bg-dark-surface border-t border-light-outline-variant dark:border-dark-outline-variant px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))]"
-    >
-      <div className="max-w-md mx-auto grid grid-cols-5 items-center">
-        {/* Tab 1: Tất cả */}
-        <button
-          type="button"
-          onClick={() => onSelectTab('tools')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'tools'
-              ? 'text-light-primary dark:text-dark-primary'
-              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-          }`}
-        >
-          <AnimatedNavIcon kind="tools" active={currentTab === 'tools'} size={24} />
-          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Tất cả</span>
-        </button>
+    <div className="fixed bottom-0 inset-x-0 z-30 md:hidden pointer-events-none px-3 pt-1 pb-[max(12px,env(safe-area-inset-bottom))] select-none">
+      <nav
+        aria-label="Điều hướng chính"
+        className="soft-glass-dock pointer-events-auto relative max-w-[420px] mx-auto rounded-full px-1.5 py-1.5"
+      >
+        {/* Specular liquid top sheen overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-b from-white/45 via-transparent to-transparent dark:from-white/[0.08] dark:via-transparent dark:to-transparent"
+        />
 
-        {/* Tab 2: Tổng quan (Việc cần làm & Lịch làm việc) */}
-        <button
-          type="button"
-          onClick={() => onSelectTab('dashboard')}
-          className={`relative flex flex-col items-center justify-center gap-1 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'dashboard'
-              ? 'text-light-primary dark:text-dark-primary'
-              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-          }`}
-        >
-          <div className="relative">
-            <AnimatedNavIcon kind="dashboard" active={currentTab === 'dashboard'} size={24} />
-            {pendingTasksCount > 0 && (
-              <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[10px] font-semibold tabular-nums flex items-center justify-center leading-none">
-                {pendingTasksCount > 99 ? '99+' : pendingTasksCount}
-              </span>
-            )}
-          </div>
-          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Tổng quan</span>
-        </button>
-
-        {/* Center FAB: + */}
-        <div className="flex items-center justify-center">
+        <div className="relative z-10 grid grid-cols-5 items-center gap-0.5">
+          {/* Tab 1: Tổng quan */}
           <button
             type="button"
-            aria-label="Thêm liên kết mới"
-            onClick={onOpenAddModal}
-            className="w-12 h-12 -mt-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-md flex items-center justify-center hover:opacity-95 active:scale-95 transition-transform duration-150 cursor-pointer"
+            onClick={() => onSelectTab('dashboard')}
+            aria-current={currentTab === 'dashboard' ? 'page' : undefined}
+            className={`relative min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+              currentTab === 'dashboard'
+                ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
+                : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
+            }`}
           >
-            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-              add
-            </span>
+            <div className="relative">
+              <AnimatedNavIcon kind="dashboard" active={currentTab === 'dashboard'} size={20} />
+              {pendingTasksCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#DCEAFF] dark:bg-[#243E6B] text-[#2563EB] dark:text-[#BFDBFE] border border-[#BDD7FF] dark:border-[#60A5FA]/35 text-[9.5px] font-bold tabular-nums flex items-center justify-center leading-none">
+                  {pendingTasksCount > 99 ? '99+' : pendingTasksCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Tổng quan</span>
+          </button>
+
+          {/* Tab 2: Tất cả */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('tools')}
+            aria-current={currentTab === 'tools' ? 'page' : undefined}
+            className={`min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+              currentTab === 'tools'
+                ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
+                : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
+            }`}
+          >
+            <AnimatedNavIcon kind="tools" active={currentTab === 'tools'} size={20} />
+            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Tất cả</span>
+          </button>
+
+          {/* Center Soft-Glass Quick-Add Button */}
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              aria-label="Thêm nhanh"
+              onClick={onOpenAddModal}
+              className="w-11 h-11 rounded-full bg-[#E8F1FF] hover:bg-[#DCEAFF] text-[#2563EB] border border-[#C6DCFF] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_4px_12px_-4px_rgba(59,118,232,0.22)] dark:bg-[#22385E]/90 dark:hover:bg-[#2A4675] dark:text-[#93C5FD] dark:border-[#60A5FA]/35 dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.2),0_4px_14px_-4px_rgba(59,130,246,0.28)] flex items-center justify-center active:scale-90 transition-all duration-150 cursor-pointer"
+            >
+              <AnimatedPlusIcon size={20} />
+            </button>
+          </div>
+
+          {/* Tab 3: Báo cáo nhanh */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('reports')}
+            aria-current={currentTab === 'reports' ? 'page' : undefined}
+            className={`relative min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+              currentTab === 'reports'
+                ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
+                : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
+            }`}
+          >
+            <div className="relative">
+              <AnimatedNavIcon kind="reports" active={currentTab === 'reports'} size={20} />
+              {hasActiveReminder && (
+                <span
+                  className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-pin-amber ring-2 ring-white/90 dark:ring-[#181E2C]"
+                  aria-label="Đến giờ báo cáo"
+                />
+              )}
+            </div>
+            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Báo cáo</span>
+          </button>
+
+          {/* Tab 4: Cài đặt */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('settings')}
+            aria-current={settingsActive ? 'page' : undefined}
+            className={`min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+              settingsActive
+                ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
+                : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
+            }`}
+          >
+            <AnimatedNavIcon kind="settings" active={settingsActive} size={20} />
+            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Cài đặt</span>
           </button>
         </div>
-
-        {/* Tab 3: Báo cáo nhanh */}
-        <button
-          type="button"
-          onClick={() => onSelectTab('reports')}
-          className={`relative flex flex-col items-center justify-center gap-1 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'reports'
-              ? 'text-light-primary dark:text-dark-primary'
-              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-          }`}
-        >
-          <div className="relative">
-            <AnimatedNavIcon kind="reports" active={currentTab === 'reports'} size={24} />
-            {hasActiveReminder && (
-              <span
-                className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-pin-amber ring-2 ring-light-surface dark:ring-dark-surface"
-                aria-label="Đến giờ báo cáo"
-              />
-            )}
-          </div>
-          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Báo cáo</span>
-        </button>
-
-        {/* Tab 4: Cài đặt (includes Yêu thích & Sao lưu shortcuts on mobile) */}
-        <button
-          type="button"
-          onClick={() => onSelectTab('settings')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 transition-colors duration-150 cursor-pointer ${
-            settingsActive
-              ? 'text-light-primary dark:text-dark-primary'
-              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-          }`}
-        >
-          <AnimatedNavIcon kind="settings" active={settingsActive} size={24} />
-          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Cài đặt</span>
-        </button>
-      </div>
-    </nav>
+      </nav>
+    </div>
   );
 };

@@ -54,7 +54,7 @@ export const PinnedQuickBar: React.FC<PinnedQuickBarProps> = ({
               onContextMenu(e, tool);
             }}
             title={`Mở ${tool.name}`}
-            className="w-[136px] md:w-auto shrink-0 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3 flex flex-col justify-between gap-3 cursor-pointer hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-150 no-underline active:scale-[0.99]"
+            className="soft-glass-card w-[136px] md:w-auto shrink-0 rounded-[16px] p-3 flex flex-col justify-between gap-3 cursor-pointer hover:border-light-primary/60 dark:hover:border-dark-primary/50 transition-all duration-150 no-underline active:scale-[0.99]"
           >
             <div className="flex items-start justify-between gap-1">
               <span className="inline-flex items-center justify-center w-8 h-8 rounded-[8px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">

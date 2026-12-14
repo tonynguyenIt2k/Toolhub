@@ -68,7 +68,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       role="menu"
       aria-label={`Tùy chọn cho ${tool.name}`}
       style={{ top, left }}
-      className="fixed z-50 w-[216px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] shadow-xl p-1.5 flex flex-col gap-0.5 animate-fade-in"
+      className="soft-glass-modal fixed z-50 w-[216px] rounded-[18px] p-1.5 flex flex-col gap-0.5 animate-fade-in"
     >
       <div className="px-2.5 py-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant mb-0.5">
         <p className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">

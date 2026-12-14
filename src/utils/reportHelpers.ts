@@ -1,3 +1,6 @@
+import { ScheduleEntry } from '../types';
+import { isScheduleEntryToday } from './scheduleParser';
+
 export const HOURLY_SLOTS = [10, 12, 14, 16, 18, 20, 22] as const;
 export type HourlySlot = (typeof HOURLY_SLOTS)[number];
 
@@ -5,6 +8,15 @@ export const MORNING_HOURLY_SLOTS: readonly HourlySlot[] = [10, 12, 14] as const
 export const AFTERNOON_HOURLY_SLOTS: readonly HourlySlot[] = [16, 18, 20, 22] as const;
 
 export type ShiftType = 'morning' | 'afternoon';
+
+export interface TodayReportScope {
+  hasScheduleToday: boolean;
+  isOffToday: boolean;
+  todayEntries: ScheduleEntry[];
+  slots: HourlySlot[];
+  shifts: ShiftType[];
+  summaryLabel: string;
+}
 
 export interface HourlySlotCounts {
   htktCount: number;
@@ -97,6 +109,120 @@ export function getShiftForHourlySlot(slot: HourlySlot): ShiftType {
 
 export function getSlotsForShift(shift: ShiftType): readonly HourlySlot[] {
   return shift === 'morning' ? MORNING_HOURLY_SLOTS : AFTERNOON_HOURLY_SLOTS;
+}
+
+function parseTimeTokenToHours(token: string): number | null {
+  const m = token.trim().match(/^(\d{1,2})(?:[:hg](\d{1,2}))?$/i);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  if (!Number.isFinite(h) || h < 0 || h > 24 || min < 0 || min > 59) return null;
+  return h + min / 60;
+}
+
+function parseTimeRangeHours(timeRange: string): { start: number; end: number } | null {
+  if (!timeRange) return null;
+  const m = timeRange.match(
+    /(\d{1,2}(?:[:hg]\d{0,2})?)\s*(?:-|–|—|~|đến|den|to)\s*(\d{1,2}(?:[:hg]\d{0,2})?)/i
+  );
+  if (!m) return null;
+  const start = parseTimeTokenToHours(m[1]);
+  const end = parseTimeTokenToHours(m[2]);
+  if (start === null || end === null || end <= start) return null;
+  return { start, end };
+}
+
+export function getSlotsForScheduleEntry(entry: ScheduleEntry): HourlySlot[] {
+  if (entry.shiftType === 'off') return [];
+
+  const parsedRange = parseTimeRangeHours(entry.timeRange || '');
+  if (parsedRange) {
+    const matched = HOURLY_SLOTS.filter(
+      (slot) => slot > parsedRange.start && slot <= parsedRange.end + 0.01
+    );
+    if (matched.length > 0) return matched;
+  }
+
+  if (entry.shiftType === 'morning') return [...MORNING_HOURLY_SLOTS];
+  if (entry.shiftType === 'afternoon') return [...AFTERNOON_HOURLY_SLOTS];
+  return [...HOURLY_SLOTS];
+}
+
+export function getSuggestedSlotFromList(
+  slots: readonly HourlySlot[],
+  date = new Date()
+): HourlySlot {
+  if (slots.length === 0) return getSuggestedHourlySlot(date);
+  const hour = date.getHours();
+  for (const slot of slots) {
+    if (hour <= slot) return slot;
+  }
+  return slots[slots.length - 1];
+}
+
+/**
+ * Computes which hourly report slots & shifts are active today based on the user's work schedule.
+ * - If no schedule entry exists for today: returns all 7 slots & both shifts.
+ * - If today is OFF: returns empty slots & shifts with isOffToday = true.
+ * - If today has a morning/afternoon/custom shift: returns only the slots & shifts covered by today's work schedule.
+ */
+export function getTodayReportScope(
+  schedules: ScheduleEntry[],
+  now = new Date()
+): TodayReportScope {
+  const todayEntries = schedules.filter((entry) => isScheduleEntryToday(entry, now));
+
+  if (todayEntries.length === 0) {
+    return {
+      hasScheduleToday: false,
+      isOffToday: false,
+      todayEntries: [],
+      slots: [...HOURLY_SLOTS],
+      shifts: ['morning', 'afternoon'],
+      summaryLabel: ''
+    };
+  }
+
+  const workingEntries = todayEntries.filter((e) => e.shiftType !== 'off');
+  if (workingEntries.length === 0) {
+    return {
+      hasScheduleToday: true,
+      isOffToday: true,
+      todayEntries,
+      slots: [],
+      shifts: [],
+      summaryLabel: todayEntries[0].shiftName || 'Nghỉ (OFF)'
+    };
+  }
+
+  const slotSet = new Set<HourlySlot>();
+  for (const entry of workingEntries) {
+    for (const s of getSlotsForScheduleEntry(entry)) {
+      slotSet.add(s);
+    }
+  }
+
+  const slots = HOURLY_SLOTS.filter((s) => slotSet.has(s));
+  const shifts: ShiftType[] = [];
+  const hasMorningSlot = slots.some((s) => (MORNING_HOURLY_SLOTS as readonly number[]).includes(s));
+  const hasAfternoonSlot = slots.some((s) =>
+    (AFTERNOON_HOURLY_SLOTS as readonly number[]).includes(s)
+  );
+  if (hasMorningSlot) shifts.push('morning');
+  if (hasAfternoonSlot) shifts.push('afternoon');
+
+  const summaryLabel = workingEntries
+    .map((e) => (e.timeRange ? `${e.shiftName} (${e.timeRange})` : e.shiftName))
+    .join(' · ');
+
+  return {
+    hasScheduleToday: true,
+    isOffToday: false,
+    todayEntries,
+    slots: slots.length > 0 ? slots : [...HOURLY_SLOTS],
+    shifts: shifts.length > 0 ? shifts : ['morning', 'afternoon'],
+    summaryLabel
+  };
 }
 
 export function createEmptyHourlySlotCounts(): HourlySlotCounts {
@@ -373,17 +499,22 @@ export function findDueReminder(
   hourlySlots: HourlySlotsMap,
   shiftReports: ShiftReportsByShift,
   shiftMeta: { dateStr: string; storeCode: string },
-  handledReminderIds: string[]
+  handledReminderIds: string[],
+  allowedScope?: { slots: readonly HourlySlot[]; shifts: readonly ShiftType[] }
 ): ActiveReminder | null {
   const todayKey = getTodayDateKey(now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
+  const activeSlots = allowedScope ? allowedScope.slots : HOURLY_SLOTS;
+  const activeShifts = allowedScope ? allowedScope.shifts : (['morning', 'afternoon'] as const);
+
   // Check shift reminders first (they have specific times like 13:50, 21:50)
-  if (config.shiftEnabled) {
-    const shiftChecks: { shift: ShiftType; timeStr: string; label: string }[] = [
+  if (config.shiftEnabled && activeShifts.length > 0) {
+    const allShiftChecks: { shift: ShiftType; timeStr: string; label: string }[] = [
       { shift: 'morning', timeStr: config.morningShiftTime, label: 'ca sáng' },
       { shift: 'afternoon', timeStr: config.afternoonShiftTime, label: 'ca chiều' }
     ];
+    const shiftChecks = allShiftChecks.filter((item) => activeShifts.includes(item.shift));
 
     for (const item of shiftChecks) {
       const targetMin = parseTimeToMinutes(item.timeStr);
@@ -411,9 +542,9 @@ export function findDueReminder(
     }
   }
 
-  // Check hourly slots: 10h, 12h, 14h, 16h, 18h, 20h, 22h
-  if (config.hourlyEnabled) {
-    for (const slot of HOURLY_SLOTS) {
+  // Check hourly slots active for today's shift
+  if (config.hourlyEnabled && activeSlots.length > 0) {
+    for (const slot of activeSlots) {
       const targetMin = slot * 60;
       if (nowMinutes >= targetMin && nowMinutes <= targetMin + 25) {
         const id = `${todayKey}_hourly_${slot}`;

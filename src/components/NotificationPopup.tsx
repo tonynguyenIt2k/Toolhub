@@ -56,7 +56,7 @@ export const NotificationPopup: React.FC<NotificationPopupProps> = ({
       }}
       className="fixed top-[max(12px,env(safe-area-inset-top))] inset-x-3 sm:left-auto sm:right-4 sm:top-4 sm:w-[392px] z-[60] animate-notif-slide-down transition-transform duration-150"
     >
-      <div className="bg-light-surface/95 dark:bg-dark-surface/95 backdrop-blur-md border border-light-outline-variant dark:border-dark-outline-variant rounded-[18px] shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22)] dark:shadow-[0_16px_42px_-6px_rgba(0,0,0,0.6)] overflow-hidden">
+      <div className="soft-glass-modal rounded-[20px] overflow-hidden">
         {/* Main Push Notification Header & Message */}
         <div className="p-3.5 pb-3 flex items-start gap-3">
           {/* App Avatar with Messenger/Zalo-style Notification Badge */}

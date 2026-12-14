@@ -124,67 +124,69 @@ export const ToolCardItem: React.FC<ToolCardItemProps> = ({
 
   return (
     <div
-      className="relative w-full rounded-[14px] overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-150 bg-light-surface-variant dark:bg-dark-surface-variant"
+      className="soft-glass-card relative w-full rounded-[16px] overflow-hidden hover:border-light-primary/60 dark:hover:border-dark-primary/50 transition-all duration-150"
       onContextMenu={(e) => {
         e.preventDefault();
         onContextMenu(e, tool);
       }}
     >
-      {/* Mobile Swipe-to-Reveal 3 Colored Action Buttons Behind Card */}
-      <div
-        className="absolute inset-y-0 right-0 flex items-stretch z-0 md:hidden"
-        aria-label="Thao tác nhanh"
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onHaptic?.();
-            onSwipeOpenChange(null);
-            onTogglePin(tool.id);
-          }}
-          className="w-[54px] bg-pin-amber text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
+      {/* Mobile Swipe-to-Reveal 3 Colored Action Buttons Behind Card (only mounted while swiping/open to prevent glass bleed) */}
+      {(dragOffset < 0 || isDragging || isSwipedOpen) && (
+        <div
+          className="absolute inset-y-0 right-0 flex items-stretch z-0 md:hidden"
+          aria-label="Thao tác nhanh"
         >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            {tool.isPinned ? 'keep_off' : 'push_pin'}
-          </span>
-          <span className="text-[11px] font-medium leading-[14px]">
-            {tool.isPinned ? 'Bỏ' : 'Ghim'}
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onHaptic?.();
+              onSwipeOpenChange(null);
+              onTogglePin(tool.id);
+            }}
+            className="w-[54px] bg-pin-amber text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              {tool.isPinned ? 'keep_off' : 'push_pin'}
+            </span>
+            <span className="text-[11px] font-medium leading-[14px]">
+              {tool.isPinned ? 'Bỏ' : 'Ghim'}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onHaptic?.();
-            onSwipeOpenChange(null);
-            onEdit(tool);
-          }}
-          className="w-[54px] bg-edit-blue text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            edit
-          </span>
-          <span className="text-[11px] font-medium leading-[14px]">Sửa</span>
-        </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onHaptic?.();
+              onSwipeOpenChange(null);
+              onEdit(tool);
+            }}
+            className="w-[54px] bg-edit-blue text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              edit
+            </span>
+            <span className="text-[11px] font-medium leading-[14px]">Sửa</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onHaptic?.();
-            onSwipeOpenChange(null);
-            onDelete(tool.id);
-          }}
-          className="w-[54px] bg-delete-red text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            delete
-          </span>
-          <span className="text-[11px] font-medium leading-[14px]">Xóa</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onHaptic?.();
+              onSwipeOpenChange(null);
+              onDelete(tool.id);
+            }}
+            className="w-[54px] bg-delete-red text-white flex flex-col items-center justify-center gap-0.5 active:opacity-90 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              delete
+            </span>
+            <span className="text-[11px] font-medium leading-[14px]">Xóa</span>
+          </button>
+        </div>
+      )}
 
       {/* Foreground Semantic Link Card (1 Click / 1 Tap Opens Link Directly) */}
       <a
@@ -199,11 +201,15 @@ export const ToolCardItem: React.FC<ToolCardItemProps> = ({
           transform: dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined
         }}
         title={`${tool.name} — Chuột phải để tùy chọn`}
-        className={`relative z-10 flex items-center gap-3 w-full bg-light-surface dark:bg-dark-surface px-3 py-3 no-underline cursor-pointer ${
+        className={`relative z-10 flex items-center gap-3 w-full px-3 py-3 no-underline cursor-pointer ${
           isDragging
             ? 'transition-none'
             : 'transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]'
-        } ${dragOffset !== 0 ? 'rounded-[14px] border-r border-light-outline-variant dark:border-dark-outline-variant' : ''}`}
+        } ${
+          dragOffset !== 0
+            ? 'bg-white/92 dark:bg-[#171D2C]/94 rounded-[16px] border-r border-light-outline-variant dark:border-dark-outline-variant'
+            : 'bg-transparent'
+        }`}
       >
         <span className="inline-flex items-center justify-center w-10 h-10 rounded-[12px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
           <span className="material-symbols-outlined text-[20px]" aria-hidden="true">

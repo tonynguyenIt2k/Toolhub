@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   TaskItem,
   TaskPriority,
@@ -33,6 +33,7 @@ import {
   findPersonalEventsOnWorkShiftDay,
   findStudyEntriesOnWorkShiftDay,
   formatEventTimeDisplay,
+  formatPersonalEventsForCopy,
   getEffectiveEventDate,
   getEventCountdownBadge,
   sortPersonalEvents
@@ -42,11 +43,17 @@ import {
   HourlySlot,
   HourlySlotsMap,
   HourlyReportData,
+  getSuggestedSlotFromList,
+  getTodayDateKey,
+  getTodayReportScope,
   hasHourlySlotActivity
 } from '../utils/reportHelpers';
+import { buildTaskAckKey, parseTaskDueTime } from '../utils/taskReminderHelpers';
 import { StepperControl } from './StepperControl';
 import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
+import { SwipeableRow } from './SwipeableRow';
+import { MultiSelectBar } from './MultiSelectBar';
 import {
   AnimatedGaugeIcon,
   AnimatedCheckCircleIcon,
@@ -82,6 +89,7 @@ interface DashboardViewProps {
     data: { title: string; priority: TaskPriority; dueTime?: string; note?: string }
   ) => Promise<void> | void;
   onDeleteTask: (id: string) => Promise<void> | void;
+  onBulkDeleteTasks: (ids: string[], onDone?: () => void) => void;
   onClearCompletedTasks: () => Promise<void> | void;
   onSavePastedSchedule: (
     entries: ParsedScheduleItem[],
@@ -91,7 +99,7 @@ interface DashboardViewProps {
     entry: Omit<ScheduleEntry, 'id'> & { id?: string }
   ) => Promise<void> | void;
   onDeleteSchedule: (id: string) => Promise<void> | void;
-  onRequestClearSchedule: () => void;
+  onBulkDeleteSchedules: (ids: string[], onDone?: () => void) => void;
   onSavePersonalEvent: (
     event: Omit<PersonalEvent, 'id'> & { id?: string }
   ) => Promise<void> | void;
@@ -100,8 +108,12 @@ interface DashboardViewProps {
     mode: 'replace' | 'append'
   ) => Promise<void> | void;
   onDeletePersonalEvent: (id: string) => Promise<void> | void;
+  onBulkDeletePersonalEvents: (ids: string[], onDone?: () => void) => void;
   onOpenReports: () => void;
   onOpenStudy: () => void;
+  inProgressTaskKeys?: string[];
+  dueTaskIds?: string[];
+  onConfirmTaskInProgress?: (task: TaskItem) => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -166,16 +178,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onToggleTask,
   onUpdateTask,
   onDeleteTask,
+  onBulkDeleteTasks,
   onClearCompletedTasks,
   onSavePastedSchedule,
   onSaveSingleSchedule,
   onDeleteSchedule,
-  onRequestClearSchedule,
+  onBulkDeleteSchedules,
   onSavePersonalEvent,
   onSavePastedPersonalEvents,
   onDeletePersonalEvent,
+  onBulkDeletePersonalEvents,
   onOpenReports,
   onOpenStudy,
+  inProgressTaskKeys = [],
+  dueTaskIds = [],
+  onConfirmTaskInProgress,
   onCopyText,
   onHaptic
 }) => {
@@ -188,6 +205,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [newTaskPriority, setNewTaskPriority] = useState<TaskPriority>('medium');
   const [taskFilter, setTaskFilter] = useState<'pending' | 'all' | 'done'>('pending');
   const [copiedHourly, setCopiedHourly] = useState(false);
+  const [showAllQuickSlots, setShowAllQuickSlots] = useState(false);
 
   // Edit Task modal state
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
@@ -219,7 +237,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isPasteEventModalOpen, setIsPasteEventModalOpen] = useState(false);
   const [editingPersonalEvent, setEditingPersonalEvent] = useState<PersonalEvent | null>(null);
   const [eventPresetDateStr, setEventPresetDateStr] = useState('');
+  const [showAllDashboardSchedules, setShowAllDashboardSchedules] = useState(false);
   const [showAllDashboardEvents, setShowAllDashboardEvents] = useState(false);
+  const [swipedRowId, setSwipedRowId] = useState<string | null>(null);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([]);
+  const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
 
   // Derived Task metrics & sorted list
   const completedTasksCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
@@ -246,6 +269,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Derived Schedule sorted list & today's shift + today's study classes
   const sortedSchedules = useMemo(() => sortScheduleEntries(schedules), [schedules]);
+  const todayReportScope = useMemo(() => getTodayReportScope(schedules), [schedules]);
+  const canFilterQuickSlots =
+    todayReportScope.hasScheduleToday &&
+    (todayReportScope.isOffToday || todayReportScope.slots.length < HOURLY_SLOTS.length);
+  const visibleQuickSlots: readonly HourlySlot[] =
+    canFilterQuickSlots && !showAllQuickSlots ? todayReportScope.slots : HOURLY_SLOTS;
+  const effectiveQuickSlot: HourlySlot =
+    !showAllQuickSlots && visibleQuickSlots.length > 0 && !visibleQuickSlots.includes(hourlyData.slot)
+      ? getSuggestedSlotFromList(visibleQuickSlots)
+      : hourlyData.slot;
+  const effectiveHourlyData: HourlyReportData =
+    effectiveQuickSlot === hourlyData.slot
+      ? hourlyData
+      : { slot: effectiveQuickSlot, ...hourlySlots[effectiveQuickSlot] };
+
+  useEffect(() => {
+    if (
+      !showAllQuickSlots &&
+      visibleQuickSlots.length > 0 &&
+      !visibleQuickSlots.includes(hourlyData.slot)
+    ) {
+      const nextSlot = getSuggestedSlotFromList(visibleQuickSlots);
+      onChangeHourly({ slot: nextSlot, ...hourlySlots[nextSlot] });
+    }
+  }, [showAllQuickSlots, visibleQuickSlots, hourlyData.slot, hourlySlots, onChangeHourly]);
+
+  const activeReportSlots = todayReportScope.slots;
+  const completedActiveSlotsCount = activeReportSlots.filter((s) =>
+    completedSlotsToday.includes(s)
+  ).length;
+  const todayKeyStr = getTodayDateKey(now);
+  const completedActiveShiftsCount = todayReportScope.shifts.filter((sh) =>
+    completedShiftsToday.includes(`${todayKeyStr}_${sh}`)
+  ).length;
   const todaySchedule = useMemo(
     () => sortedSchedules.find((entry) => isScheduleEntryToday(entry)) || null,
     [sortedSchedules]
@@ -282,6 +339,93 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
     return count;
   }, [personalEvents, schedules, studyEntries]);
+
+  const displayedDashboardSchedules = useMemo(() => {
+    if (showAllDashboardSchedules || sortedSchedules.length <= 3) {
+      return sortedSchedules;
+    }
+
+    const todayIdx = sortedSchedules.findIndex((entry) => isScheduleEntryToday(entry));
+    let startIdx = todayIdx;
+
+    if (startIdx === -1) {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const currentYear = todayStart.getFullYear();
+
+      startIdx = sortedSchedules.findIndex((entry) => {
+        const m = (entry.dateStr || '').match(/(\d{1,2})\s*[/-]\s*(\d{1,2})/);
+        if (!m) return false;
+        const dd = Number(m[1]);
+        const mm = Number(m[2]);
+        let candidate = new Date(currentYear, mm - 1, dd);
+        const diffDays = Math.round((candidate.getTime() - todayStart.getTime()) / 86400000);
+        if (diffDays < -180) {
+          candidate = new Date(currentYear + 1, mm - 1, dd);
+        }
+        return candidate.getTime() >= todayStart.getTime();
+      });
+    }
+
+    if (startIdx === -1) {
+      return sortedSchedules.slice(0, 3);
+    }
+
+    const clampedStart = Math.max(0, Math.min(startIdx, sortedSchedules.length - 3));
+    return sortedSchedules.slice(clampedStart, clampedStart + 3);
+  }, [showAllDashboardSchedules, sortedSchedules]);
+
+  const dashboardEventSource = useMemo(() => {
+    if (upcomingPersonalEvents.length > 0) return upcomingPersonalEvents;
+    return sortPersonalEvents(personalEvents);
+  }, [upcomingPersonalEvents, personalEvents]);
+
+  const displayedDashboardEvents = useMemo(
+    () => (showAllDashboardEvents ? dashboardEventSource : dashboardEventSource.slice(0, 3)),
+    [showAllDashboardEvents, dashboardEventSource]
+  );
+
+  // Prune deleted IDs from multi-select state
+  useEffect(() => {
+    setSelectedTaskIds((prev) => {
+      if (prev.length === 0) return prev;
+      const set = new Set(tasks.map((t) => t.id));
+      const next = prev.filter((id) => set.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [tasks]);
+
+  useEffect(() => {
+    setSelectedScheduleIds((prev) => {
+      if (prev.length === 0) return prev;
+      const set = new Set(schedules.map((s) => s.id));
+      const next = prev.filter((id) => set.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [schedules]);
+
+  useEffect(() => {
+    setSelectedEventIds((prev) => {
+      if (prev.length === 0) return prev;
+      const set = new Set(personalEvents.map((e) => e.id));
+      const next = prev.filter((id) => set.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [personalEvents]);
+
+  const isSelectingTasks = selectedTaskIds.length > 0;
+  const selectedTaskSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
+  const isSelectingSchedules = selectedScheduleIds.length > 0;
+  const selectedScheduleSet = useMemo(() => new Set(selectedScheduleIds), [selectedScheduleIds]);
+  const isSelectingEvents = selectedEventIds.length > 0;
+  const selectedEventSet = useMemo(() => new Set(selectedEventIds), [selectedEventIds]);
+
+  const toggleSelectTask = (id: string) =>
+    setSelectedTaskIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelectSchedule = (id: string) =>
+    setSelectedScheduleIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelectEvent = (id: string) =>
+    setSelectedEventIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const openNewEventModal = (presetDate = '') => {
     setEditingPersonalEvent(null);
@@ -427,47 +571,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="w-full flex flex-col gap-5">
       {/* Top 4-Card Daily Overview Strip */}
-      <section aria-label="Tổng quan hôm nay" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-3">
+      <section aria-label="Tổng quan hôm nay" className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-2.5 md:gap-3">
         {/* KPI 1: Ca hôm nay */}
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               Ca hôm nay · {todayLabel}
             </span>
-            <AnimatedCalendarIcon size={26} className="shrink-0" />
+            <AnimatedCalendarIcon size={22} className="shrink-0 sm:scale-110" />
           </div>
 
           {todaySchedule ? (
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-1.5">
+                <p className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
                   {todaySchedule.shiftName}
                 </p>
-                {todaySchedule.timeRange ? (
-                  <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums">
-                    {todaySchedule.timeRange}
-                  </p>
-                ) : todaySchedule.note ? (
-                  <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate">
-                    {todaySchedule.note}
-                  </p>
-                ) : null}
+                <span
+                  className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium border shrink-0 ${SHIFT_BADGE_STYLES[todaySchedule.shiftType]}`}
+                >
+                  Hôm nay
+                </span>
               </div>
-              <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${SHIFT_BADGE_STYLES[todaySchedule.shiftType]}`}
-              >
-                Hôm nay
-              </span>
+              {todaySchedule.timeRange ? (
+                <p className="font-mono text-[11px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums truncate">
+                  {todaySchedule.timeRange}
+                </p>
+              ) : todaySchedule.note ? (
+                <p className="text-[11px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate">
+                  {todaySchedule.note}
+                </p>
+              ) : null}
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Chưa có lịch hôm nay
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <span className="text-[12px] sm:text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                Chưa có lịch
               </span>
               <button
                 type="button"
                 onClick={() => setIsPasteModalOpen(true)}
-                className="text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline shrink-0 cursor-pointer"
+                className="text-[11px] sm:text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline shrink-0 cursor-pointer"
               >
                 Dán lịch
               </button>
@@ -479,10 +623,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <button
           type="button"
           onClick={onOpenStudy}
-          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer group"
+          className="soft-glass-card hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all duration-150 cursor-pointer group min-w-0"
         >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               {todayStudyEntries.length > 0
                 ? 'Lịch học hôm nay'
                 : nextUpcomingStudy
@@ -490,22 +634,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 : 'Lịch học'}
             </span>
             <AnimatedStudyIcon
-              size={25}
-              className="group-hover:scale-105 transition-transform shrink-0"
+              size={22}
+              className="group-hover:scale-105 transition-transform shrink-0 sm:scale-110"
             />
           </div>
 
           {todayStudyEntries.length > 0 ? (
             <div className="w-full min-w-0">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-[16px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+              <div className="flex items-baseline justify-between gap-1.5">
+                <p className="text-[14.5px] sm:text-[16px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
                   {todayStudyEntries[0].subject}
                 </p>
-                <span className="text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0 tabular-nums">
+                <span className="text-[10.5px] sm:text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0 tabular-nums">
                   {todayStudyEntries.length} buổi
                 </span>
               </div>
-              <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
+              <p className="font-mono text-[11px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
                 {[
                   formatStudyTimeRange(todayStudyEntries[0])
                     ? `${STUDY_SESSION_SHORT[todayStudyEntries[0].session]} ${formatStudyTimeRange(todayStudyEntries[0])}`
@@ -518,15 +662,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           ) : nextUpcomingStudy ? (
             <div className="w-full min-w-0">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-[15.5px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+              <div className="flex items-baseline justify-between gap-1.5">
+                <p className="text-[14.5px] sm:text-[15.5px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
                   {nextUpcomingStudy.entry.subject}
                 </p>
-                <span className="text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0 tabular-nums">
+                <span className="text-[10.5px] sm:text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0 tabular-nums">
                   {nextUpcomingStudy.rel.label}
                 </span>
               </div>
-              <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
+              <p className="font-mono text-[11px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
                 {[
                   nextUpcomingStudy.entry.dateStr,
                   formatStudyTimeRange(nextUpcomingStudy.entry)
@@ -539,40 +683,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="flex items-baseline justify-between gap-2 w-full">
-              <span className="text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                {studyEntries.length > 0 ? 'Chưa có buổi sắp tới' : 'Chưa có lịch học'}
+            <div className="flex items-baseline justify-between gap-1.5 w-full min-w-0">
+              <span className="text-[12px] sm:text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                {studyEntries.length > 0 ? 'Chưa có sắp tới' : 'Chưa có lịch'}
               </span>
-              <span className="text-[12px] font-semibold text-light-primary dark:text-dark-primary shrink-0">
-                Mở lịch học
+              <span className="text-[11px] sm:text-[12px] font-semibold text-light-primary dark:text-dark-primary shrink-0">
+                Mở lịch
               </span>
             </div>
           )}
         </button>
 
-        {/* KPI 2: Việc cần làm */}
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        {/* KPI 3: Việc cần làm */}
+        <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               Tiến độ việc cần làm
             </span>
             <AnimatedCheckCircleIcon
-              size={26}
+              size={22}
               pulseKey={completedTasksCount}
-              className="shrink-0"
+              className="shrink-0 sm:scale-110"
             />
           </div>
 
-          <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
+          <div className="min-w-0">
+            <div className="flex items-baseline justify-between gap-1.5">
+              <span className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums shrink-0">
                 {completedTasksCount}/{tasks.length}
               </span>
-              <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+              <span className="text-[10.5px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
                 {tasks.length === 0
                   ? 'Chưa có việc'
                   : pendingTasksCount === 0
-                  ? 'Hoàn thành hết'
+                  ? 'Xong hết'
                   : `Còn ${pendingTasksCount} việc`}
               </span>
             </div>
@@ -585,38 +729,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* KPI 3: Báo cáo hôm nay */}
+        {/* KPI 4: Báo cáo hôm nay */}
         <button
           type="button"
           onClick={onOpenReports}
-          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-dark-primary rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer group"
+          className="soft-glass-card hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all duration-150 cursor-pointer group min-w-0"
         >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
+            <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               Báo cáo hôm nay
             </span>
             <AnimatedReportIcon
-              size={26}
-              className="group-hover:scale-105 transition-transform shrink-0"
+              size={22}
+              className="group-hover:scale-105 transition-transform shrink-0 sm:scale-110"
             />
           </div>
-          <div className="w-full">
-            <div className="flex items-baseline justify-between gap-2 w-full">
-              <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                {completedSlotsToday.length}/{HOURLY_SLOTS.length} khung
+          <div className="w-full min-w-0">
+            <div className="flex items-baseline justify-between gap-1.5 w-full">
+              <span className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums shrink-0">
+                {todayReportScope.isOffToday
+                  ? 'Hôm nay OFF'
+                  : `${completedActiveSlotsCount}/${activeReportSlots.length} khung`}
               </span>
-              <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                Ca nhập cũ: {completedShiftsToday.length}/2
+              <span className="text-[10.5px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+                {todayReportScope.isOffToday
+                  ? 'Nghỉ'
+                  : (
+                    <>
+                      <span className="hidden sm:inline">Ca nhập cũ: </span>
+                      <span className="sm:hidden">Nhập cũ: </span>
+                      {completedActiveShiftsCount}/{Math.max(1, todayReportScope.shifts.length)}
+                    </>
+                  )}
               </span>
             </div>
             <div className="mt-2 h-1.5 w-full rounded-full bg-light-surface-variant dark:bg-dark-surface-variant overflow-hidden">
               <div
                 className="h-full rounded-full bg-light-primary dark:bg-dark-primary transition-all duration-300"
                 style={{
-                  width: `${Math.min(
-                    100,
-                    Math.round((completedSlotsToday.length / HOURLY_SLOTS.length) * 100)
-                  )}%`
+                  width: `${
+                    activeReportSlots.length > 0
+                      ? Math.min(
+                          100,
+                          Math.round((completedActiveSlotsCount / activeReportSlots.length) * 100)
+                        )
+                      : 0
+                  }%`
                 }}
               />
             </div>
@@ -630,17 +788,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* QUICK HOURLY COUNTER WIDGET */}
           <section
             aria-labelledby="quick-hourly-heading"
-            className="2xl:col-span-4 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+            className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
           >
             <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <AnimatedGaugeIcon
                   size={25}
                   pulseKey={
-                    hourlyData.htktCount +
-                    hourlyData.consultExtraCount +
-                    hourlyData.tradeInVisitCount +
-                    hourlyData.tradeInSuccessCount
+                    effectiveHourlyData.htktCount +
+                    effectiveHourlyData.consultExtraCount +
+                    effectiveHourlyData.tradeInVisitCount +
+                    effectiveHourlyData.tradeInSuccessCount
                   }
                   className="shrink-0"
                 />
@@ -648,63 +806,100 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   id="quick-hourly-heading"
                   className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface truncate"
                 >
-                  Đếm nhanh khung {hourlyData.slot}h
+                  Đếm nhanh khung {effectiveHourlyData.slot}h
                 </h2>
               </div>
 
               <button
                 type="button"
                 onClick={() => {
-                  onCopyHourly(hourlyData.slot);
+                  onCopyHourly(effectiveHourlyData.slot);
                   setCopiedHourly(true);
                   window.setTimeout(() => setCopiedHourly(false), 1400);
                 }}
-                className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all shrink-0 cursor-pointer"
+                className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-[#E8F1FF]/90 hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E]/80 dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all shrink-0 cursor-pointer"
               >
                 <AnimatedCopyIcon size={17} copied={copiedHourly} onSolidBg={false} />
                 <span>{copiedHourly ? 'Đã chép' : 'Sao chép'}</span>
               </button>
             </div>
 
-            {/* Compact Slot Picker */}
-            <div className="px-3.5 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/50 dark:bg-dark-background/40 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {HOURLY_SLOTS.map((slot) => {
-                const isSelected = hourlyData.slot === slot;
-                const isDone = completedSlotsToday.includes(slot);
-                const hasData = hasHourlySlotActivity(hourlySlots[slot]);
-                return (
+            {/* Compact Slot Picker (filtered to today's work schedule) */}
+            <div className="px-3.5 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-white/30 dark:bg-white/[0.025] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {visibleQuickSlots.length === 0 ? (
+                <div className="w-full flex items-center justify-between gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  <span>Hôm nay nghỉ ({todayReportScope.summaryLabel})</span>
                   <button
-                    key={slot}
                     type="button"
                     onClick={() => {
                       onHaptic();
-                      onChangeHourly({ slot, ...hourlySlots[slot] });
+                      setShowAllQuickSlots(true);
                     }}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isSelected
-                        ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
-                        : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                    }`}
+                    className="font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer shrink-0"
                   >
-                    <span>{slot}h</span>
-                    {isDone ? (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-sync-green'
-                        }`}
-                        aria-label="Đã báo cáo"
-                      />
-                    ) : hasData ? (
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-light-primary dark:bg-dark-primary'
-                        }`}
-                        aria-label="Đã có số liệu"
-                      />
-                    ) : null}
+                    Hiện 7 khung
                   </button>
-                );
-              })}
+                </div>
+              ) : (
+                <>
+                  {visibleQuickSlots.map((slot) => {
+                    const isSelected = effectiveHourlyData.slot === slot;
+                    const isDone = completedSlotsToday.includes(slot);
+                    const hasData = hasHourlySlotActivity(hourlySlots[slot]);
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        onClick={() => {
+                          onHaptic();
+                          onChangeHourly({ slot, ...hourlySlots[slot] });
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[12px] font-semibold tabular-nums transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                          isSelected
+                            ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shadow-xs'
+                            : 'bg-white/55 dark:bg-white/[0.06] border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                        }`}
+                      >
+                        <span>{slot}h</span>
+                        {isDone ? (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-sync-green'
+                            }`}
+                            aria-label="Đã báo cáo"
+                          />
+                        ) : hasData ? (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-light-primary dark:bg-dark-primary'
+                            }`}
+                            aria-label="Đã có số liệu"
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                  {canFilterQuickSlots && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onHaptic();
+                        setShowAllQuickSlots((prev) => {
+                          const next = !prev;
+                          if (!next && todayReportScope.slots.length > 0 && !todayReportScope.slots.includes(hourlyData.slot)) {
+                            const suggested = getSuggestedSlotFromList(todayReportScope.slots);
+                            onChangeHourly({ slot: suggested, ...hourlySlots[suggested] });
+                          }
+                          return next;
+                        });
+                      }}
+                      className="ml-auto px-2 py-1 text-[11px] font-semibold text-light-primary dark:text-dark-primary hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {showAllQuickSlots ? 'Ca nay' : 'Tất cả'}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
 
             {/* 4-Row Modern Stepper List (Synced with ReportsView) */}
@@ -717,11 +912,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   { key: 'tradeInSuccessCount', label: 'SL thành công nhập cũ' }
                 ] as const
               ).map(({ key, label }) => {
-                const value = hourlyData[key];
+                const value = effectiveHourlyData[key];
                 return (
                   <div
                     key={key}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-light-background/50 dark:hover:bg-dark-background/40 transition-colors"
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-white/35 dark:hover:bg-white/[0.03] transition-colors"
                   >
                     <span
                       className={`text-[13.5px] leading-snug transition-colors ${
@@ -736,7 +931,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <StepperControl
                       label={label}
                       value={value}
-                      onChange={(nextVal) => onChangeHourly({ ...hourlyData, [key]: nextVal })}
+                      onChange={(nextVal) => onChangeHourly({ ...effectiveHourlyData, [key]: nextVal })}
                       onHaptic={onHaptic}
                     />
                   </div>
@@ -748,7 +943,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* VIỆC CẦN LÀM */}
           <section
             aria-labelledby="tasks-section-heading"
-            className="2xl:col-span-4 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+            className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
           >
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
@@ -848,9 +1043,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     maxLength={40}
                     value={newTaskDueTime}
                     onChange={(e) => setNewTaskDueTime(e.target.value)}
-                    placeholder="Giờ / Ca (VD: 15h)"
-                    aria-label="Giờ hoặc ca thực hiện"
-                    className="w-[116px] bg-transparent border-0 p-0 text-[11px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none"
+                    placeholder="Giờ nhắc (VD: 15h, 14:30)"
+                    aria-label="Giờ nhắc thực hiện (nhắc trước 2 phút)"
+                    className="w-[144px] bg-transparent border-0 p-0 text-[11px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none"
                   />
                 </div>
               </div>
@@ -858,25 +1053,68 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {completedTasksCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
                     onHaptic();
                     onClearCompletedTasks();
                   }}
-                  className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] border border-delete-red/25 bg-delete-red/8 hover:bg-delete-red/14 text-delete-red text-[11.5px] font-semibold active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
                 >
-                  Xóa đã xong ({completedTasksCount})
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    delete_outline
+                  </span>
+                  <span>Xóa đã xong ({completedTasksCount})</span>
                 </button>
               )}
             </div>
           </form>
 
+          {/* Multi-Select Bulk Action Bar for Tasks */}
+          {isSelectingTasks && (
+            <MultiSelectBar
+              selectedCount={selectedTaskIds.length}
+              totalCount={visibleTasks.length}
+              onToggleSelectAll={() => {
+                onHaptic();
+                const ids = visibleTasks.map((t) => t.id);
+                setSelectedTaskIds(ids.every((id) => selectedTaskSet.has(id)) ? [] : ids);
+              }}
+              onDeleteSelected={() =>
+                onBulkDeleteTasks(selectedTaskIds, () => setSelectedTaskIds([]))
+              }
+              onCancel={() => setSelectedTaskIds([])}
+            />
+          )}
+
           {/* Task Items List */}
           {visibleTasks.length > 0 ? (
             <ul className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-              {visibleTasks.map((task) => (
-                <li
+              {visibleTasks.map((task) => {
+                const isDueAlert = !task.completed && dueTaskIds.includes(task.id);
+                const isInProgress =
+                  !task.completed && inProgressTaskKeys.includes(buildTaskAckKey(task));
+                const hasReminderTime = !task.completed && !!parseTaskDueTime(task.dueTime);
+
+                return (
+                <SwipeableRow
                   key={task.id}
-                  className="px-4 py-3 flex items-start gap-3 hover:bg-light-background/50 dark:hover:bg-dark-background/40 transition-colors group"
+                  as="li"
+                  rowId={`task_${task.id}`}
+                  isSwipedOpen={swipedRowId === `task_${task.id}`}
+                  onSwipeOpenChange={setSwipedRowId}
+                  onEdit={() => openEditTaskModal(task)}
+                  onDelete={() => onDeleteTask(task.id)}
+                  onHaptic={onHaptic}
+                  selectionMode={isSelectingTasks}
+                  isSelected={selectedTaskSet.has(task.id)}
+                  onLongPress={() => setSelectedTaskIds([task.id])}
+                  onToggleSelect={() => toggleSelectTask(task.id)}
+                  contentClassName={`px-4 py-3 flex items-start gap-3 transition-colors group ${
+                    isDueAlert
+                      ? 'bg-[#FFF9EB] dark:bg-[#262012]'
+                      : 'bg-light-surface dark:bg-dark-surface hover:bg-light-background/50 dark:hover:bg-dark-background/40'
+                  }`}
                 >
                   <button
                     type="button"
@@ -894,9 +1132,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     }`}
                   >
                     {task.completed && (
-                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                        check
-                      </span>
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                        className="block shrink-0"
+                      >
+                        <path
+                          d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                          stroke="currentColor"
+                          strokeWidth="2.3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                     )}
                   </button>
 
@@ -918,9 +1169,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           Gấp
                         </span>
                       )}
+                      {isInProgress && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[6px] bg-sync-green/12 text-sync-green text-[10.5px] font-semibold">
+                          <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                            play_arrow
+                          </span>
+                          <span>Đang làm</span>
+                        </span>
+                      )}
                       {task.dueTime && (
-                        <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-variant dark:bg-dark-surface-variant px-1.5 py-0.5 rounded-[6px]">
-                          {task.dueTime}
+                        <span
+                          title={hasReminderTime ? 'Tự động nhắc trước 2 phút' : undefined}
+                          className={`inline-flex items-center gap-0.5 font-mono text-[11px] px-1.5 py-0.5 rounded-[6px] ${
+                            isDueAlert
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold'
+                              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant bg-light-surface-variant dark:bg-dark-surface-variant'
+                          }`}
+                        >
+                          {hasReminderTime && (
+                            <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                              {isDueAlert ? 'notifications_active' : 'alarm'}
+                            </span>
+                          )}
+                          <span>{task.dueTime}</span>
                         </span>
                       )}
                     </div>
@@ -929,9 +1200,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {task.note}
                       </p>
                     )}
+                    {isDueAlert && onConfirmTaskInProgress && (
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onConfirmTaskInProgress(task)}
+                          className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] bg-[#DCEAFF] hover:bg-[#CCE0FF] text-[#1D4ED8] border border-[#B8D4FF] dark:bg-[#243E6B] dark:hover:bg-[#2C4B80] dark:text-[#DBEAFE] dark:border-[#60A5FA]/35 text-[11.5px] font-semibold active:scale-[0.97] transition-all cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            play_arrow
+                          </span>
+                          <span>Xác nhận đang làm</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
+                  <div className="hidden md:flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
                     <button
                       type="button"
                       onClick={() => openEditTaskModal(task)}
@@ -956,8 +1241,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </span>
                     </button>
                   </div>
-                </li>
-              ))}
+                </SwipeableRow>
+                );
+              })}
             </ul>
           ) : (
             <div className="py-10 px-6 text-center flex flex-col items-center gap-1.5">
@@ -985,7 +1271,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* RIGHT COLUMN: LỊCH LÀM VIỆC */}
         <section
           aria-labelledby="schedule-section-heading"
-          className="lg:col-span-6 2xl:col-span-4 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+          className="lg:col-span-6 2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
         >
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
@@ -1019,18 +1305,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => openNewEventModal()}
-                title="Thêm sự kiện cá nhân (cưới hỏi, sinh nhật...)"
-                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant hover:bg-light-outline-variant/40 dark:hover:bg-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface text-[12px] font-medium transition-colors cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[15px] text-rose-500 dark:text-rose-400" aria-hidden="true">
-                  celebration
-                </span>
-                <span className="hidden sm:inline">+ Sự kiện</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => openManualShiftModal()}
                 aria-label="Thêm ca thủ công"
                 title="Thêm ca thủ công"
@@ -1040,42 +1314,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
 
               {sortedSchedules.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onHaptic();
-                      onCopyText(formatScheduleForCopy(sortedSchedules), 'Đã sao chép lịch làm việc');
-                    }}
-                    aria-label="Sao chép lịch làm việc"
-                    title="Sao chép lịch gửi Zalo"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                      content_copy
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onRequestClearSchedule}
-                    aria-label="Xóa toàn bộ lịch làm việc"
-                    title="Xóa toàn bộ lịch"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                      delete_sweep
-                    </span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onHaptic();
+                    onCopyText(formatScheduleForCopy(sortedSchedules), 'Đã sao chép lịch làm việc');
+                  }}
+                  aria-label="Sao chép lịch làm việc"
+                  title="Sao chép lịch gửi Zalo"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    content_copy
+                  </span>
+                </button>
               )}
             </div>
           </div>
 
+          {/* Multi-Select Bulk Action Bar for Work Schedules */}
+          {isSelectingSchedules && (
+            <MultiSelectBar
+              selectedCount={selectedScheduleIds.length}
+              totalCount={displayedDashboardSchedules.length}
+              onToggleSelectAll={() => {
+                onHaptic();
+                const ids = displayedDashboardSchedules.map((s) => s.id);
+                setSelectedScheduleIds(ids.every((id) => selectedScheduleSet.has(id)) ? [] : ids);
+              }}
+              onDeleteSelected={() =>
+                onBulkDeleteSchedules(selectedScheduleIds, () => setSelectedScheduleIds([]))
+              }
+              onCancel={() => setSelectedScheduleIds([])}
+            />
+          )}
+
           {/* Schedule Rows */}
           {sortedSchedules.length > 0 ? (
             <div className="p-3 flex flex-col gap-2">
-              {sortedSchedules.map((entry) => {
+              {displayedDashboardSchedules.map((entry) => {
                 const isToday = isScheduleEntryToday(entry);
                 const dayEvents = findPersonalEventsOnWorkShiftDay(entry, personalEvents);
                 const dayStudies = findStudyEntriesOnWorkShiftDay(entry, studyEntries);
@@ -1085,14 +1362,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const hasSameDayExtras = dayEvents.length > 0 || dayStudies.length > 0;
 
                 return (
-                  <div
+                  <SwipeableRow
                     key={entry.id}
-                    className={`rounded-[12px] border px-3.5 py-2.5 flex flex-col gap-1.5 transition-colors group ${
+                    rowId={`sched_${entry.id}`}
+                    isSwipedOpen={swipedRowId === `sched_${entry.id}`}
+                    onSwipeOpenChange={setSwipedRowId}
+                    onEdit={() => openManualShiftModal(entry)}
+                    onDelete={() => onDeleteSchedule(entry.id)}
+                    onHaptic={onHaptic}
+                    selectionMode={isSelectingSchedules}
+                    isSelected={selectedScheduleSet.has(entry.id)}
+                    onLongPress={() => setSelectedScheduleIds([entry.id])}
+                    onToggleSelect={() => toggleSelectSchedule(entry.id)}
+                    containerClassName={`rounded-[12px] border transition-colors group ${
                       hasOverlap
-                        ? 'border-delete-red/45 bg-delete-red/[0.04] dark:bg-delete-red/[0.08]'
+                        ? 'border-delete-red/45'
                         : isToday
-                        ? 'border-light-primary dark:border-dark-primary bg-light-primary-container/35 dark:bg-dark-primary-container/25'
-                        : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-background/40 dark:bg-dark-background/40'
+                        ? 'border-light-primary dark:border-dark-primary'
+                        : 'border-light-outline-variant dark:border-dark-outline-variant'
+                    }`}
+                    contentClassName={`px-3.5 py-2.5 flex flex-col gap-1.5 ${
+                      hasOverlap
+                        ? 'bg-[#FFF5F5] dark:bg-[#241519]'
+                        : isToday
+                        ? 'bg-[#F0F6FF] dark:bg-[#131F36]'
+                        : 'bg-light-surface dark:bg-dark-surface'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-3">
@@ -1140,7 +1434,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
+                      <div className="hidden md:flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
                         <button
                           type="button"
                           onClick={() => openManualShiftModal(entry)}
@@ -1235,9 +1529,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         })}
                       </div>
                     )}
-                  </div>
+                  </SwipeableRow>
                 );
               })}
+
+              {sortedSchedules.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onHaptic();
+                    setShowAllDashboardSchedules((prev) => !prev);
+                  }}
+                  className="w-full py-1.5 rounded-[9px] border border-dashed border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/50 dark:hover:border-dark-primary/50 bg-light-surface/60 dark:bg-dark-surface/60 text-[12px] font-medium text-light-primary dark:text-dark-primary flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    {showAllDashboardSchedules ? 'expand_less' : 'expand_more'}
+                  </span>
+                  <span>
+                    {showAllDashboardSchedules
+                      ? 'Thu gọn còn 3 ngày gần nhất'
+                      : `Xem tất cả (${sortedSchedules.length} ngày)`}
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="py-10 px-6 text-center flex flex-col items-center gap-2.5">
@@ -1281,81 +1595,93 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {/* Integrated Personal Events Section inside Lịch làm việc Card */}
           <div className="border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-4 py-3 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className="material-symbols-outlined text-[17px] text-rose-500 dark:text-rose-400 shrink-0"
+                  className="material-symbols-outlined text-[18px] text-rose-500 dark:text-rose-400 shrink-0"
                   aria-hidden="true"
                 >
                   celebration
                 </span>
-                <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                <span className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
                   Sự kiện cá nhân
                 </span>
-                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                  {personalEvents.length}
-                </span>
+                {personalEvents.length > 0 && (
+                  <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    {personalEvents.length}
+                  </span>
+                )}
                 {personalEventConflictCount > 0 && (
-                  <span className="text-[11px] font-semibold text-delete-red tabular-nums">
+                  <span className="text-[11px] font-semibold text-delete-red tabular-nums whitespace-nowrap">
                     · {personalEventConflictCount} trùng lịch
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                {upcomingPersonalEvents.length > 3 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onHaptic();
-                      setShowAllDashboardEvents((prev) => !prev);
-                    }}
-                    className="inline-flex items-center gap-0.5 h-7 px-2 rounded-[8px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
-                    title={
-                      showAllDashboardEvents
-                        ? 'Thu gọn chỉ hiển thị 3 sự kiện gần nhất'
-                        : `Mở rộng xem tất cả ${upcomingPersonalEvents.length} sự kiện`
-                    }
-                  >
-                    <span>{showAllDashboardEvents ? 'Thu gọn 3 gần nhất' : '3 gần nhất'}</span>
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      {showAllDashboardEvents ? 'expand_less' : 'expand_more'}
-                    </span>
-                  </button>
-                )}
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsPasteEventModalOpen(true)}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[11.5px] font-semibold transition-all cursor-pointer"
+                  className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    content_paste
-                  </span>
+                  <AnimatedPasteIcon size={17} onSolidBg={false} />
                   <span>Dán sự kiện</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => openNewEventModal()}
-                  className="text-[12px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF] hover:underline cursor-pointer"
+                  aria-label="Thêm sự kiện cá nhân"
+                  title="Thêm sự kiện cá nhân"
+                  className="group inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
                 >
-                  + Thêm
+                  <AnimatedPlusIcon size={15} onSolidBg={false} />
                 </button>
-                <button
-                  type="button"
-                  onClick={onOpenStudy}
-                  className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
-                >
-                  Lịch tổng hợp
-                </button>
+                {personalEvents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onHaptic();
+                      onCopyText(
+                        formatPersonalEventsForCopy(
+                          sortPersonalEvents(personalEvents),
+                          schedules,
+                          studyEntries
+                        ),
+                        'Đã sao chép danh sách sự kiện cá nhân'
+                      );
+                    }}
+                    aria-label="Sao chép sự kiện cá nhân"
+                    title="Sao chép sự kiện gửi Zalo"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                      content_copy
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {upcomingPersonalEvents.length > 0 ? (
+            {isSelectingEvents && (
+              <MultiSelectBar
+                compact
+                selectedCount={selectedEventIds.length}
+                totalCount={displayedDashboardEvents.length}
+                onToggleSelectAll={() => {
+                  onHaptic();
+                  const ids = displayedDashboardEvents.map((e) => e.id);
+                  setSelectedEventIds(ids.every((id) => selectedEventSet.has(id)) ? [] : ids);
+                }}
+                onDeleteSelected={() =>
+                  onBulkDeletePersonalEvents(selectedEventIds, () => setSelectedEventIds([]))
+                }
+                onCancel={() => setSelectedEventIds([])}
+              />
+            )}
+
+            {dashboardEventSource.length > 0 ? (
               <div className="flex flex-col gap-1.5">
-                {(showAllDashboardEvents
-                  ? upcomingPersonalEvents
-                  : upcomingPersonalEvents.slice(0, 3)
-                ).map((ev) => {
+                {displayedDashboardEvents.map((ev) => {
                   const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
                   const eff = getEffectiveEventDate(ev);
                   const badge = getEventCountdownBadge(ev);
@@ -1363,12 +1689,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   const hasConflict = conflicts.total > 0;
 
                   return (
-                    <div
+                    <SwipeableRow
                       key={ev.id}
-                      className={`rounded-[10px] border px-3 py-2 flex items-center justify-between gap-2 transition-colors group ${
+                      rowId={`ev_${ev.id}`}
+                      isSwipedOpen={swipedRowId === `ev_${ev.id}`}
+                      onSwipeOpenChange={setSwipedRowId}
+                      onEdit={() => openEditEventModal(ev)}
+                      onDelete={() => onDeletePersonalEvent(ev.id)}
+                      onHaptic={onHaptic}
+                      selectionMode={isSelectingEvents}
+                      isSelected={selectedEventSet.has(ev.id)}
+                      onLongPress={() => setSelectedEventIds([ev.id])}
+                      onToggleSelect={() => toggleSelectEvent(ev.id)}
+                      containerClassName={`rounded-[10px] border transition-colors group ${
                         hasConflict
-                          ? 'border-delete-red/40 bg-delete-red/[0.04] dark:bg-delete-red/[0.08]'
-                          : 'border-light-outline-variant/80 dark:border-dark-outline-variant/80 bg-light-surface dark:bg-dark-surface'
+                          ? 'border-delete-red/40'
+                          : 'border-light-outline-variant/80 dark:border-dark-outline-variant/80'
+                      }`}
+                      contentClassName={`px-3 py-2 flex items-center justify-between gap-2 ${
+                        hasConflict
+                          ? 'bg-[#FFF5F5] dark:bg-[#241519]'
+                          : 'bg-light-surface dark:bg-dark-surface'
                       }`}
                     >
                       <button
@@ -1423,30 +1764,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onHaptic();
-                          onDeletePersonalEvent(ev.id);
-                        }}
-                        aria-label={`Xóa sự kiện ${ev.title}`}
-                        className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant shrink-0 sm:opacity-60 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
-                    </div>
+                      <div className="hidden md:flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => openEditEventModal(ev)}
+                          aria-label={`Sửa sự kiện ${ev.title}`}
+                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            edit
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onHaptic();
+                            onDeletePersonalEvent(ev.id);
+                          }}
+                          aria-label={`Xóa sự kiện ${ev.title}`}
+                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            delete
+                          </span>
+                        </button>
+                      </div>
+                    </SwipeableRow>
                   );
                 })}
-                {upcomingPersonalEvents.length > 3 && (
+                {dashboardEventSource.length > 3 && (
                   <button
                     type="button"
                     onClick={() => {
                       onHaptic();
                       setShowAllDashboardEvents((prev) => !prev);
                     }}
-                    className="w-full py-1.5 rounded-[9px] border border-dashed border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/50 dark:hover:border-dark-primary/50 bg-light-surface/60 dark:bg-dark-surface/60 text-[12px] font-medium text-[#0B57D0] dark:text-[#8EC0FF] flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    className="w-full py-1.5 rounded-[9px] border border-dashed border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/50 dark:hover:border-dark-primary/50 bg-light-surface/60 dark:bg-dark-surface/60 text-[12px] font-medium text-light-primary dark:text-dark-primary flex items-center justify-center gap-1 transition-colors cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                       {showAllDashboardEvents ? 'expand_less' : 'expand_more'}
@@ -1454,7 +1807,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span>
                       {showAllDashboardEvents
                         ? 'Thu gọn còn 3 sự kiện gần nhất'
-                        : `Xem thêm ${upcomingPersonalEvents.length - 3} sự kiện nữa`}
+                        : `Xem tất cả (${dashboardEventSource.length} sự kiện)`}
                     </span>
                   </button>
                 )}
@@ -1470,15 +1823,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* SMART PASTE WORK SCHEDULE MODAL */}
       {isPasteModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 animate-fade-in"
-          onClick={() => setIsPasteModalOpen(false)}
-        >
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setIsPasteModalOpen(false)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="paste-schedule-title"
-            className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-t-[20px] sm:rounded-[18px] p-5 shadow-xl flex flex-col gap-4"
+            className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -1673,16 +2028,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* MANUAL ADD / EDIT SHIFT MODAL */}
       {isShiftModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 animate-fade-in"
-          onClick={() => setIsShiftModalOpen(false)}
-        >
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setIsShiftModalOpen(false)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <form
             onSubmit={handleSubmitManualShift}
             role="dialog"
             aria-modal="true"
             aria-labelledby="shift-modal-title"
-            className="w-full sm:max-w-md bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-t-[20px] sm:rounded-[18px] p-5 shadow-xl flex flex-col gap-3.5"
+            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -1872,16 +2229,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* EDIT TASK MODAL */}
       {editingTask && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 animate-fade-in"
-          onClick={() => setEditingTask(null)}
-        >
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            aria-hidden="true"
+            onClick={() => setEditingTask(null)}
+            className="soft-glass-scrim fixed inset-0"
+          />
           <form
             onSubmit={handleSaveEditTask}
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-task-title"
-            className="w-full sm:max-w-md bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-t-[20px] sm:rounded-[18px] p-5 shadow-xl flex flex-col gap-3.5"
+            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">

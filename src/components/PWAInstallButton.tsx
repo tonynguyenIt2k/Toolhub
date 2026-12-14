@@ -110,12 +110,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* Install Guide Modal */}
       {showGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
-          onClick={() => setShowGuide(false)}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="w-full max-w-sm rounded-[18px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant p-5 shadow-xl flex flex-col gap-3.5"
+            aria-hidden="true"
+            onClick={() => setShowGuide(false)}
+            className="soft-glass-scrim fixed inset-0"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="soft-glass-modal relative z-10 w-full max-w-md md:max-w-[520px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">

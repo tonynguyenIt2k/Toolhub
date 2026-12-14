@@ -1,6 +1,12 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { PWAInstallButton } from './PWAInstallButton';
+import {
+  BACKGROUND_PRESETS,
+  BackgroundConfig,
+  DEFAULT_BACKGROUND_CONFIG,
+  compressWallpaperImage
+} from '../utils/backgroundPresets';
 
 interface SettingsViewProps {
   currentUser: User | null;
@@ -8,6 +14,9 @@ interface SettingsViewProps {
   onLogout: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  backgroundConfig: BackgroundConfig;
+  onChangeBackground: (next: BackgroundConfig) => void;
+  onShowToast?: (msg: string) => void;
   openInNewTab: boolean;
   onToggleOpenInNewTab: () => void;
   hapticEnabled: boolean;
@@ -30,6 +39,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLogout,
   isDark,
   onToggleTheme,
+  backgroundConfig,
+  onChangeBackground,
+  onShowToast,
   openInNewTab,
   onToggleOpenInNewTab,
   hapticEnabled,
@@ -45,12 +57,58 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   toolsCount,
   onRequestClearAll
 }) => {
+  const wallpaperInputRef = useRef<HTMLInputElement>(null);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+
+  const handleSelectCustomWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Vui lòng chọn tệp hình ảnh (JPG, PNG, WebP...).');
+      return;
+    }
+
+    setUploadError('');
+    setIsProcessingImage(true);
+    try {
+      const compressedDataUrl = await compressWallpaperImage(file, 1920);
+      onChangeBackground({
+        ...backgroundConfig,
+        mode: 'custom',
+        customImage: compressedDataUrl
+      });
+      onShowToast?.('Đã cập nhật hình nền cá nhân');
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Không thể xử lý ảnh. Vui lòng thử ảnh khác.'
+      );
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const hasActiveWallpaper =
+    backgroundConfig.mode === 'preset' ||
+    (backgroundConfig.mode === 'custom' && !!backgroundConfig.customImage);
+
   return (
     <div className="w-full max-w-3xl flex flex-col gap-5">
+      {/* Hidden Personal Wallpaper File Input */}
+      <input
+        ref={wallpaperInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleSelectCustomWallpaper}
+      />
+
       {/* Identity Block */}
       <section
         aria-label="Tài khoản nhân viên"
-        className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex items-center gap-3"
+        className="soft-glass-card rounded-[18px] p-4 flex items-center gap-3"
       >
         {currentUser?.photoURL ? (
           <img
@@ -91,6 +149,305 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </section>
 
+      {/* Group 0: Hình nền giao diện (Curated Presets & Personal Photo) */}
+      <section aria-labelledby="wallpaper-heading" className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="wallpaper-heading"
+            className="text-[13px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+          >
+            Hình nền giao diện
+          </h2>
+          {hasActiveWallpaper && (
+            <button
+              type="button"
+              onClick={() => {
+                onChangeBackground({
+                  ...backgroundConfig,
+                  mode: 'default',
+                  blur: DEFAULT_BACKGROUND_CONFIG.blur,
+                  overlayOpacity: DEFAULT_BACKGROUND_CONFIG.overlayOpacity
+                });
+                onShowToast?.('Đã đặt lại hình nền mặc định');
+              }}
+              className="text-[12px] font-medium text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+            >
+              Về mặc định
+            </button>
+          )}
+        </div>
+
+        <div className="soft-glass-card rounded-[18px] p-3.5 flex flex-col gap-3.5">
+          {/* Preset & Personal Photo Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {/* Tile 1: Mặc định */}
+            <button
+              type="button"
+              onClick={() =>
+                onChangeBackground({
+                  ...backgroundConfig,
+                  mode: 'default'
+                })
+              }
+              className={`group relative aspect-[16/10] rounded-[11px] overflow-hidden border text-left transition-all duration-150 cursor-pointer ${
+                backgroundConfig.mode === 'default'
+                  ? 'border-light-primary dark:border-dark-primary ring-2 ring-light-primary/30 dark:ring-dark-primary/35'
+                  : 'border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60'
+              }`}
+            >
+              <div className="absolute inset-0 bg-gradient-to-br from-[#F8F9FB] via-[#EEF2F7] to-[#E5E9F0] dark:from-[#0F1117] dark:via-[#161A24] dark:to-[#1F2433]" />
+              <div className="relative h-full w-full p-2 flex flex-col justify-between">
+                <div className="flex justify-end">
+                  {backgroundConfig.mode === 'default' && (
+                    <span className="w-5 h-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shadow-xs">
+                      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path
+                          d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                  Mặc định
+                </span>
+              </div>
+            </button>
+
+            {/* Built-in Presets (Photos + Soft Gradients) */}
+            {BACKGROUND_PRESETS.map((preset) => {
+              const isSelected =
+                backgroundConfig.mode === 'preset' && backgroundConfig.presetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() =>
+                    onChangeBackground({
+                      ...backgroundConfig,
+                      mode: 'preset',
+                      presetId: preset.id
+                    })
+                  }
+                  className={`group relative aspect-[16/10] rounded-[11px] overflow-hidden border text-left transition-all duration-150 cursor-pointer ${
+                    isSelected
+                      ? 'border-light-primary dark:border-dark-primary ring-2 ring-light-primary/30 dark:ring-dark-primary/35'
+                      : 'border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60'
+                  }`}
+                  style={{
+                    backgroundImage:
+                      preset.kind === 'gradient'
+                        ? isDark
+                          ? preset.darkGradient || preset.fallbackGradient
+                          : preset.lightGradient || preset.fallbackGradient
+                        : preset.fallbackGradient
+                  }}
+                >
+                  {preset.kind === 'image' && preset.imageUrl && (
+                    <img
+                      src={preset.imageUrl}
+                      alt={preset.name}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  )}
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-0 h-9 ${
+                      preset.kind === 'image'
+                        ? 'bg-gradient-to-t from-black/65 via-black/25 to-transparent'
+                        : isDark
+                        ? 'bg-gradient-to-t from-black/50 to-transparent'
+                        : 'bg-gradient-to-t from-white/75 to-transparent'
+                    }`}
+                  />
+                  <div className="relative h-full w-full p-2 flex flex-col justify-between">
+                    <div className="flex justify-end">
+                      {isSelected && (
+                        <span className="w-5 h-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shadow-sm">
+                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path
+                              d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                              stroke="currentColor"
+                              strokeWidth="2.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-[11.5px] font-semibold truncate ${
+                        preset.kind === 'image'
+                          ? 'text-white drop-shadow-xs'
+                          : 'text-light-on-surface dark:text-dark-on-surface'
+                      }`}
+                    >
+                      {preset.name}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+
+            {/* Custom Personal Photo Tile (if already uploaded, lets user toggle directly) */}
+            {backgroundConfig.customImage && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeBackground({
+                    ...backgroundConfig,
+                    mode: 'custom'
+                  })
+                }
+                className={`group relative aspect-[16/10] rounded-[11px] overflow-hidden border text-left transition-all duration-150 cursor-pointer ${
+                  backgroundConfig.mode === 'custom'
+                    ? 'border-light-primary dark:border-dark-primary ring-2 ring-light-primary/30 dark:ring-dark-primary/35'
+                    : 'border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60'
+                }`}
+              >
+                <img
+                  src={backgroundConfig.customImage}
+                  alt="Ảnh cá nhân"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-0 h-9 bg-gradient-to-t from-black/70 via-black/25 to-transparent"
+                />
+                <div className="relative h-full w-full p-2 flex flex-col justify-between">
+                  <div className="flex justify-end">
+                    {backgroundConfig.mode === 'custom' && (
+                      <span className="w-5 h-5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shadow-sm">
+                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path
+                            d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                            stroke="currentColor"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11.5px] font-semibold text-white truncate drop-shadow-xs">
+                    Ảnh cá nhân
+                  </span>
+                </div>
+              </button>
+            )}
+          </div>
+
+          {/* Upload / Replace / Remove Personal Photo Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={isProcessingImage}
+              onClick={() => wallpaperInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[10px] bg-[#EEF4FF] hover:bg-[#E0ECFF] text-[#2563EB] border border-[#D4E4FF] dark:bg-[#1C2D4A] dark:hover:bg-[#243A5E] dark:text-[#93C5FD] dark:border-[#60A5FA]/25 text-[12.5px] font-semibold active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                {isProcessingImage ? 'hourglass_top' : 'add_photo_alternate'}
+              </span>
+              <span>
+                {isProcessingImage
+                  ? 'Đang xử lý ảnh...'
+                  : backgroundConfig.customImage
+                  ? 'Đổi ảnh cá nhân'
+                  : 'Chọn ảnh cá nhân từ máy'}
+              </span>
+            </button>
+
+            {backgroundConfig.customImage && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeBackground({
+                    ...backgroundConfig,
+                    mode: backgroundConfig.mode === 'custom' ? 'default' : backgroundConfig.mode,
+                    customImage: ''
+                  });
+                  onShowToast?.('Đã xóa ảnh nền cá nhân');
+                }}
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-delete-red/8 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  delete_outline
+                </span>
+                <span>Xóa ảnh đã tải</span>
+              </button>
+            )}
+          </div>
+
+          {uploadError && (
+            <p className="text-[12px] text-delete-red font-medium">{uploadError}</p>
+          )}
+
+          {/* Fine-tuning Sliders when a Wallpaper or Custom Photo is Active */}
+          {hasActiveWallpaper && (
+            <div className="pt-3 border-t border-light-outline-variant/80 dark:border-dark-outline-variant/80 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <label className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-light-on-surface dark:text-dark-on-surface">
+                    Làm mờ nền
+                  </span>
+                  <span className="font-mono text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    {backgroundConfig.blur}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={16}
+                  step={1}
+                  value={backgroundConfig.blur}
+                  onChange={(e) =>
+                    onChangeBackground({
+                      ...backgroundConfig,
+                      blur: Number(e.target.value)
+                    })
+                  }
+                  className="w-full accent-light-primary dark:accent-dark-primary cursor-pointer"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-light-on-surface dark:text-dark-on-surface">
+                    Lớp phủ dễ đọc
+                  </span>
+                  <span className="font-mono text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    {backgroundConfig.overlayOpacity}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={70}
+                  step={2}
+                  value={backgroundConfig.overlayOpacity}
+                  onChange={(e) =>
+                    onChangeBackground({
+                      ...backgroundConfig,
+                      overlayOpacity: Number(e.target.value)
+                    })
+                  }
+                  className="w-full accent-light-primary dark:accent-dark-primary cursor-pointer"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Group 1: Giao diện & Thao tác */}
       <section aria-labelledby="pref-heading" className="flex flex-col gap-2">
         <h2
@@ -100,7 +457,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           Giao diện &amp; Thao tác
         </h2>
 
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+        <div className="soft-glass-card rounded-[18px] overflow-hidden divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
           {/* Dark Mode Toggle */}
           <div className="p-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -229,7 +586,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           Ứng dụng PWA
         </h2>
 
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
+        <div className="soft-glass-card rounded-[18px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
           <PWAInstallButton variant="settings" />
 
           <button
@@ -363,7 +720,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={onRequestClearAll}
-            className="w-full py-3 rounded-[14px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:border-delete-red/40 flex items-center justify-center gap-1.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer"
+            className="soft-glass-card w-full py-3 rounded-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:border-delete-red/40 flex items-center justify-center gap-1.5 text-[13px] font-medium transition-colors duration-150 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               delete_sweep
@@ -376,7 +733,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full py-3 rounded-[14px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-delete-red flex items-center justify-center gap-1.5 text-[13px] font-medium hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 cursor-pointer"
+            className="soft-glass-card w-full py-3 rounded-[16px] text-delete-red flex items-center justify-center gap-1.5 text-[13px] font-medium hover:bg-white/40 dark:hover:bg-white/[0.06] transition-colors duration-150 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               logout

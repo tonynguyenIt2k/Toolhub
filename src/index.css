@@ -3,37 +3,37 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-cobalt: #1D4ED8;
+  --color-cobalt: #3B76E8;
   --color-sync-green: #10B981;
   --color-pin-amber: #B45309;
-  --color-edit-blue: #2563EB;
+  --color-edit-blue: #3B82F6;
   --color-delete-red: #DC2626;
 
-  --color-light-primary: #1D4ED8;
+  --color-light-primary: #3B76E8;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #EFF6FF;
-  --color-light-on-primary-container: #1E40AF;
-  --color-light-background: #F8F9FB;
-  --color-light-on-background: #111827;
-  --color-light-surface: #FFFFFF;
-  --color-light-on-surface: #111827;
-  --color-light-surface-variant: #F3F4F6;
-  --color-light-on-surface-variant: #6A707E;
-  --color-light-outline: #9CA3AF;
-  --color-light-outline-variant: #E5E7EB;
+  --color-light-primary-container: #EEF5FF;
+  --color-light-on-primary-container: #2563EB;
+  --color-light-background: #EEF3FA;
+  --color-light-on-background: #0F172A;
+  --color-light-surface: rgba(255, 255, 255, 0.72);
+  --color-light-on-surface: #0F172A;
+  --color-light-surface-variant: rgba(241, 245, 252, 0.62);
+  --color-light-on-surface-variant: #526075;
+  --color-light-outline: #94A3B8;
+  --color-light-outline-variant: rgba(148, 163, 184, 0.24);
 
-  --color-dark-primary: #60A5FA;
+  --color-dark-primary: #74B2FC;
   --color-dark-on-primary: #0F172A;
-  --color-dark-primary-container: #1E3A8A;
+  --color-dark-primary-container: rgba(30, 54, 99, 0.65);
   --color-dark-on-primary-container: #DBEAFE;
-  --color-dark-background: #0F1117;
-  --color-dark-on-background: #F9FAFB;
-  --color-dark-surface: #181B24;
-  --color-dark-on-surface: #F9FAFB;
-  --color-dark-surface-variant: #232733;
-  --color-dark-on-surface-variant: #9CA3AF;
-  --color-dark-outline: #6B7280;
-  --color-dark-outline-variant: #2D3240;
+  --color-dark-background: #0B0F19;
+  --color-dark-on-background: #F8FAFC;
+  --color-dark-surface: rgba(22, 28, 42, 0.58);
+  --color-dark-on-surface: #F8FAFC;
+  --color-dark-surface-variant: rgba(34, 42, 62, 0.56);
+  --color-dark-on-surface-variant: #9BA7BC;
+  --color-dark-outline: #64748B;
+  --color-dark-outline-variant: rgba(255, 255, 255, 0.11);
 
   --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -91,16 +91,16 @@
 @keyframes fadeInFast {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.98);
+    transform: translateY(5px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
 .animate-fade-in {
-  animation: fadeInFast 140ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: fadeInFast 150ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
 @keyframes notifSlideDown {
@@ -131,6 +131,323 @@
 .no-number-spin {
   -moz-appearance: textfield;
   appearance: textfield;
+}
+
+/* Soft Glass Ambient Default Canvas (gives glass panels subtle light to refract) */
+.soft-glass-canvas {
+  background-color: #EDF2FA;
+  background-image:
+    radial-gradient(at 12% 10%, rgba(147, 197, 253, 0.38) 0px, transparent 48%),
+    radial-gradient(at 88% 14%, rgba(196, 181, 253, 0.30) 0px, transparent 46%),
+    radial-gradient(at 78% 84%, rgba(167, 243, 208, 0.24) 0px, transparent 50%),
+    radial-gradient(at 18% 82%, rgba(186, 230, 253, 0.30) 0px, transparent 52%);
+  background-attachment: fixed;
+}
+
+.dark .soft-glass-canvas {
+  background-color: #0A0E17;
+  background-image:
+    radial-gradient(at 14% 12%, rgba(59, 130, 246, 0.20) 0px, transparent 50%),
+    radial-gradient(at 86% 18%, rgba(129, 140, 248, 0.16) 0px, transparent 48%),
+    radial-gradient(at 76% 86%, rgba(16, 185, 129, 0.11) 0px, transparent 52%),
+    radial-gradient(at 18% 80%, rgba(56, 189, 248, 0.12) 0px, transparent 50%);
+  background-attachment: fixed;
+}
+
+/* Soft Liquid Glass Vertical / Bottom Dock */
+.soft-glass-dock {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.80) 0%,
+    rgba(248, 250, 255, 0.62) 52%,
+    rgba(241, 245, 252, 0.72) 100%
+  );
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 16px 40px -14px rgba(15, 23, 42, 0.14),
+    0 4px 14px -4px rgba(15, 23, 42, 0.06),
+    0 0 0 1px rgba(15, 23, 42, 0.05),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .soft-glass-dock {
+  background: linear-gradient(
+    165deg,
+    rgba(36, 43, 62, 0.66) 0%,
+    rgba(20, 24, 36, 0.56) 52%,
+    rgba(25, 31, 46, 0.64) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 20px 46px -14px rgba(0, 0, 0, 0.68),
+    0 6px 18px -4px rgba(0, 0, 0, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Soft Glass Card (Primary Section & Widget Containers) */
+.soft-glass-card {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(250, 252, 255, 0.64) 55%,
+    rgba(244, 248, 255, 0.72) 100%
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  box-shadow:
+    0 10px 30px -14px rgba(15, 23, 42, 0.10),
+    0 2px 8px -2px rgba(15, 23, 42, 0.04),
+    0 0 0 1px rgba(15, 23, 42, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.dark .soft-glass-card {
+  background: linear-gradient(
+    165deg,
+    rgba(30, 37, 54, 0.62) 0%,
+    rgba(19, 24, 36, 0.54) 55%,
+    rgba(24, 30, 44, 0.60) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 14px 34px -14px rgba(0, 0, 0, 0.52),
+    0 4px 12px -4px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+}
+
+/* Soft Glass Sticky Header */
+.soft-glass-header {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.76) 0%,
+    rgba(248, 250, 255, 0.64) 100%
+  );
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 6px 20px -10px rgba(15, 23, 42, 0.10),
+    0 1px 0 rgba(15, 23, 42, 0.05),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.dark .soft-glass-header {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 30, 44, 0.72) 0%,
+    rgba(16, 21, 32, 0.62) 100%
+  );
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow:
+    0 8px 24px -10px rgba(0, 0, 0, 0.52),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Soft Glass Sibling Scrim (always placed as a sibling of .soft-glass-modal so modal backdrop-filter composes cleanly) */
+.soft-glass-scrim {
+  background: rgba(15, 23, 42, 0.28);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+
+.dark .soft-glass-scrim {
+  background: rgba(4, 8, 18, 0.56);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* Soft Glass Modal, Sheet, Context Menu & Dialog */
+.soft-glass-modal {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(247, 250, 255, 0.74) 52%,
+    rgba(240, 246, 255, 0.80) 100%
+  );
+  -webkit-backdrop-filter: blur(34px) saturate(195%);
+  backdrop-filter: blur(34px) saturate(195%);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow:
+    0 28px 64px -18px rgba(15, 23, 42, 0.24),
+    0 8px 22px -6px rgba(15, 23, 42, 0.09),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .soft-glass-modal {
+  background: linear-gradient(
+    160deg,
+    rgba(34, 42, 62, 0.76) 0%,
+    rgba(20, 26, 40, 0.66) 52%,
+    rgba(25, 32, 48, 0.74) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 32px 72px -18px rgba(0, 0, 0, 0.76),
+    0 10px 26px -8px rgba(0, 0, 0, 0.48),
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.20),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Soft Glass Inner Layered Card (inside modals & popovers) */
+.soft-glass-subcard {
+  background: rgba(255, 255, 255, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  box-shadow:
+    0 4px 16px -8px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.dark .soft-glass-subcard {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 6px 18px -10px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Refined translucent scrollbar for Soft Glass modals */
+.soft-glass-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+}
+.soft-glass-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.soft-glass-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.soft-glass-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.26);
+  border-radius: 9999px;
+}
+.soft-glass-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.42);
+}
+.dark .soft-glass-scroll {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.dark .soft-glass-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+.dark .soft-glass-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Soft Glass Pill / Search Bar / Segmented Control */
+.soft-glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.74) 0%,
+    rgba(246, 249, 255, 0.62) 100%
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 4px 14px -6px rgba(15, 23, 42, 0.08),
+    0 0 0 1px rgba(15, 23, 42, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.90);
+}
+
+.dark .soft-glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(34, 42, 60, 0.62) 0%,
+    rgba(22, 27, 40, 0.54) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 6px 18px -8px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+}
+
+.soft-glass-active {
+  background: linear-gradient(
+    180deg,
+    rgba(59, 118, 232, 0.16) 0%,
+    rgba(59, 118, 232, 0.09) 100%
+  );
+  border: 1px solid rgba(59, 118, 232, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    0 4px 12px -4px rgba(59, 118, 232, 0.18);
+}
+
+.dark .soft-glass-active {
+  background: linear-gradient(
+    180deg,
+    rgba(116, 178, 252, 0.24) 0%,
+    rgba(116, 178, 252, 0.13) 100%
+  );
+  border: 1px solid rgba(147, 197, 253, 0.26);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.20),
+    0 4px 14px -4px rgba(59, 130, 246, 0.28);
+}
+
+.soft-glass-fab {
+  background: linear-gradient(
+    180deg,
+    rgba(59, 130, 246, 0.96) 0%,
+    rgba(29, 78, 216, 0.96) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow:
+    0 10px 22px -6px rgba(29, 78, 216, 0.48),
+    0 2px 6px -1px rgba(29, 78, 216, 0.26),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.55),
+    inset 0 -1.5px 2px rgba(15, 23, 42, 0.18);
+}
+
+.dark .soft-glass-fab {
+  background: linear-gradient(
+    180deg,
+    rgba(118, 181, 255, 0.96) 0%,
+    rgba(59, 130, 246, 0.95) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 10px 24px -6px rgba(96, 165, 250, 0.44),
+    0 2px 8px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.72),
+    inset 0 -1.5px 2px rgba(15, 23, 42, 0.24);
+}
+
+.soft-glass-tooltip {
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 10px 26px -8px rgba(15, 23, 42, 0.18),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .soft-glass-tooltip {
+  background: rgba(28, 34, 49, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 12px 28px -8px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Harmonized frosted surfaces when a scenic wallpaper or personal background photo is active */
+.has-custom-wallpaper {
+  --color-light-surface: rgba(255, 255, 255, 0.74);
+  --color-light-surface-variant: rgba(241, 245, 252, 0.64);
+  --color-dark-surface: rgba(20, 26, 39, 0.62);
+  --color-dark-surface-variant: rgba(32, 40, 58, 0.58);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -159,21 +159,23 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="soft-glass-scrim fixed inset-0"
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="event-modal-title"
-        className="w-full sm:max-w-lg bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-t-[20px] sm:rounded-[18px] overflow-hidden max-h-[92vh] flex flex-col"
+        className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[660px] rounded-t-[26px] sm:rounded-[26px] overflow-hidden max-h-[92vh] flex flex-col animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between">
+        <div className="px-5 sm:px-6 py-4 bg-white/35 dark:bg-white/[0.03] border-b border-white/60 dark:border-white/10 flex items-center justify-between">
           <h2
             id="event-modal-title"
-            className="text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface"
+            className="text-[16px] sm:text-[17.5px] font-semibold text-light-on-surface dark:text-dark-on-surface"
           >
             {editingEvent ? 'Chỉnh sửa sự kiện cá nhân' : 'Thêm sự kiện cá nhân'}
           </h2>
@@ -181,13 +183,13 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[19px]">close</span>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 overflow-y-auto flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 overflow-y-auto soft-glass-scroll flex flex-col gap-4">
           {/* Category Selector */}
           <div>
             <label className="block text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1.5">

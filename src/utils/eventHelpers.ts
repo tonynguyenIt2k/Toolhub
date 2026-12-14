@@ -239,11 +239,8 @@ export function getEventCountdownBadge(
   if (eff.diffDays > 1 && eff.diffDays <= 7) {
     return { label: `Còn ${eff.diffDays} ngày`, tone: 'soon' };
   }
-  if (eff.diffDays > 7 && eff.diffDays <= 30) {
+  if (eff.diffDays > 7) {
     return { label: `Còn ${eff.diffDays} ngày`, tone: 'upcoming' };
-  }
-  if (eff.diffDays > 30) {
-    return { label: eff.shortDate, tone: 'upcoming' };
   }
   return { label: 'Đã qua', tone: 'past' };
 }

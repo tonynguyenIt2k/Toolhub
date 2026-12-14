@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PersonalEvent,
   PersonalEventCategory,
@@ -28,12 +28,18 @@ import {
 } from './AnimatedIcons';
 import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
+import { SwipeableRow } from './SwipeableRow';
+import { MultiSelectBar } from './MultiSelectBar';
+import { MonthlyCalendarGrid, CalendarViewMode } from './MonthlyCalendarGrid';
+import { WeekNavigatorBar } from './WeekNavigatorBar';
+import { buildWeekData, findNextUpcomingWeekHint } from '../utils/weekHelpers';
 
 interface PersonalEventsViewProps {
   events: PersonalEvent[];
   workSchedules: ScheduleEntry[];
   studyEntries: StudyEntry[];
   mode: 'events' | 'unified';
+  viewMode?: CalendarViewMode;
   onSaveEvent: (
     event: Omit<PersonalEvent, 'id'> & { id?: string }
   ) => Promise<void> | void;
@@ -42,26 +48,30 @@ interface PersonalEventsViewProps {
     mode: 'replace' | 'append'
   ) => Promise<void> | void;
   onDeleteEvent: (id: string) => Promise<void> | void;
-  onRequestClearEvents: () => void;
+  onBulkDeleteEvents: (ids: string[], onDone?: () => void) => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
+
 
 export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
   events,
   workSchedules,
   studyEntries,
   mode,
+  viewMode = 'list',
   onSaveEvent,
   onSavePastedEvents,
   onDeleteEvent,
-  onRequestClearEvents,
+  onBulkDeleteEvents,
   onCopyText,
   onHaptic
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'conflicts' | PersonalEventCategory>('all');
   const [copiedEvents, setCopiedEvents] = useState(false);
   const [collapseToNearestThree, setCollapseToNearestThree] = useState(true);
+  const [swipedEventId, setSwipedEventId] = useState<string | null>(null);
+  const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -100,6 +110,60 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
     [events, studyEntries, workSchedules]
   );
 
+  const [weekOffset, setWeekOffset] = useState(0);
+  const now = useMemo(() => new Date(), []);
+
+  const eventsWeekData = useMemo(
+    () => buildWeekData(weekOffset, workSchedules, studyEntries, filteredEvents, now),
+    [weekOffset, workSchedules, studyEntries, filteredEvents, now]
+  );
+
+  const unifiedWeekData = useMemo(
+    () => buildWeekData(weekOffset, workSchedules, studyEntries, sortedEvents, now),
+    [weekOffset, workSchedules, studyEntries, sortedEvents, now]
+  );
+
+  const nextWeekHint = useMemo(
+    () =>
+      findNextUpcomingWeekHint(
+        mode,
+        weekOffset,
+        studyEntries,
+        mode === 'events' ? filteredEvents : sortedEvents,
+        now
+      ),
+    [mode, weekOffset, studyEntries, filteredEvents, sortedEvents, now]
+  );
+
+  // Prune deleted event IDs from selection
+  useEffect(() => {
+    setSelectedEventIds((prev) => {
+      if (prev.length === 0) return prev;
+      const existing = new Set(events.map((e) => e.id));
+      const next = prev.filter((id) => existing.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [events]);
+
+  const isSelectingEvents = selectedEventIds.length > 0;
+  const selectedEventSet = useMemo(() => new Set(selectedEventIds), [selectedEventIds]);
+
+  const toggleSelectEvent = (id: string) => {
+    setSelectedEventIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllEvents = () => {
+    onHaptic();
+    const visibleIds = displayedEvents.map((e) => e.id);
+    if (visibleIds.every((id) => selectedEventSet.has(id))) {
+      setSelectedEventIds([]);
+    } else {
+      setSelectedEventIds(visibleIds);
+    }
+  };
+
   const openAddModal = (cat: PersonalEventCategory = 'wedding') => {
     setEditingEvent(null);
     setPresetCategory(cat);
@@ -125,7 +189,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
   return (
     <section
       aria-labelledby="personal-events-heading"
-      className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+      className="soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
     >
       {/* Header Toolbar */}
       <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-3">
@@ -141,51 +205,52 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setIsPasteModalOpen(true)}
             className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
           >
-            <AnimatedPasteIcon size={16} onSolidBg={false} />
+            <AnimatedPasteIcon size={17} onSolidBg={false} />
             <span>Dán sự kiện</span>
           </button>
 
           <button
             type="button"
             onClick={() => openAddModal('wedding')}
-            className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+            aria-label="Thêm sự kiện cá nhân"
+            title="Thêm sự kiện cá nhân"
+            className="group inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
           >
-            <AnimatedPlusIcon size={13} />
-            <span>Thêm sự kiện</span>
+            <AnimatedPlusIcon size={15} onSolidBg={false} />
           </button>
 
           {sortedEvents.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={handleCopyAll}
-                aria-label="Sao chép sự kiện cá nhân"
-                title="Sao chép danh sách sự kiện"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
-              >
-                <AnimatedCopyIcon size={16} copied={copiedEvents} onSolidBg={false} />
-              </button>
-              <button
-                type="button"
-                onClick={onRequestClearEvents}
-                aria-label="Xóa toàn bộ sự kiện"
-                title="Xóa toàn bộ sự kiện"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  delete_sweep
-                </span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={handleCopyAll}
+              aria-label="Sao chép sự kiện cá nhân"
+              title="Sao chép danh sách sự kiện"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
+            >
+              <AnimatedCopyIcon size={16} copied={copiedEvents} onSolidBg={false} />
+            </button>
           )}
         </div>
       </div>
+
+      {/* Multi-Select Bulk Action Bar */}
+      {mode === 'events' && isSelectingEvents && (
+        <MultiSelectBar
+          selectedCount={selectedEventIds.length}
+          totalCount={displayedEvents.length}
+          onToggleSelectAll={handleToggleSelectAllEvents}
+          onDeleteSelected={() =>
+            onBulkDeleteEvents(selectedEventIds, () => setSelectedEventIds([]))
+          }
+          onCancel={() => setSelectedEventIds([])}
+        />
+      )}
 
       {/* Filter Bar (Events View) */}
       {mode === 'events' && (
@@ -318,6 +383,200 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
           <div className="py-10 px-6 text-center text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
             Không có sự kiện nào trong mục lọc này.
           </div>
+        ) : viewMode === 'month' ? (
+          /* EVENTS MONTHLY CALENDAR VIEW */
+          <MonthlyCalendarGrid
+            mode="events"
+            workSchedules={workSchedules}
+            studyEntries={studyEntries}
+            events={filteredEvents}
+            onEditEvent={openEditModal}
+            onHaptic={onHaptic}
+          />
+        ) : viewMode === 'week' ? (
+          /* EVENTS WEEKLY GRID VIEW */
+          <div className="p-3.5 md:p-4">
+            <WeekNavigatorBar
+              weekLabel={eventsWeekData.label}
+              weekOffset={weekOffset}
+              onPrevWeek={() => {
+                onHaptic();
+                setWeekOffset((w) => w - 1);
+              }}
+              onNextWeek={() => {
+                onHaptic();
+                setWeekOffset((w) => w + 1);
+              }}
+              onResetToday={() => {
+                onHaptic();
+                setWeekOffset(0);
+              }}
+              nextHint={nextWeekHint}
+              onJumpToWeek={(target) => {
+                onHaptic();
+                setWeekOffset(target);
+              }}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+              {eventsWeekData.days.map((day) => {
+                const dayEvents = day.events;
+                const isToday = day.isToday;
+                const dayHasEventConflict = dayEvents.some(
+                  (ev) => findEventConflicts(ev, day.shifts, day.studies).total > 0
+                );
+
+                return (
+                  <div
+                    key={day.isoKey}
+                    className={`rounded-[14px] border flex flex-col min-h-[190px] transition-colors ${
+                      dayHasEventConflict
+                        ? 'border-delete-red/45 bg-delete-red/[0.025] dark:bg-delete-red/[0.05]'
+                        : isToday
+                        ? 'border-light-primary/60 dark:border-dark-primary/60 bg-[#F7FAFF] dark:bg-[#131D30]/60'
+                        : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/35'
+                    }`}
+                  >
+                    <div
+                      className={`px-3 py-2.5 border-b flex items-center justify-between gap-1.5 ${
+                        dayHasEventConflict
+                          ? 'border-delete-red/25'
+                          : isToday
+                          ? 'border-light-primary/25 dark:border-dark-primary/30'
+                          : 'border-light-outline-variant/80 dark:border-dark-outline-variant/80'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-[13px] font-bold ${
+                              isToday
+                                ? 'text-light-primary dark:text-dark-primary'
+                                : 'text-light-on-surface dark:text-dark-on-surface'
+                            }`}
+                          >
+                            {WEEKDAY_DISPLAY[day.weekdayKey]}
+                          </span>
+                          <span className="font-mono text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                            {day.shortDate}
+                          </span>
+                        </div>
+                        {isToday && (
+                          <span className="block text-[10.5px] font-semibold text-light-primary dark:text-dark-primary mt-0.5">
+                            Hôm nay
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
+                        {dayEvents.length > 0 ? dayEvents.length : ''}
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 flex-1 flex flex-col gap-2">
+                      {dayEvents.length > 0 ? (
+                        dayEvents.map((ev) => {
+                          const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
+                          const badge = getEventCountdownBadge(ev);
+                          const evConflicts = findEventConflicts(ev, day.shifts, day.studies);
+                          const hasConflicts = evConflicts.total > 0;
+                          return (
+                            <SwipeableRow
+                              key={ev.id}
+                              rowId={`event_wk_${ev.id}`}
+                              isSwipedOpen={swipedEventId === `event_wk_${ev.id}`}
+                              onSwipeOpenChange={setSwipedEventId}
+                              onEdit={() => openEditModal(ev)}
+                              onDelete={() => onDeleteEvent(ev.id)}
+                              onHaptic={onHaptic}
+                              selectionMode={isSelectingEvents}
+                              isSelected={selectedEventSet.has(ev.id)}
+                              onLongPress={() => setSelectedEventIds([ev.id])}
+                              onToggleSelect={() => toggleSelectEvent(ev.id)}
+                              onContentClick={() => openEditModal(ev)}
+                              containerClassName={`group rounded-[11px] border transition-colors ${
+                                hasConflicts
+                                  ? 'border-delete-red/45'
+                                  : 'border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60'
+                              }`}
+                              contentClassName={`p-2.5 flex flex-col gap-1.5 cursor-pointer ${
+                                hasConflicts
+                                  ? 'bg-[#FFF5F5] dark:bg-[#241519]'
+                                  : 'bg-light-surface dark:bg-dark-surface'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className={`w-2 h-2 rounded-full shrink-0 ${cat.dot}`} aria-hidden="true" />
+                                  <span className="font-mono text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+                                    {formatEventTimeDisplay(ev)}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onHaptic();
+                                    onDeleteEvent(ev.id);
+                                  }}
+                                  aria-label={`Xóa ${ev.title}`}
+                                  className="hidden md:flex w-6 h-6 rounded-[6px] items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant opacity-0 group-hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                    delete
+                                  </span>
+                                </button>
+                              </div>
+
+                              <h3 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug break-words">
+                                {ev.title}
+                              </h3>
+
+                              <div className="text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                                <span className={`font-semibold ${cat.text}`}>{cat.shortLabel}</span>
+                                {badge && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span
+                                      className={
+                                        badge.tone === 'today'
+                                          ? 'font-semibold text-[#0B57D0] dark:text-[#8EC0FF]'
+                                          : badge.tone === 'soon'
+                                          ? 'font-semibold text-amber-600 dark:text-amber-400'
+                                          : ''
+                                      }
+                                    >
+                                      {badge.label}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              {hasConflicts && (
+                                <div className="pt-1 mt-0.5 border-t border-delete-red/20 text-[11px] font-semibold text-delete-red flex items-center gap-1">
+                                  <span className="material-symbols-outlined text-[13px] shrink-0" aria-hidden="true">
+                                    warning
+                                  </span>
+                                  <span className="truncate">
+                                    {evConflicts.workShifts.length > 0
+                                      ? `Trùng ${evConflicts.workShifts[0].shiftName}`
+                                      : 'Trùng lịch học'}
+                                  </span>
+                                </div>
+                              )}
+                            </SwipeableRow>
+                          );
+                        })
+                      ) : (
+                        <div className="flex-1 flex items-center justify-center text-[11.5px] text-light-on-surface-variant/60 dark:text-dark-on-surface-variant/60">
+                          Trống
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         ) : (
           <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
             {displayedEvents.map((ev) => {
@@ -329,17 +588,27 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
               const isPast = badge?.tone === 'past';
 
               return (
-                <div
+                <SwipeableRow
                   key={ev.id}
-                  className={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors group ${
+                  rowId={`event_${ev.id}`}
+                  isSwipedOpen={swipedEventId === `event_${ev.id}`}
+                  onSwipeOpenChange={setSwipedEventId}
+                  onEdit={() => openEditModal(ev)}
+                  onDelete={() => onDeleteEvent(ev.id)}
+                  onHaptic={onHaptic}
+                  selectionMode={isSelectingEvents}
+                  isSelected={selectedEventSet.has(ev.id)}
+                  onLongPress={() => setSelectedEventIds([ev.id])}
+                  onToggleSelect={() => toggleSelectEvent(ev.id)}
+                  contentClassName={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors group ${
                     conflicts
-                      ? 'bg-delete-red/[0.035] dark:bg-delete-red/[0.07]'
+                      ? 'bg-[#FFF5F5] dark:bg-[#241519]'
                       : isToday
-                      ? 'bg-[#F7FAFF] dark:bg-[#131D30]/55'
-                      : 'hover:bg-light-background/50 dark:hover:bg-dark-background/40'
-                  } ${isPast ? 'opacity-65' : ''}`}
+                      ? 'bg-[#F4F8FF] dark:bg-[#131D30]'
+                      : 'bg-light-surface dark:bg-dark-surface hover:bg-light-background/50 dark:hover:bg-dark-background/40'
+                  }`}
                 >
-                  <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                  <div className={`min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 ${isPast ? 'opacity-65' : ''}`}>
                     <div className="flex items-center gap-3 sm:w-[230px] shrink-0">
                       <div
                         className={`w-[58px] h-[50px] rounded-[11px] border flex flex-col items-center justify-center shrink-0 ${
@@ -448,7 +717,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0 md:opacity-75 md:group-hover:opacity-100 transition-opacity">
+                  <div className="hidden md:flex items-center gap-1 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
                     <button
                       type="button"
                       onClick={() => openEditModal(ev)}
@@ -473,7 +742,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                       </span>
                     </button>
                   </div>
-                </div>
+                </SwipeableRow>
               );
             })}
 
@@ -500,6 +769,186 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
             )}
           </div>
         )
+      ) : viewMode === 'month' ? (
+        /* 3-IN-1 UNIFIED MONTHLY CALENDAR VIEW */
+        <MonthlyCalendarGrid
+          mode="unified"
+          workSchedules={workSchedules}
+          studyEntries={studyEntries}
+          events={sortedEvents}
+          onEditEvent={openEditModal}
+          onHaptic={onHaptic}
+        />
+      ) : viewMode === 'week' ? (
+        /* 3-IN-1 UNIFIED WEEKLY GRID VIEW */
+        <div className="p-3.5 md:p-4">
+          <WeekNavigatorBar
+            weekLabel={unifiedWeekData.label}
+            weekOffset={weekOffset}
+            onPrevWeek={() => {
+              onHaptic();
+              setWeekOffset((w) => w - 1);
+            }}
+            onNextWeek={() => {
+              onHaptic();
+              setWeekOffset((w) => w + 1);
+            }}
+            onResetToday={() => {
+              onHaptic();
+              setWeekOffset(0);
+            }}
+            nextHint={nextWeekHint}
+            onJumpToWeek={(target) => {
+              onHaptic();
+              setWeekOffset(target);
+            }}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+            {unifiedWeekData.days.map((day) => {
+              const isToday = day.isToday;
+              const totalItems =
+                day.shifts.length + day.studies.length + day.events.length;
+              return (
+                <div
+                  key={day.isoKey}
+                  className={`rounded-[14px] border flex flex-col min-h-[210px] transition-colors ${
+                    day.hasConflict
+                      ? 'border-delete-red/45 bg-delete-red/[0.025] dark:bg-delete-red/[0.05]'
+                      : isToday
+                      ? 'border-light-primary/60 dark:border-dark-primary/60 bg-[#F7FAFF] dark:bg-[#131D30]/60'
+                      : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/35'
+                  }`}
+                >
+                  <div
+                    className={`px-3 py-2.5 border-b flex items-center justify-between gap-1.5 ${
+                      day.hasConflict
+                        ? 'border-delete-red/25'
+                        : isToday
+                        ? 'border-light-primary/25 dark:border-dark-primary/30'
+                        : 'border-light-outline-variant/80 dark:border-dark-outline-variant/80'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-[13px] font-bold ${
+                            isToday
+                              ? 'text-light-primary dark:text-dark-primary'
+                              : 'text-light-on-surface dark:text-dark-on-surface'
+                          }`}
+                        >
+                          {WEEKDAY_DISPLAY[day.weekdayKey]}
+                        </span>
+                        <span className="font-mono text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                          {day.shortDate}
+                        </span>
+                      </div>
+                      {isToday && (
+                        <span className="block text-[10.5px] font-semibold text-light-primary dark:text-dark-primary mt-0.5">
+                          Hôm nay
+                        </span>
+                      )}
+                    </div>
+                    {day.hasConflict && (
+                      <span
+                        className="material-symbols-outlined text-[15px] text-delete-red shrink-0"
+                        title="Có lịch bị trùng"
+                        aria-label="Có lịch bị trùng"
+                      >
+                        warning
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-2.5 flex-1 flex flex-col gap-2">
+                    {totalItems === 0 ? (
+                      <div className="flex-1 flex items-center justify-center text-[11.5px] text-light-on-surface-variant/60 dark:text-dark-on-surface-variant/60">
+                        Trống
+                      </div>
+                    ) : (
+                      <>
+                        {day.shifts.map((sh) => (
+                          <div
+                            key={`wk-sh-${sh.id}`}
+                            className="rounded-[10px] border border-emerald-500/25 bg-light-surface dark:bg-dark-surface p-2 flex flex-col gap-0.5"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full shrink-0 bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
+                              <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                Lịch làm
+                              </span>
+                            </div>
+                            <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug">
+                              {sh.shiftName}
+                            </p>
+                            <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                              {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
+                            </p>
+                          </div>
+                        ))}
+
+                        {day.studies.map((st) => (
+                          <div
+                            key={`wk-st-${st.id}`}
+                            className="rounded-[10px] border border-[#0B57D0]/25 dark:border-[#7AB3FF]/25 bg-light-surface dark:bg-dark-surface p-2 flex flex-col gap-0.5"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full shrink-0 bg-[#0B57D0] dark:bg-[#7AB3FF]" aria-hidden="true" />
+                              <span className="text-[10.5px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF]">
+                                Lịch học
+                              </span>
+                            </div>
+                            <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug break-words">
+                              {st.subject}
+                            </p>
+                            <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                              {formatStudyTimeRange(st)
+                                ? `${STUDY_SESSION_SHORT[st.session]} ${formatStudyTimeRange(st)}`
+                                : STUDY_SESSION_SHORT[st.session]}
+                              {st.mode === 'online' ? ' · Online' : st.room ? ` · ${st.room}` : ''}
+                            </p>
+                          </div>
+                        ))}
+
+                        {day.events.map((ev) => {
+                          const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
+                          const hasEvConflict =
+                            findEventConflicts(ev, day.shifts, day.studies).total > 0;
+                          return (
+                            <button
+                              key={`wk-ev-${ev.id}`}
+                              type="button"
+                              onClick={() => openEditModal(ev)}
+                              className={`text-left rounded-[10px] border p-2 flex flex-col gap-0.5 transition-colors cursor-pointer ${
+                                hasEvConflict
+                                  ? 'border-delete-red/45 bg-[#FFF5F5] dark:bg-[#241519]'
+                                  : 'border-rose-500/25 bg-light-surface dark:bg-dark-surface hover:border-light-primary/60'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${cat.dot}`} aria-hidden="true" />
+                                <span className={`text-[10.5px] font-semibold truncate ${cat.text}`}>
+                                  {cat.shortLabel}
+                                </span>
+                              </div>
+                              <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug break-words">
+                                {ev.title}
+                              </p>
+                              <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                                {formatEventTimeDisplay(ev)}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       ) : (
         /* 3-IN-1 UNIFIED AGENDA TIMELINE */
         <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">

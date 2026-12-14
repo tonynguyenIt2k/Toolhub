@@ -42,6 +42,49 @@ export function playNotificationChime(): void {
 }
 
 /**
+ * Plays a crisp 3-note ascending reminder chime for upcoming to-do tasks (2 min advance).
+ */
+export function playTaskReminderChime(): void {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const playTone = (freq: number, start: number, duration: number, peakGain: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peakGain, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    };
+
+    // Crisp 3-note alert cadence (A5 -> C#6 -> E6)
+    playTone(880, now, 0.14, 0.13);
+    playTone(1108.73, now + 0.12, 0.14, 0.14);
+    playTone(1318.51, now + 0.24, 0.26, 0.16);
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 800);
+  } catch {
+    // Autoplay may be blocked until first user gesture; fail silently
+  }
+}
+
+/**
  * Triggers a native OS/PWA heads-up notification (via ServiceWorker when available,
  * falling back to window.Notification) just like Zalo/Facebook.
  */
