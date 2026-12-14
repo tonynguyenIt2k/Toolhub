@@ -13,7 +13,9 @@ import {
   normalizeDateStr
 } from '../utils/scheduleParser';
 import {
+  STUDY_SESSION_SHORT,
   formatStudyTimeRange,
+  getRelativeDateLabel,
   isStudyEntryToday,
   sortStudyEntries
 } from '../utils/studyParser';
@@ -200,10 +202,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     () => sortedSchedules.find((entry) => isScheduleEntryToday(entry)) || null,
     [sortedSchedules]
   );
+  const sortedStudyEntries = useMemo(() => sortStudyEntries(studyEntries), [studyEntries]);
   const todayStudyEntries = useMemo(
-    () => sortStudyEntries(studyEntries).filter((entry) => isStudyEntryToday(entry)),
-    [studyEntries]
+    () => sortedStudyEntries.filter((entry) => isStudyEntryToday(entry)),
+    [sortedStudyEntries]
   );
+  const nextUpcomingStudy = useMemo(() => {
+    if (todayStudyEntries.length > 0) return null;
+    for (const entry of sortedStudyEntries) {
+      const rel = getRelativeDateLabel(entry.dateStr);
+      if (rel && rel.tone === 'upcoming') {
+        return { entry, rel };
+      }
+    }
+    return null;
+  }, [sortedStudyEntries, todayStudyEntries]);
 
   // Live parser output for Smart Paste modal
   const parseResult = useMemo(() => parsePastedSchedule(pasteRawText), [pasteRawText]);
@@ -385,7 +398,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
 
-        {/* KPI 2: Lịch học hôm nay */}
+        {/* KPI 2: Lịch học / Đào tạo */}
         <button
           type="button"
           onClick={onOpenStudy}
@@ -393,7 +406,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         >
           <div className="flex items-center justify-between gap-2 w-full">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Lịch học hôm nay
+              {todayStudyEntries.length > 0
+                ? 'Lịch học hôm nay'
+                : nextUpcomingStudy
+                ? 'Lịch học sắp tới'
+                : 'Lịch học'}
             </span>
             <AnimatedStudyIcon
               size={25}
@@ -413,20 +430,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
                 {[
-                  formatStudyTimeRange(todayStudyEntries[0]) || todayStudyEntries[0].periods,
+                  formatStudyTimeRange(todayStudyEntries[0])
+                    ? `${STUDY_SESSION_SHORT[todayStudyEntries[0].session]} ${formatStudyTimeRange(todayStudyEntries[0])}`
+                    : todayStudyEntries[0].periods,
                   todayStudyEntries[0].room
                 ]
                   .filter(Boolean)
-                  .join(' · ') || 'Xem thời khóa biểu'}
+                  .join(' · ') || 'Xem lịch học'}
+              </p>
+            </div>
+          ) : nextUpcomingStudy ? (
+            <div className="w-full min-w-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-[15.5px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+                  {nextUpcomingStudy.entry.subject}
+                </p>
+                <span className="text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0 tabular-nums">
+                  {nextUpcomingStudy.rel.label}
+                </span>
+              </div>
+              <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
+                {[
+                  nextUpcomingStudy.entry.dateStr,
+                  formatStudyTimeRange(nextUpcomingStudy.entry)
+                    ? `${STUDY_SESSION_SHORT[nextUpcomingStudy.entry.session]} ${formatStudyTimeRange(nextUpcomingStudy.entry)}`
+                    : '',
+                  nextUpcomingStudy.entry.room
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
           ) : (
             <div className="flex items-baseline justify-between gap-2 w-full">
               <span className="text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                {studyEntries.length > 0 ? 'Hôm nay không có môn' : 'Chưa có thời khóa biểu'}
+                {studyEntries.length > 0 ? 'Chưa có buổi sắp tới' : 'Chưa có lịch học'}
               </span>
               <span className="text-[12px] font-semibold text-light-primary dark:text-dark-primary shrink-0">
-                Mở TKB
+                Mở lịch học
               </span>
             </div>
           )}

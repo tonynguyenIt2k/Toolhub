@@ -6,21 +6,26 @@ import {
   StudyMode,
   StudySession
 } from '../types';
-import { WEEKDAY_DISPLAY, getWeekdayKeyFromDate, normalizeDateStr } from '../utils/scheduleParser';
+import { WEEKDAY_DISPLAY, getWeekdayKeyFromDate } from '../utils/scheduleParser';
 import {
-  PERIOD_PRESETS,
   ParsedStudyItem,
   STUDY_COLORS,
   STUDY_MODE_LABELS,
   STUDY_SESSION_LABELS,
+  STUDY_SESSION_SHORT,
   STUDY_WEEKDAYS,
+  TIME_PRESETS,
   computeStudySortOrder,
+  dateStrToIsoInput,
   findConflictingWorkShift,
   formatStudyScheduleForCopy,
   formatStudyTimeRange,
+  getRelativeDateLabel,
   inferSessionFromTime,
   isStudyEntryToday,
-  parsePastedStudySchedule,
+  isoInputToDateInfo,
+  parseFlexibleStudyDate,
+  parsePastedStudyScheduleDetailed,
   sortStudyEntries
 } from '../utils/studyParser';
 import {
@@ -76,8 +81,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   const todayWeekday = getWeekdayKeyFromDate(now);
   const todayLabel = getTodayLabelVi(now);
 
-  // View & Filter state
-  const [viewMode, setViewMode] = useState<'week' | 'list'>('week');
+  // View & Filter state (default to chronological list for date-based training schedules)
+  const [viewMode, setViewMode] = useState<'list' | 'week'>('list');
   const [dayFilter, setDayFilter] = useState<'all' | string>('all');
   const [modeFilter, setModeFilter] = useState<'all' | StudyMode>('all');
   const [copiedSchedule, setCopiedSchedule] = useState(false);
@@ -88,12 +93,12 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   const [subject, setSubject] = useState('');
   const [weekdayKey, setWeekdayKey] = useState<string>(todayWeekday);
   const [session, setSession] = useState<StudySession>('morning');
-  const [startTime, setStartTime] = useState('07:00');
-  const [endTime, setEndTime] = useState('09:30');
-  const [periods, setPeriods] = useState('Tiết 1 - 3');
-  const [room, setRoom] = useState('');
+  const [startTime, setStartTime] = useState('09:00');
+  const [endTime, setEndTime] = useState('');
+  const [periods, setPeriods] = useState('100% tham gia');
+  const [room, setRoom] = useState('Online');
   const [instructor, setInstructor] = useState('');
-  const [mode, setMode] = useState<StudyMode>('offline');
+  const [mode, setMode] = useState<StudyMode>('online');
   const [dateStr, setDateStr] = useState('');
   const [note, setNote] = useState('');
   const [color, setColor] = useState<StudyColor>('cobalt');
@@ -101,6 +106,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   // Smart Paste Modal state
   const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
   const [pasteRawText, setPasteRawText] = useState('');
+  const [selectedEmployeeFilter, setSelectedEmployeeFilter] = useState<string>('ALL');
   const [pasteSaveMode, setPasteSaveMode] = useState<'replace' | 'append'>('append');
   const [clipboardError, setClipboardError] = useState('');
 
@@ -121,10 +127,15 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
     [sortedEntries]
   );
 
-  const uniqueSubjectsCount = useMemo(() => {
-    const set = new Set(sortedEntries.map((e) => e.subject.trim().toLowerCase()));
-    return set.size;
-  }, [sortedEntries]);
+  const upcomingEntry = useMemo(() => {
+    if (todayEntries.length > 0) return todayEntries[0];
+    return (
+      sortedEntries.find((e) => {
+        const rel = getRelativeDateLabel(e.dateStr);
+        return rel && rel.tone !== 'past';
+      }) || sortedEntries[0] || null
+    );
+  }, [todayEntries, sortedEntries]);
 
   const onlineCount = useMemo(
     () => sortedEntries.filter((e) => e.mode === 'online').length,
@@ -161,7 +172,21 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
     return [...STUDY_WEEKDAYS];
   }, [dayFilter]);
 
-  const parsedPasteItems = useMemo(() => parsePastedStudySchedule(pasteRawText), [pasteRawText]);
+  // Live paste parsing
+  const pasteParseResult = useMemo(
+    () => parsePastedStudyScheduleDetailed(pasteRawText),
+    [pasteRawText]
+  );
+
+  const activeParsedItems = useMemo(() => {
+    if (
+      selectedEmployeeFilter !== 'ALL' &&
+      pasteParseResult.employeeNames.includes(selectedEmployeeFilter)
+    ) {
+      return pasteParseResult.entries.filter((i) => i.employeeName === selectedEmployeeFilter);
+    }
+    return pasteParseResult.entries;
+  }, [pasteParseResult, selectedEmployeeFilter]);
 
   // Modal helpers
   const openAddModal = (defaultDay?: string, existing?: StudyEntry) => {
@@ -184,12 +209,12 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       setSubject('');
       setWeekdayKey(defaultDay || (dayFilter !== 'all' ? dayFilter : todayWeekday));
       setSession('morning');
-      setStartTime('07:00');
-      setEndTime('09:30');
-      setPeriods('Tiết 1 - 3');
-      setRoom('');
+      setStartTime('09:00');
+      setEndTime('');
+      setPeriods('100% tham gia');
+      setRoom('Online');
       setInstructor('');
-      setMode('offline');
+      setMode('online');
       setDateStr('');
       setNote('');
       setColor('cobalt');
@@ -197,14 +222,25 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
     setIsModalOpen(true);
   };
 
-  const handleApplyPreset = (presetId: string) => {
-    const preset = PERIOD_PRESETS.find((p) => p.id === presetId);
+  const handleApplyTimePreset = (presetId: string) => {
+    const preset = TIME_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     onHaptic();
-    setPeriods(preset.periods);
     setStartTime(preset.startTime);
     setEndTime(preset.endTime);
     setSession(preset.session);
+  };
+
+  const handleDatePickerChange = (isoVal: string) => {
+    if (!isoVal) {
+      setDateStr('');
+      return;
+    }
+    const info = isoInputToDateInfo(isoVal);
+    if (info) {
+      setDateStr(info.dateStr);
+      setWeekdayKey(info.weekdayKey);
+    }
   };
 
   const handleSubmitModal = async (e: React.FormEvent) => {
@@ -212,14 +248,16 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
     const cleanSubject = subject.trim().slice(0, 120);
     if (!cleanSubject) return;
 
-    const cleanDate = dateStr.trim() ? normalizeDateStr(dateStr) || dateStr.trim().slice(0, 20) : '';
+    const parsedDate = dateStr.trim() ? parseFlexibleStudyDate(dateStr) : null;
+    const finalDateStr = parsedDate ? parsedDate.dateStr : dateStr.trim().slice(0, 20);
+    const finalWeekday = parsedDate ? parsedDate.weekdayKey : weekdayKey;
     const resolvedSession = startTime ? inferSessionFromTime(startTime, periods) : session;
 
     onHaptic();
     await onSaveSingleStudy({
       id: editingId || undefined,
       subject: cleanSubject,
-      weekdayKey,
+      weekdayKey: finalWeekday,
       session: resolvedSession,
       startTime: startTime.trim().slice(0, 10),
       endTime: endTime.trim().slice(0, 10),
@@ -227,10 +265,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       room: room.trim().slice(0, 80),
       instructor: instructor.trim().slice(0, 80),
       mode,
-      dateStr: cleanDate.slice(0, 20),
+      dateStr: finalDateStr.slice(0, 20),
       note: note.trim().slice(0, 240),
       color,
-      sortOrder: computeStudySortOrder(weekdayKey, resolvedSession, startTime)
+      sortOrder: computeStudySortOrder(finalWeekday, resolvedSession, startTime)
     });
     setIsModalOpen(false);
   };
@@ -241,9 +279,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       const text = await navigator.clipboard.readText();
       if (text && text.trim()) {
         setPasteRawText(text);
+        setSelectedEmployeeFilter('ALL');
         onHaptic();
       } else {
-        setClipboardError('Bộ nhớ tạm đang trống. Hãy sao chép thời khóa biểu trước.');
+        setClipboardError('Bộ nhớ tạm đang trống. Hãy sao chép lịch học / đào tạo trước.');
       }
     } catch {
       setClipboardError('Trình duyệt chặn đọc bộ nhớ tạm tự động. Hãy bấm vào ô dưới và dán (Ctrl+V).');
@@ -251,20 +290,21 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   };
 
   const handleConfirmPaste = async () => {
-    if (parsedPasteItems.length === 0) return;
+    if (activeParsedItems.length === 0) return;
     onHaptic();
     await onSavePastedStudy(
-      parsedPasteItems,
+      activeParsedItems,
       studyEntries.length > 0 ? pasteSaveMode : 'replace'
     );
     setIsPasteModalOpen(false);
     setPasteRawText('');
+    setSelectedEmployeeFilter('ALL');
     setClipboardError('');
   };
 
   const handleCopyAll = () => {
     onHaptic();
-    onCopyText(formatStudyScheduleForCopy(sortedEntries), 'Đã sao chép thời khóa biểu');
+    onCopyText(formatStudyScheduleForCopy(sortedEntries), 'Đã sao chép lịch học');
     setCopiedSchedule(true);
     window.setTimeout(() => setCopiedSchedule(false), 1400);
   };
@@ -276,49 +316,61 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         aria-label="Tóm tắt lịch học"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-3"
       >
-        {/* KPI 1: Hôm nay */}
+        {/* KPI 1: Hôm nay / Buổi gần nhất */}
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Lịch học hôm nay · {todayLabel}
+              {todayEntries.length > 0 ? `Lịch học hôm nay · ${todayLabel}` : `Buổi học sắp tới · ${todayLabel}`}
             </span>
             <AnimatedStudyIcon size={24} className="shrink-0" />
           </div>
-          {todayEntries.length > 0 ? (
+          {upcomingEntry ? (
             <div className="min-w-0">
-              <p className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                {todayEntries.length} buổi học
+              <p className="text-[16px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+                {upcomingEntry.subject}
               </p>
-              <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate">
-                {todayEntries[0].subject}
-                {formatStudyTimeRange(todayEntries[0])
-                  ? ` · ${formatStudyTimeRange(todayEntries[0])}`
-                  : ''}
+              <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 truncate tabular-nums">
+                {[
+                  upcomingEntry.dateStr || WEEKDAY_DISPLAY[upcomingEntry.weekdayKey],
+                  formatStudyTimeRange(upcomingEntry)
+                    ? `${STUDY_SESSION_SHORT[upcomingEntry.session]} ${formatStudyTimeRange(upcomingEntry)}`
+                    : STUDY_SESSION_LABELS[upcomingEntry.session],
+                  upcomingEntry.mode === 'online' ? 'Online' : upcomingEntry.room
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             </div>
           ) : (
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[15px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                Không có lịch học
+              <span className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Chưa có lịch học
               </span>
-              <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Hôm nay trống
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setClipboardError('');
+                  setIsPasteModalOpen(true);
+                }}
+                className="text-[12px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+              >
+                Dán lịch
+              </button>
             </div>
           )}
         </div>
 
-        {/* KPI 2: Tổng tuần */}
+        {/* KPI 2: Tổng buổi */}
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Tổng thời khóa biểu
+              Tổng lịch học / đào tạo
             </span>
             <span
               className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary"
               aria-hidden="true"
             >
-              calendar_view_week
+              event_note
             </span>
           </div>
           <div className="flex items-baseline justify-between gap-2">
@@ -326,16 +378,16 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               {sortedEntries.length} buổi
             </span>
             <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-              {uniqueSubjectsCount} môn học
+              {todayEntries.length > 0 ? `${todayEntries.length} buổi hôm nay` : 'Chưa có hôm nay'}
             </span>
           </div>
         </div>
 
-        {/* KPI 3: Hình thức học & Lịch thi */}
+        {/* KPI 3: Hình thức học */}
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Online &amp; Lịch thi
+              Online &amp; Kiểm tra
             </span>
             <span
               className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary"
@@ -346,11 +398,11 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
-              {examCount > 0 ? `${examCount} lịch thi` : `${onlineCount} online`}
+              {onlineCount} Online
             </span>
             <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
               {examCount > 0
-                ? `${onlineCount} online`
+                ? `${examCount} kiểm tra`
                 : `${Math.max(0, sortedEntries.length - onlineCount)} trực tiếp`}
             </span>
           </div>
@@ -364,9 +416,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             </span>
             <span
               className={`material-symbols-outlined text-[20px] ${
-                conflictMap.size > 0
-                  ? 'text-delete-red'
-                  : 'text-sync-green'
+                conflictMap.size > 0 ? 'text-delete-red' : 'text-sync-green'
               }`}
               aria-hidden="true"
             >
@@ -384,9 +434,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               {conflictMap.size > 0 ? `${conflictMap.size} buổi trùng ca` : 'Không trùng ca'}
             </span>
             <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-              {workSchedules.length > 0
-                ? `Đã so ${workSchedules.length} ca`
-                : 'Chưa có lịch làm'}
+              {workSchedules.length > 0 ? `Đã so ${workSchedules.length} ca` : 'Chưa có lịch làm'}
             </span>
           </div>
         </div>
@@ -406,7 +454,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 id="study-schedule-heading"
                 className="text-[15px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface leading-tight"
               >
-                Lịch học &amp; Thời khóa biểu
+                Lịch học &amp; Đào tạo
               </h1>
             </div>
           </div>
@@ -414,20 +462,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {/* View Switcher */}
             <div className="inline-flex items-center p-0.5 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant">
-              <button
-                type="button"
-                onClick={() => setViewMode('week')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  viewMode === 'week'
-                    ? 'bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface shadow-xs'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  view_week
-                </span>
-                <span>Lưới tuần</span>
-              </button>
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
@@ -442,6 +476,20 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 </span>
                 <span>Danh sách</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('week')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  viewMode === 'week'
+                    ? 'bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface shadow-xs'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  view_week
+                </span>
+                <span>Theo tuần</span>
+              </button>
             </div>
 
             {/* Smart Paste Button */}
@@ -449,22 +497,23 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               type="button"
               onClick={() => {
                 setClipboardError('');
+                setSelectedEmployeeFilter('ALL');
                 setIsPasteModalOpen(true);
               }}
               className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
             >
               <AnimatedPasteIcon size={16} onSolidBg={false} />
-              <span>Dán TKB</span>
+              <span>Dán lịch học</span>
             </button>
 
-            {/* Manual Add Class Button */}
+            {/* Manual Add Button */}
             <button
               type="button"
               onClick={() => openAddModal()}
               className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
             >
               <AnimatedPlusIcon size={13} />
-              <span>Thêm môn</span>
+              <span>Thêm lịch</span>
             </button>
 
             {sortedEntries.length > 0 && (
@@ -472,8 +521,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyAll}
-                  aria-label="Sao chép thời khóa biểu"
-                  title="Sao chép thời khóa biểu gửi Zalo"
+                  aria-label="Sao chép lịch học"
+                  title="Sao chép lịch học gửi Zalo"
                   className="inline-flex items-center justify-center w-8 h-8 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer"
                 >
                   <AnimatedCopyIcon size={16} copied={copiedSchedule} onSolidBg={false} />
@@ -494,9 +543,9 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           </div>
         </div>
 
-        {/* Filter Bar: Weekday Selector & Delivery Mode */}
+        {/* Filter Bar */}
         <div className="px-4 py-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/50 dark:bg-dark-background/40 flex flex-wrap items-center justify-between gap-2.5">
-          {/* Day Filter */}
+          {/* Weekday Filter */}
           <div
             className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
             role="tablist"
@@ -511,7 +560,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
               }`}
             >
-              Cả tuần ({sortedEntries.length})
+              Tất cả ({sortedEntries.length})
             </button>
             {STUDY_WEEKDAYS.map((wk) => {
               const count = sortedEntries.filter((e) => e.weekdayKey === wk).length;
@@ -542,9 +591,9 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             {(
               [
                 { id: 'all', label: 'Tất cả' },
-                { id: 'offline', label: 'Trực tiếp' },
                 { id: 'online', label: 'Online' },
-                { id: 'exam', label: 'Lịch thi' }
+                { id: 'offline', label: 'Trực tiếp' },
+                { id: 'exam', label: 'Kiểm tra / Thi' }
               ] as const
             ).map((opt) => {
               const active = modeFilter === opt.id;
@@ -574,37 +623,218 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             </div>
             <div className="max-w-md">
               <h2 className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                Chưa có thời khóa biểu
+                Chưa có lịch học / đào tạo nào
               </h2>
               <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 leading-relaxed">
-                Thêm từng môn học hoặc dán nhanh thời khóa biểu từ cổng sinh viên, Excel hay Zalo. ToolHub sẽ tự động đối chiếu nếu có buổi học trùng với ca làm việc của bạn.
+                Copy trực tiếp lịch đào tạo từ Google Sheets, Excel hoặc Zalo rồi bấm <strong>Dán lịch học</strong>. Hệ thống tự tách khóa học, ngày, giờ, yêu cầu tham gia và cảnh báo nếu trùng ca làm việc.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
               <button
                 type="button"
-                onClick={() => openAddModal()}
+                onClick={() => {
+                  setClipboardError('');
+                  setSelectedEmployeeFilter('ALL');
+                  setIsPasteModalOpen(true);
+                }}
                 className="group inline-flex items-center gap-1.5 h-9 px-4 rounded-[10px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[13px] font-semibold transition-all cursor-pointer"
               >
-                <AnimatedPlusIcon size={14} />
-                <span>Thêm môn học đầu tiên</span>
+                <AnimatedPasteIcon size={17} onSolidBg={false} />
+                <span>Dán lịch học ngay</span>
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setClipboardError('');
-                  setIsPasteModalOpen(true);
-                }}
+                onClick={() => openAddModal()}
                 className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface text-[13px] font-medium hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  content_paste
+                  add
                 </span>
-                <span>Dán thời khóa biểu</span>
+                <span>Thêm thủ công</span>
               </button>
             </div>
           </div>
-        ) : viewMode === 'week' ? (
+        ) : viewMode === 'list' ? (
+          /* CHRONOLOGICAL LIST VIEW — Optimized for Corporate Training & Dated Classes */
+          <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+            {filteredEntries.length > 0 ? (
+              filteredEntries.map((item) => {
+                const colorMeta = getColorMeta(item.color);
+                const conflict = conflictMap.get(item.id);
+                const timeRange = formatStudyTimeRange(item);
+                const isToday = isStudyEntryToday(item);
+                const relDate = getRelativeDateLabel(item.dateStr);
+                const parsedDate = item.dateStr ? parseFlexibleStudyDate(item.dateStr) : null;
+                const linkInNote =
+                  item.note && /^https?:\/\//i.test(item.note.trim()) ? item.note.trim() : null;
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors group ${
+                      isToday
+                        ? 'bg-[#F7FAFF] dark:bg-[#131D30]/55'
+                        : 'hover:bg-light-background/50 dark:hover:bg-dark-background/40'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                      {/* Crisp Date & Time Column */}
+                      <div className="flex items-center gap-3 sm:w-[230px] shrink-0">
+                        <div
+                          className={`w-[58px] h-[50px] rounded-[11px] border flex flex-col items-center justify-center shrink-0 ${
+                            isToday
+                              ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] border-[#C7DDFC] dark:border-[#2C4978] text-[#0B57D0] dark:text-[#8EC0FF]'
+                              : 'bg-light-background dark:bg-dark-background border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface'
+                          }`}
+                        >
+                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.03em] leading-none opacity-80">
+                            {WEEKDAY_DISPLAY[item.weekdayKey] || item.weekdayKey}
+                          </span>
+                          <span className="font-mono text-[14px] font-bold tabular-nums leading-tight mt-1">
+                            {parsedDate ? parsedDate.shortDate : item.weekdayKey}
+                          </span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dot}`}
+                              aria-hidden="true"
+                            />
+                            <span className="font-mono text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                              {timeRange
+                                ? `${STUDY_SESSION_SHORT[item.session]} ${timeRange}`
+                                : STUDY_SESSION_LABELS[item.session]}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px]">
+                            {item.dateStr && (
+                              <span className="font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                                {item.dateStr}
+                              </span>
+                            )}
+                            {relDate && (
+                              <span
+                                className={`font-semibold ${
+                                  relDate.tone === 'today'
+                                    ? 'text-[#0B57D0] dark:text-[#8EC0FF]'
+                                    : relDate.tone === 'upcoming'
+                                    ? 'text-sync-green'
+                                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                }`}
+                              >
+                                {item.dateStr ? '· ' : ''}
+                                {relDate.label}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Course / Subject Title & Quiet Metadata */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-[14.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug">
+                            {item.subject}
+                          </h3>
+                          {item.mode === 'online' && (
+                            <span className="text-[11.5px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF]">
+                              · Online
+                            </span>
+                          )}
+                          {item.mode === 'exam' && (
+                            <span className="text-[11.5px] font-semibold text-delete-red">
+                              · Kiểm tra / Thi
+                            </span>
+                          )}
+                          {item.periods && (
+                            <span className="text-[11.5px] font-semibold text-sync-green">
+                              · {item.periods}
+                            </span>
+                          )}
+                          {conflict && (
+                            <span
+                              className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-delete-red"
+                              title={`Trùng ${conflict.shiftName}${
+                                conflict.timeRange ? ` (${conflict.timeRange})` : ''
+                              }`}
+                            >
+                              · Trùng {conflict.shiftName}
+                              {conflict.timeRange ? ` (${conflict.timeRange})` : ''}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                          {item.room && item.room.toLowerCase() !== 'online' && (
+                            <span>Địa điểm: {item.room}</span>
+                          )}
+                          {item.instructor && (
+                            <span>
+                              {item.room && item.room.toLowerCase() !== 'online' ? '· ' : ''}
+                              {item.instructor}
+                            </span>
+                          )}
+                          {linkInNote ? (
+                            <a
+                              href={linkInNote}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-light-primary dark:text-dark-primary font-medium hover:underline"
+                            >
+                              {(item.instructor || (item.room && item.room.toLowerCase() !== 'online'))
+                                ? '· '
+                                : ''}
+                              Mở link phòng học
+                            </a>
+                          ) : item.note ? (
+                            <span className="truncate max-w-lg">
+                              {(item.instructor || (item.room && item.room.toLowerCase() !== 'online'))
+                                ? '· '
+                                : ''}
+                              {item.note}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Row Actions */}
+                    <div className="flex items-center gap-1 shrink-0 md:opacity-75 md:group-hover:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick={() => openAddModal(item.weekdayKey, item)}
+                        aria-label={`Sửa ${item.subject}`}
+                        className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          edit
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onHaptic();
+                          onDeleteStudy(item.id);
+                        }}
+                        aria-label={`Xóa ${item.subject}`}
+                        className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="py-10 px-6 text-center text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Không có buổi học nào khớp với bộ lọc hiện tại.
+              </div>
+            )}
+          </div>
+        ) : (
           /* WEEKLY GRID VIEW — Full Widescreen 7-Column Timetable */
           <div className="p-3.5 md:p-4">
             <div
@@ -664,8 +894,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openAddModal(wk)}
-                        aria-label={`Thêm môn học vào ${WEEKDAY_DISPLAY[wk]}`}
-                        title={`Thêm môn vào ${WEEKDAY_DISPLAY[wk]}`}
+                        aria-label={`Thêm lịch học vào ${WEEKDAY_DISPLAY[wk]}`}
+                        title={`Thêm lịch vào ${WEEKDAY_DISPLAY[wk]}`}
                         className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-[#0B57D0] dark:hover:text-[#8EC0FF] hover:bg-[#E8F1FF] dark:hover:bg-[#1B2E4E] transition-colors shrink-0 cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
@@ -688,7 +918,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                               onClick={() => openAddModal(wk, item)}
                               className="group relative rounded-[11px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 p-2.5 flex flex-col gap-1.5 transition-colors cursor-pointer"
                             >
-                              {/* Top line: Color dot + Time/Period + Delete button */}
                               <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span
@@ -696,7 +925,9 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                     aria-hidden="true"
                                   />
                                   <span className="font-mono text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
-                                    {timeRange || item.periods || STUDY_SESSION_LABELS[item.session]}
+                                    {timeRange
+                                      ? `${STUDY_SESSION_SHORT[item.session]} ${timeRange}`
+                                      : STUDY_SESSION_LABELS[item.session]}
                                   </span>
                                 </div>
 
@@ -707,7 +938,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                     onHaptic();
                                     onDeleteStudy(item.id);
                                   }}
-                                  aria-label={`Xóa môn ${item.subject}`}
+                                  aria-label={`Xóa ${item.subject}`}
                                   className="w-6 h-6 rounded-[6px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
                                 >
                                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -716,45 +947,34 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                 </button>
                               </div>
 
-                              {/* Subject Title */}
                               <h3 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug break-words">
                                 {item.subject}
                               </h3>
 
-                              {/* Unboxed quiet metadata */}
                               <div className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                {item.periods && timeRange && (
-                                  <span>{item.periods}</span>
-                                )}
-                                {item.room && (
-                                  <>
-                                    {item.periods && timeRange && <span aria-hidden="true">·</span>}
-                                    <span className="font-medium text-light-on-surface/85 dark:text-dark-on-surface/85">
-                                      {item.room}
-                                    </span>
-                                  </>
-                                )}
                                 {item.dateStr && (
+                                  <span className="font-mono tabular-nums">{item.dateStr}</span>
+                                )}
+                                {item.periods && (
                                   <>
-                                    {(item.room || (item.periods && timeRange)) && (
-                                      <span aria-hidden="true">·</span>
-                                    )}
-                                    <span className="font-mono tabular-nums">{item.dateStr}</span>
+                                    {item.dateStr && <span aria-hidden="true">·</span>}
+                                    <span className="text-sync-green font-medium">
+                                      {item.periods}
+                                    </span>
                                   </>
                                 )}
                               </div>
 
                               {item.instructor && (
                                 <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                                  GV: {item.instructor}
+                                  {item.instructor}
                                 </p>
                               )}
 
-                              {/* Mode / Conflict Status Footer */}
                               {(item.mode !== 'offline' || conflict) && (
                                 <div className="pt-1 mt-0.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold">
                                   {item.mode === 'exam' && (
-                                    <span className="text-delete-red">Lịch thi</span>
+                                    <span className="text-delete-red">Kiểm tra / Thi</span>
                                   )}
                                   {item.mode === 'online' && (
                                     <span className="text-[#0B57D0] dark:text-[#8EC0FF]">Online</span>
@@ -793,130 +1013,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               })}
             </div>
           </div>
-        ) : (
-          /* LIST VIEW — High-Density Chronological Rows */
-          <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-            {filteredEntries.length > 0 ? (
-              filteredEntries.map((item) => {
-                const colorMeta = getColorMeta(item.color);
-                const conflict = conflictMap.get(item.id);
-                const timeRange = formatStudyTimeRange(item);
-                const isToday = isStudyEntryToday(item);
-                const linkInNote =
-                  item.note && /^https?:\/\//i.test(item.note.trim()) ? item.note.trim() : null;
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors group ${
-                      isToday
-                        ? 'bg-[#F7FAFF] dark:bg-[#131D30]/50'
-                        : 'hover:bg-light-background/50 dark:hover:bg-dark-background/40'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
-                      {/* Weekday + Time */}
-                      <div className="flex items-center gap-2 sm:w-[210px] shrink-0">
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${colorMeta.dot}`}
-                          aria-hidden="true"
-                        />
-                        <span
-                          className={`text-[13px] font-semibold w-[74px] shrink-0 ${
-                            isToday
-                              ? 'text-light-primary dark:text-dark-primary'
-                              : 'text-light-on-surface dark:text-dark-on-surface'
-                          }`}
-                        >
-                          {WEEKDAY_DISPLAY[item.weekdayKey] || item.weekdayKey}
-                        </span>
-                        <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                          {timeRange || item.periods || STUDY_SESSION_LABELS[item.session]}
-                        </span>
-                      </div>
-
-                      {/* Subject & Metadata */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                            {item.subject}
-                          </span>
-                          {item.mode === 'exam' && (
-                            <span className="text-[11px] font-semibold text-delete-red">
-                              · Lịch thi
-                            </span>
-                          )}
-                          {item.mode === 'online' && (
-                            <span className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF]">
-                              · Online
-                            </span>
-                          )}
-                          {conflict && (
-                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-delete-red">
-                              · Trùng {conflict.shiftName}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                          {item.periods && timeRange && <span>{item.periods}</span>}
-                          {item.room && (
-                            <span>
-                              {item.periods && timeRange ? '· ' : ''}Phòng: {item.room}
-                            </span>
-                          )}
-                          {item.instructor && <span>· GV: {item.instructor}</span>}
-                          {item.dateStr && <span className="font-mono">· Ngày {item.dateStr}</span>}
-                          {linkInNote ? (
-                            <a
-                              href={linkInNote}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-light-primary dark:text-dark-primary hover:underline"
-                            >
-                              · Mở phòng học
-                            </a>
-                          ) : item.note ? (
-                            <span className="truncate max-w-md">· {item.note}</span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Row Actions */}
-                    <div className="flex items-center gap-1 shrink-0 sm:opacity-75 sm:group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={() => openAddModal(item.weekdayKey, item)}
-                        aria-label={`Sửa môn ${item.subject}`}
-                        className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                          edit
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onHaptic();
-                          onDeleteStudy(item.id);
-                        }}
-                        aria-label={`Xóa môn ${item.subject}`}
-                        className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="py-10 px-6 text-center text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Không có buổi học nào khớp với bộ lọc hiện tại.
-              </div>
-            )}
-          </div>
         )}
       </section>
 
@@ -940,7 +1036,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   id="study-modal-title"
                   className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface"
                 >
-                  {editingId ? 'Chỉnh sửa buổi học' : 'Thêm môn học mới'}
+                  {editingId ? 'Chỉnh sửa buổi học' : 'Thêm lịch học / đào tạo'}
                 </h2>
               </div>
               <button
@@ -954,10 +1050,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             </div>
 
             <form onSubmit={handleSubmitModal} className="flex flex-col gap-3.5">
-              {/* Subject Name */}
+              {/* Course / Subject Name */}
               <div className="flex flex-col gap-1">
                 <label className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Tên môn học <span className="text-delete-red">*</span>
+                  Tên khóa học / Nội dung đào tạo <span className="text-delete-red">*</span>
                 </label>
                 <input
                   type="text"
@@ -966,33 +1062,23 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   maxLength={120}
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="VD: Lập trình Web, Tiếng Anh chuyên ngành..."
+                  placeholder="VD: Đào tạo nghiệp vụ AIO (Online)..."
                   className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-2 text-[13.5px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
                 />
               </div>
 
-              {/* Weekday & Mode */}
+              {/* Date Picker + Mode */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                    Thứ trong tuần
+                    Ngày học (tự chọn Thứ)
                   </label>
-                  <div className="grid grid-cols-7 gap-1">
-                    {STUDY_WEEKDAYS.map((wk) => (
-                      <button
-                        key={wk}
-                        type="button"
-                        onClick={() => setWeekdayKey(wk)}
-                        className={`h-8 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer ${
-                          weekdayKey === wk
-                            ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
-                            : 'bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
-                        }`}
-                      >
-                        {wk}
-                      </button>
-                    ))}
-                  </div>
+                  <input
+                    type="date"
+                    value={dateStrToIsoInput(dateStr)}
+                    onChange={(e) => handleDatePickerChange(e.target.value)}
+                    className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-1.5 text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
+                  />
                 </div>
 
                 <div className="flex flex-col gap-1">
@@ -1000,12 +1086,15 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                     Hình thức
                   </label>
                   <div className="grid grid-cols-3 gap-1">
-                    {(['offline', 'online', 'exam'] as const).map((m) => (
+                    {(['online', 'offline', 'exam'] as const).map((m) => (
                       <button
                         key={m}
                         type="button"
-                        onClick={() => setMode(m)}
-                        className={`h-8 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                        onClick={() => {
+                          setMode(m);
+                          if (m === 'online' && !room) setRoom('Online');
+                        }}
+                        className={`h-[34px] rounded-[8px] text-[11.5px] font-semibold transition-colors cursor-pointer ${
                           mode === m
                             ? m === 'exam'
                               ? 'bg-delete-red text-white'
@@ -1013,37 +1102,60 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                             : 'bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
                         }`}
                       >
-                        {STUDY_MODE_LABELS[m]}
+                        {m === 'exam' ? 'Kiểm tra' : STUDY_MODE_LABELS[m]}
                       </button>
                     ))}
                   </div>
                 </div>
               </div>
 
-              {/* Quick Period Presets */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Chọn nhanh ca / tiết học
+              {/* Weekday quick selector */}
+              <div className="flex flex-col gap-1">
+                <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Thứ trong tuần
                 </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {PERIOD_PRESETS.map((preset) => (
+                <div className="grid grid-cols-7 gap-1">
+                  {STUDY_WEEKDAYS.map((wk) => (
                     <button
-                      key={preset.id}
+                      key={wk}
                       type="button"
-                      onClick={() => handleApplyPreset(preset.id)}
-                      className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border transition-colors cursor-pointer ${
-                        startTime === preset.startTime && endTime === preset.endTime
-                          ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] border-[#C7DDFC] dark:border-[#2C4978] font-semibold'
-                          : 'bg-light-background dark:bg-dark-background border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      onClick={() => setWeekdayKey(wk)}
+                      className={`h-8 rounded-[8px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                        weekdayKey === wk
+                          ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                          : 'bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                       }`}
                     >
-                      {preset.label} ({preset.startTime})
+                      {wk}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Time & Periods */}
+              {/* Quick Time Presets */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Chọn nhanh giờ học
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {TIME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleApplyTimePreset(preset.id)}
+                      className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border transition-colors cursor-pointer ${
+                        startTime === preset.startTime
+                          ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] border-[#C7DDFC] dark:border-[#2C4978] font-semibold'
+                          : 'bg-light-background dark:bg-dark-background border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Start / End Time & Attendance Requirement */}
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -1072,68 +1184,68 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 </div>
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Tiết học
+                    Yêu cầu
                   </label>
                   <input
                     type="text"
                     maxLength={30}
                     value={periods}
                     onChange={(e) => setPeriods(e.target.value)}
-                    placeholder="VD: Tiết 1 - 3"
+                    placeholder="100% tham gia"
                     className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-2.5 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Room & Instructor */}
+              {/* Room / Location & Store / Staff Info */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Phòng học / Nền tảng
+                    Kênh học / Địa điểm
                   </label>
                   <input
                     type="text"
                     maxLength={80}
                     value={room}
                     onChange={(e) => setRoom(e.target.value)}
-                    placeholder={mode === 'online' ? 'VD: Google Meet, Zoom' : 'VD: A2-304, Lab 2'}
+                    placeholder="VD: Online, Google Meet, VP HCM..."
                     className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Giảng viên
+                    Mã CH / Nhân viên / Giảng viên
                   </label>
                   <input
                     type="text"
                     maxLength={80}
                     value={instructor}
                     onChange={(e) => setInstructor(e.target.value)}
-                    placeholder="VD: Thầy Nguyễn Văn A"
+                    placeholder="VD: S749 · NGUYỄN VĂN ĐẠI"
                     className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Optional Date & Color */}
+              {/* Color & Note */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
                 <div className="flex flex-col gap-1">
                   <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Ngày cụ thể (tùy chọn)
+                    Link phòng học / Ghi chú
                   </label>
                   <input
                     type="text"
-                    maxLength={20}
-                    value={dateStr}
-                    onChange={(e) => setDateStr(e.target.value)}
-                    placeholder="VD: 20/12 (nếu thi / học bù)"
+                    maxLength={240}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="VD: https://meet.google.com/..."
                     className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
                   />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Màu đánh dấu môn
+                    Màu đánh dấu
                   </label>
                   <div className="flex items-center gap-2 py-1">
                     {STUDY_COLORS.map((c) => (
@@ -1154,21 +1266,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 </div>
               </div>
 
-              {/* Note / Link */}
-              <div className="flex flex-col gap-1">
-                <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Ghi chú / Link học online
-                </label>
-                <input
-                  type="text"
-                  maxLength={240}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="VD: https://meet.google.com/... hoặc mang laptop thực hành"
-                  className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
-                />
-              </div>
-
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
                 <button
                   type="button"
@@ -1182,7 +1279,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   disabled={!subject.trim()}
                   className="px-4 py-2 rounded-[10px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[13px] font-semibold disabled:opacity-45 cursor-pointer"
                 >
-                  {editingId ? 'Lưu thay đổi' : 'Lưu môn học'}
+                  {editingId ? 'Lưu thay đổi' : 'Lưu lịch học'}
                 </button>
               </div>
             </form>
@@ -1190,7 +1287,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         </div>
       )}
 
-      {/* MODAL 2: SMART PASTE STUDY TIMETABLE */}
+      {/* MODAL 2: SMART PASTE TRAINING / STUDY SCHEDULE */}
       {isPasteModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
@@ -1210,7 +1307,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   id="paste-study-modal-title"
                   className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface"
                 >
-                  Dán thời khóa biểu nhanh
+                  Dán lịch học / đào tạo nhanh
                 </h2>
               </div>
               <button
@@ -1225,7 +1322,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
 
             <div className="flex items-center justify-between gap-2">
               <p className="text-[12.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Hỗ trợ dán từ Excel, cổng sinh viên hoặc Zalo (VD: <span className="font-mono">T2: Lập trình Web 07:30-10:00 P.A201</span>).
+                Dán trực tiếp từ Google Sheets, Excel hoặc tin nhắn Zalo — tự tách khóa học, ngày, giờ và lọc theo tên nhân viên.
               </p>
               <button
                 type="button"
@@ -1246,18 +1343,61 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             )}
 
             <textarea
-              rows={5}
+              rows={7}
               value={pasteRawText}
-              onChange={(e) => setPasteRawText(e.target.value)}
-              placeholder={`Ví dụ:\nT2: Lập trình Web | 07:30 - 10:00 | P.A201 | GV Minh\nT4: Tiếng Anh chuyên ngành | Tiết 7-9 | Online Meet\nT6: Thi Cơ sở dữ liệu (20/12) | 13:30 - 15:00 | P.B105`}
+              onChange={(e) => {
+                setPasteRawText(e.target.value);
+                setSelectedEmployeeFilter('ALL');
+              }}
+              placeholder={`Ví dụ dán trực tiếp:\nS16991\nNGUYỄN VĂN ĐẠI\nS749\nĐào tạo nghiệp vụ AIO (Online)\n2026/12/16\n100% tham gia\nSáng 9h - Online`}
               className="w-full bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] p-3 text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 dark:placeholder:text-dark-on-surface-variant/70 focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
             />
 
-            {parsedPasteItems.length > 0 && (
+            {/* Multi-Employee Filter Chips if pasted from a full store sheet */}
+            {pasteParseResult.employeeNames.length > 1 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Lọc theo nhân viên ({pasteParseResult.employeeNames.length} người):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEmployeeFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-[8px] text-[12px] font-semibold cursor-pointer ${
+                      selectedEmployeeFilter === 'ALL'
+                        ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                        : 'bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                    }`}
+                  >
+                    Tất cả ({pasteParseResult.entries.length})
+                  </button>
+                  {pasteParseResult.employeeNames.map((name) => {
+                    const cnt = pasteParseResult.entries.filter((i) => i.employeeName === name).length;
+                    const active = selectedEmployeeFilter === name;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => setSelectedEmployeeFilter(name)}
+                        className={`px-2.5 py-1 rounded-[8px] text-[12px] font-semibold cursor-pointer ${
+                          active
+                            ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] border border-[#C7DDFC] dark:border-[#2C4978]'
+                            : 'bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                        }`}
+                      >
+                        {name} ({cnt})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeParsedItems.length > 0 && (
               <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                    Nhận diện được {parsedPasteItems.length} buổi học:
+                    Nhận diện được {activeParsedItems.length} buổi học:
                   </span>
                   {studyEntries.length > 0 && (
                     <div className="inline-flex items-center gap-1 text-[12px]">
@@ -1287,25 +1427,34 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   )}
                 </div>
 
-                <div className="max-h-48 overflow-y-auto border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-                  {parsedPasteItems.map((item, idx) => (
-                    <div key={idx} className="px-3 py-2 flex items-center justify-between gap-2 text-[12.5px]">
-                      <div className="min-w-0">
-                        <span className="font-semibold text-light-primary dark:text-dark-primary mr-2">
-                          {WEEKDAY_DISPLAY[item.weekdayKey] || item.weekdayKey}
-                        </span>
-                        <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                <div className="max-h-52 overflow-y-auto border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+                  {activeParsedItems.map((item, idx) => (
+                    <div key={idx} className="px-3 py-2.5 flex flex-col gap-0.5 text-[12.5px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                           {item.subject}
                         </span>
+                        <span className="font-mono text-[11.5px] font-semibold text-light-primary dark:text-dark-primary shrink-0">
+                          {WEEKDAY_DISPLAY[item.weekdayKey]}
+                          {item.dateStr ? `, ${item.dateStr}` : ''}
+                        </span>
                       </div>
-                      <span className="font-mono text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-                        {[
-                          formatStudyTimeRange(item) || item.periods,
-                          item.room
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        <span className="font-mono">
+                          {formatStudyTimeRange(item)
+                            ? `${STUDY_SESSION_SHORT[item.session]} ${formatStudyTimeRange(item)}`
+                            : STUDY_SESSION_LABELS[item.session]}
+                        </span>
+                        {item.mode === 'online' && (
+                          <span className="text-[#0B57D0] dark:text-[#8EC0FF] font-semibold">
+                            · Online
+                          </span>
+                        )}
+                        {item.periods && (
+                          <span className="text-sync-green font-medium">· {item.periods}</span>
+                        )}
+                        {item.instructor && <span>· {item.instructor}</span>}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1322,11 +1471,11 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </button>
               <button
                 type="button"
-                disabled={parsedPasteItems.length === 0}
+                disabled={activeParsedItems.length === 0}
                 onClick={handleConfirmPaste}
                 className="px-4 py-2 rounded-[10px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[13px] font-semibold disabled:opacity-45 cursor-pointer"
               >
-                Lưu {parsedPasteItems.length > 0 ? `${parsedPasteItems.length} buổi học` : 'thời khóa biểu'}
+                Lưu {activeParsedItems.length > 0 ? `${activeParsedItems.length} buổi học` : 'lịch học'}
               </button>
             </div>
           </div>
