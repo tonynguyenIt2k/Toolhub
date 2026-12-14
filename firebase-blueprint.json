@@ -209,6 +209,8 @@
         "ggMapsCount": { "type": "number", "description": "Google Maps review count" },
         "buyerCount": { "type": "number", "description": "Buyer count" },
         "totalHtktCount": { "type": "number", "description": "Total HTKT count for shift" },
+        "hourlySlots": { "type": "object", "description": "Per-slot hourly counts keyed by 10, 12, 14, 16, 18, 20, 22" },
+        "shiftReports": { "type": "object", "description": "Per-shift counters keyed by morning and afternoon" },
         "completedSlots": { "type": "array", "description": "Bounded list of completed hourly slots today" },
         "completedShifts": { "type": "array", "description": "Bounded list of completed shift keys today" },
         "handledReminderIds": { "type": "array", "description": "Bounded list of handled reminder IDs today" },
@@ -324,6 +326,87 @@
         "session",
         "mode"
       ]
+    },
+    "personalEvent": {
+      "title": "PersonalEvent",
+      "description": "A personal life event (wedding, birthday, family, travel, health) tracked to avoid schedule conflicts",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Event title e.g. Đám cưới bạn Minh"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["wedding", "birthday", "family", "travel", "health", "other"],
+          "description": "Personal event category"
+        },
+        "dateStr": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Event date DD/MM/YYYY"
+        },
+        "weekdayKey": {
+          "type": "string",
+          "enum": ["T2", "T3", "T4", "T5", "T6", "T7", "CN"],
+          "description": "Normalized weekday key (T2..T7, CN)"
+        },
+        "allDay": {
+          "type": "boolean",
+          "description": "Whether the event lasts all day"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Optional start time HH:MM"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Optional end time HH:MM"
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional venue or location"
+        },
+        "repeatYearly": {
+          "type": "boolean",
+          "description": "Whether the event repeats annually (e.g. birthday)"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional notes"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Creation timestamp ISO string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "dateStr",
+        "weekdayKey",
+        "allDay"
+      ]
     }
   },
   "firestore": {
@@ -346,6 +429,10 @@
     "/studySchedules/{studyId}": {
       "schema": "studySchedule",
       "description": "Collection of user weekly class and exam schedule entries, strictly private to their owner"
+    },
+    "/personalEvents/{eventId}": {
+      "schema": "personalEvent",
+      "description": "Collection of user personal events (weddings, birthdays, family, etc.), strictly private to their owner"
     }
   }
 }

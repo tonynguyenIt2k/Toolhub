@@ -25,7 +25,15 @@ import {
   handleFirestoreError,
   OperationType
 } from './firebase';
-import { ToolItem, TaskItem, TaskPriority, ScheduleEntry, StudyEntry } from './types';
+import {
+  ToolItem,
+  TaskItem,
+  TaskPriority,
+  ScheduleEntry,
+  StudyEntry,
+  PersonalEvent,
+  PersonalEventCategory
+} from './types';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
 import { HeaderBar, AppTab } from './components/HeaderBar';
 import { SidebarNav } from './components/SidebarNav';
@@ -43,6 +51,7 @@ import { NotificationPopup } from './components/NotificationPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ParsedScheduleItem } from './utils/scheduleParser';
 import { ParsedStudyItem, STUDY_WEEKDAYS } from './utils/studyParser';
+import { ParsedPersonalEventItem, findEventConflicts } from './utils/eventHelpers';
 import {
   playNotificationChime,
   sendNativeOSNotification,
@@ -51,13 +60,30 @@ import {
 import {
   HOURLY_SLOTS,
   HourlySlot,
+  HourlySlotCounts,
+  HourlySlotsMap,
   HourlyReportData,
+  ShiftType,
+  ShiftCounters,
+  ShiftReportsByShift,
   ShiftReportData,
   ReportReminderConfig,
   ActiveReminder,
   DEFAULT_REMINDER_CONFIG,
-  createDefaultHourlyData,
-  createDefaultShiftData,
+  createEmptyHourlySlotCounts,
+  createDefaultHourlySlots,
+  createEmptyShiftCounters,
+  createDefaultShiftReportsByShift,
+  clampReportCount,
+  sanitizeHourlySlotsMap,
+  sanitizeShiftReportsByShift,
+  getSuggestedHourlySlot,
+  getSuggestedShift,
+  getShiftForHourlySlot,
+  aggregateShiftFromHourlySlots,
+  applyHourlyAggregateToShiftCounters,
+  hasHourlySlotActivity,
+  hasShiftCountersActivity,
   formatHourlyReport,
   formatShiftReport,
   findDueReminder,
@@ -151,6 +177,19 @@ export default function App() {
     return [];
   });
 
+  const [personalEvents, setPersonalEvents] = useState<PersonalEvent[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_personal_events_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
   // Navigation & Filters
   const [activeTab, setActiveTab] = useState<AppTab>('tools');
   const [searchQuery, setSearchQuery] = useState('');
@@ -227,37 +266,186 @@ export default function App() {
     return [];
   });
 
-  // Quick Report Templates & Scheduled Reminders State (auto-resets daily while preserving storeCode)
-  const [hourlyData, setHourlyData] = useState<HourlyReportData>(() => {
+  // Quick Report Templates & Scheduled Reminders State (per-slot hourly + per-shift auto-summed, auto-resets daily while preserving storeCode)
+  const [activeHourlySlot, setActiveHourlySlot] = useState<HourlySlot>(() => {
     try {
       const saved = localStorage.getItem('toolhub_hourly_report_v1');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed?.dateKey === getTodayDateKey() && parsed?.data) {
-          return parsed.data;
+        const savedSlot = Number(parsed?.activeSlot ?? parsed?.data?.slot);
+        if (
+          parsed?.dateKey === getTodayDateKey() &&
+          (HOURLY_SLOTS as readonly number[]).includes(savedSlot)
+        ) {
+          return savedSlot as HourlySlot;
         }
       }
     } catch {
       // ignore
     }
-    return createDefaultHourlyData();
+    return getSuggestedHourlySlot();
   });
 
-  const [shiftData, setShiftData] = useState<ShiftReportData>(() => {
+  const [hourlySlots, setHourlySlots] = useState<HourlySlotsMap>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_hourly_report_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey()) {
+          const legacySlotNum = Number(parsed?.data?.slot);
+          const legacySlot = (HOURLY_SLOTS as readonly number[]).includes(legacySlotNum)
+            ? (legacySlotNum as HourlySlot)
+            : undefined;
+          return sanitizeHourlySlotsMap(parsed?.slots, legacySlot, parsed?.data);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return createDefaultHourlySlots();
+  });
+
+  const [activeShift, setActiveShift] = useState<ShiftType>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_shift_report_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const s = parsed?.activeShift ?? parsed?.data?.shift;
+        if (parsed?.dateKey === getTodayDateKey() && (s === 'morning' || s === 'afternoon')) {
+          return s;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return getSuggestedShift();
+  });
+
+  const [shiftMeta, setShiftMeta] = useState<{ dateStr: string; storeCode: string }>(() => {
     const savedStore = localStorage.getItem('toolhub_store_code_v1') || '679VX';
     try {
       const saved = localStorage.getItem('toolhub_shift_report_v1');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed?.dateKey === getTodayDateKey() && parsed?.data) {
-          return parsed.data;
+        if (parsed?.dateKey === getTodayDateKey()) {
+          return {
+            dateStr: parsed?.meta?.dateStr || parsed?.data?.dateStr || getTodayShortDate(),
+            storeCode: parsed?.meta?.storeCode ?? parsed?.data?.storeCode ?? savedStore
+          };
         }
       }
     } catch {
       // ignore
     }
-    return createDefaultShiftData(savedStore);
+    return { dateStr: getTodayShortDate(), storeCode: savedStore };
   });
+
+  const [shiftReports, setShiftReports] = useState<ShiftReportsByShift>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_shift_report_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey()) {
+          const legacyShift: ShiftType | undefined =
+            parsed?.data?.shift === 'morning' || parsed?.data?.shift === 'afternoon'
+              ? parsed.data.shift
+              : undefined;
+          return sanitizeShiftReportsByShift(parsed?.byShift, legacyShift, parsed?.data);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return createDefaultShiftReportsByShift();
+  });
+
+  const hourlyData: HourlyReportData = useMemo(
+    () => ({
+      slot: activeHourlySlot,
+      ...(hourlySlots[activeHourlySlot] || createEmptyHourlySlotCounts())
+    }),
+    [activeHourlySlot, hourlySlots]
+  );
+
+  const shiftData: ShiftReportData = useMemo(
+    () => ({
+      shift: activeShift,
+      dateStr: shiftMeta.dateStr,
+      storeCode: shiftMeta.storeCode,
+      ...(shiftReports[activeShift] || createEmptyShiftCounters())
+    }),
+    [activeShift, shiftMeta, shiftReports]
+  );
+
+  const handleChangeHourly = useCallback(
+    (next: HourlyReportData) => {
+      if (next.slot !== activeHourlySlot) {
+        setActiveHourlySlot(next.slot);
+        return;
+      }
+
+      const slot = next.slot;
+      const nextCounts: HourlySlotCounts = {
+        htktCount: clampReportCount(next.htktCount),
+        consultExtraCount: clampReportCount(next.consultExtraCount),
+        tradeInVisitCount: clampReportCount(next.tradeInVisitCount),
+        tradeInSuccessCount: clampReportCount(next.tradeInSuccessCount)
+      };
+
+      const updatedSlots: HourlySlotsMap = {
+        ...hourlySlots,
+        [slot]: nextCounts
+      };
+      const targetShift = getShiftForHourlySlot(slot);
+      const agg = aggregateShiftFromHourlySlots(updatedSlots, targetShift);
+      setHourlySlots(updatedSlots);
+      setShiftReports((prevShifts) => ({
+        ...prevShifts,
+        [targetShift]: applyHourlyAggregateToShiftCounters(prevShifts[targetShift], agg)
+      }));
+    },
+    [activeHourlySlot, hourlySlots]
+  );
+
+  const handleChangeShift = useCallback(
+    (next: ShiftReportData) => {
+      if (next.shift !== activeShift) {
+        setActiveShift(next.shift);
+        return;
+      }
+
+      if (next.dateStr !== shiftMeta.dateStr || next.storeCode !== shiftMeta.storeCode) {
+        setShiftMeta({
+          dateStr: next.dateStr,
+          storeCode: next.storeCode
+        });
+      }
+
+      const nextCounters: ShiftCounters = {
+        valuationCount: clampReportCount(next.valuationCount),
+        successCount: clampReportCount(next.successCount),
+        missCount: clampReportCount(next.missCount),
+        returnCount: clampReportCount(next.returnCount),
+        ggMapsCount: clampReportCount(next.ggMapsCount),
+        buyerCount: clampReportCount(next.buyerCount),
+        totalHtktCount: clampReportCount(next.totalHtktCount)
+      };
+
+      setShiftReports((prev) => ({
+        ...prev,
+        [activeShift]: nextCounters
+      }));
+    },
+    [activeShift, shiftMeta]
+  );
+
+  const handleSyncShiftFromHourly = useCallback(() => {
+    const agg = aggregateShiftFromHourlySlots(hourlySlots, activeShift);
+    setShiftReports((prev) => ({
+      ...prev,
+      [activeShift]: applyHourlyAggregateToShiftCounters(prev[activeShift], agg)
+    }));
+  }, [hourlySlots, activeShift]);
 
   const [reminderConfig, setReminderConfig] = useState<ReportReminderConfig>(() => {
     try {
@@ -346,24 +534,35 @@ export default function App() {
     try {
       localStorage.setItem(
         'toolhub_hourly_report_v1',
-        JSON.stringify({ dateKey: getTodayDateKey(), data: hourlyData })
+        JSON.stringify({
+          dateKey: getTodayDateKey(),
+          activeSlot: activeHourlySlot,
+          slots: hourlySlots,
+          data: hourlyData
+        })
       );
     } catch {
       // ignore
     }
-  }, [hourlyData]);
+  }, [activeHourlySlot, hourlySlots, hourlyData]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('toolhub_store_code_v1', shiftData.storeCode || '679VX');
+      localStorage.setItem('toolhub_store_code_v1', shiftMeta.storeCode || '679VX');
       localStorage.setItem(
         'toolhub_shift_report_v1',
-        JSON.stringify({ dateKey: getTodayDateKey(), data: shiftData })
+        JSON.stringify({
+          dateKey: getTodayDateKey(),
+          activeShift,
+          meta: shiftMeta,
+          byShift: shiftReports,
+          data: shiftData
+        })
       );
     } catch {
       // ignore
     }
-  }, [shiftData]);
+  }, [activeShift, shiftMeta, shiftReports, shiftData]);
 
   useEffect(() => {
     try {
@@ -427,8 +626,9 @@ export default function App() {
       const due = findDueReminder(
         new Date(),
         reminderConfig,
-        hourlyData,
-        shiftData,
+        hourlySlots,
+        shiftReports,
+        shiftMeta,
         handledReminderIds
       );
 
@@ -472,7 +672,7 @@ export default function App() {
     checkSchedule();
     const timer = window.setInterval(checkSchedule, 15000);
     return () => window.clearInterval(timer);
-  }, [reminderConfig, hourlyData, shiftData, handledReminderIds, hapticEnabled]);
+  }, [reminderConfig, hourlySlots, shiftReports, shiftMeta, handledReminderIds, hapticEnabled]);
 
   // Toast
   const [toastMessage, setToastMessage] = useState('');
@@ -554,12 +754,13 @@ export default function App() {
     setContextMenuState(null);
   }, [activeTab, selectedCategory]);
 
-  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, studySchedules, dailyReports)
+  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, studySchedules, personalEvents, dailyReports)
   useEffect(() => {
     let unsubTools: (() => void) | null = null;
     let unsubTasks: (() => void) | null = null;
     let unsubSchedules: (() => void) | null = null;
     let unsubStudySchedules: (() => void) | null = null;
+    let unsubPersonalEvents: (() => void) | null = null;
     let unsubDailyReport: (() => void) | null = null;
 
     const cleanupListeners = () => {
@@ -578,6 +779,10 @@ export default function App() {
       if (unsubStudySchedules) {
         unsubStudySchedules();
         unsubStudySchedules = null;
+      }
+      if (unsubPersonalEvents) {
+        unsubPersonalEvents();
+        unsubPersonalEvents = null;
       }
       if (unsubDailyReport) {
         unsubDailyReport();
@@ -754,6 +959,53 @@ export default function App() {
           }
         );
 
+        const personalEventsQuery = query(
+          collection(db, 'personalEvents'),
+          where('userId', '==', user.uid),
+          limit(150)
+        );
+        unsubPersonalEvents = onSnapshot(
+          personalEventsQuery,
+          (snapshot) => {
+            const remoteEvents: PersonalEvent[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              const validCategory: PersonalEventCategory =
+                data.category === 'wedding' ||
+                data.category === 'birthday' ||
+                data.category === 'family' ||
+                data.category === 'travel' ||
+                data.category === 'health'
+                  ? data.category
+                  : 'other';
+              const validWk = (STUDY_WEEKDAYS as readonly string[]).includes(data.weekdayKey)
+                ? data.weekdayKey
+                : 'T2';
+
+              remoteEvents.push({
+                id: docSnap.id,
+                userId: data.userId,
+                title: data.title || 'Sự kiện cá nhân',
+                category: validCategory,
+                dateStr: data.dateStr || '',
+                weekdayKey: validWk,
+                allDay: Boolean(data.allDay),
+                startTime: data.startTime || '',
+                endTime: data.endTime || '',
+                location: data.location || '',
+                repeatYearly: Boolean(data.repeatYearly),
+                note: data.note || '',
+                createdAt: data.createdAt,
+                updatedAt: data.updatedAt
+              });
+            });
+            setPersonalEvents(remoteEvents);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'personalEvents');
+          }
+        );
+
         const todayKey = getTodayDateKey();
         const reportDocId = `${user.uid}_${todayKey}`;
         unsubDailyReport = onSnapshot(
@@ -765,27 +1017,30 @@ export default function App() {
                 Number(data.slot)
               )
                 ? (Number(data.slot) as HourlySlot)
-                : createDefaultHourlyData().slot;
-              const validShift = data.shift === 'morning' ? 'morning' : 'afternoon';
+                : getSuggestedHourlySlot();
+              const validShift: ShiftType = data.shift === 'morning' ? 'morning' : 'afternoon';
 
-              const nextHourly: HourlyReportData = {
-                slot: validSlot,
-                htktCount: Math.max(0, Number(data.htktCount) || 0),
-                consultExtraCount: Math.max(0, Number(data.consultExtraCount) || 0),
-                tradeInVisitCount: Math.max(0, Number(data.tradeInVisitCount) || 0),
-                tradeInSuccessCount: Math.max(0, Number(data.tradeInSuccessCount) || 0)
-              };
-              const nextShift: ShiftReportData = {
-                shift: validShift,
-                dateStr: typeof data.dateStr === 'string' && data.dateStr ? data.dateStr : getTodayShortDate(),
-                storeCode: typeof data.storeCode === 'string' ? data.storeCode : '679VX',
-                valuationCount: Math.max(0, Number(data.valuationCount) || 0),
-                successCount: Math.max(0, Number(data.successCount) || 0),
-                missCount: Math.max(0, Number(data.missCount) || 0),
-                returnCount: Math.max(0, Number(data.returnCount) || 0),
-                ggMapsCount: Math.max(0, Number(data.ggMapsCount) || 0),
-                buyerCount: Math.max(0, Number(data.buyerCount) || 0),
-                totalHtktCount: Math.max(0, Number(data.totalHtktCount) || 0)
+              const nextHourlySlots = sanitizeHourlySlotsMap(data.hourlySlots, validSlot, {
+                htktCount: clampReportCount(data.htktCount),
+                consultExtraCount: clampReportCount(data.consultExtraCount),
+                tradeInVisitCount: clampReportCount(data.tradeInVisitCount),
+                tradeInSuccessCount: clampReportCount(data.tradeInSuccessCount)
+              });
+              const nextShiftReports = sanitizeShiftReportsByShift(data.shiftReports, validShift, {
+                valuationCount: clampReportCount(data.valuationCount),
+                successCount: clampReportCount(data.successCount),
+                missCount: clampReportCount(data.missCount),
+                returnCount: clampReportCount(data.returnCount),
+                ggMapsCount: clampReportCount(data.ggMapsCount),
+                buyerCount: clampReportCount(data.buyerCount),
+                totalHtktCount: clampReportCount(data.totalHtktCount)
+              });
+              const nextShiftMeta = {
+                dateStr:
+                  typeof data.dateStr === 'string' && data.dateStr
+                    ? data.dateStr
+                    : getTodayShortDate(),
+                storeCode: typeof data.storeCode === 'string' ? data.storeCode : '679VX'
               };
               const nextCompletedSlots = Array.isArray(data.completedSlots)
                 ? data.completedSlots.map((n: unknown) => Number(n)).filter((n: number) => !Number.isNaN(n))
@@ -799,16 +1054,22 @@ export default function App() {
 
               lastSyncedReportSigRef.current = JSON.stringify({
                 dateKey: todayKey,
-                hourly: nextHourly,
-                shift: nextShift,
+                activeSlot: validSlot,
+                hourlySlots: nextHourlySlots,
+                activeShift: validShift,
+                shiftMeta: nextShiftMeta,
+                shiftReports: nextShiftReports,
                 completedSlots: nextCompletedSlots,
                 completedShifts: nextCompletedShifts,
                 handledReminderIds: nextHandledIds
               });
               setReportSyncReady(true);
 
-              setHourlyData(nextHourly);
-              setShiftData(nextShift);
+              setActiveHourlySlot(validSlot);
+              setHourlySlots(nextHourlySlots);
+              setActiveShift(validShift);
+              setShiftMeta(nextShiftMeta);
+              setShiftReports(nextShiftReports);
               setCompletedSlotsToday(nextCompletedSlots);
               setCompletedShiftsToday(nextCompletedShifts);
               setHandledReminderIds(nextHandledIds);
@@ -837,38 +1098,30 @@ export default function App() {
     if (!currentUser || !reportSyncReady) return;
 
     const todayKey = getTodayDateKey();
-    const clampCount = (v: number) => Math.max(0, Math.min(10000, Math.floor(Number(v) || 0)));
-    const validSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(hourlyData.slot)
-      ? hourlyData.slot
+    const validSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(activeHourlySlot)
+      ? activeHourlySlot
       : 18;
+    const validShift: ShiftType = activeShift === 'morning' ? 'morning' : 'afternoon';
     const safeCompletedSlots = Array.from(new Set(completedSlotsToday)).slice(0, 10);
     const safeCompletedShifts = Array.from(new Set(completedShiftsToday)).slice(0, 5);
     const safeHandledIds = Array.from(new Set(handledReminderIds)).slice(-20);
 
-    const normalizedHourly: HourlyReportData = {
-      slot: validSlot,
-      htktCount: clampCount(hourlyData.htktCount),
-      consultExtraCount: clampCount(hourlyData.consultExtraCount),
-      tradeInVisitCount: clampCount(hourlyData.tradeInVisitCount),
-      tradeInSuccessCount: clampCount(hourlyData.tradeInSuccessCount)
+    const normalizedHourlySlots = sanitizeHourlySlotsMap(hourlySlots);
+    const normalizedShiftReports = sanitizeShiftReportsByShift(shiftReports);
+    const normalizedShiftMeta = {
+      dateStr: (shiftMeta.dateStr || getTodayShortDate()).slice(0, 20),
+      storeCode: (shiftMeta.storeCode || '679VX').slice(0, 30)
     };
-    const normalizedShift: ShiftReportData = {
-      shift: shiftData.shift === 'morning' ? 'morning' : 'afternoon',
-      dateStr: (shiftData.dateStr || getTodayShortDate()).slice(0, 20),
-      storeCode: (shiftData.storeCode || '679VX').slice(0, 30),
-      valuationCount: clampCount(shiftData.valuationCount),
-      successCount: clampCount(shiftData.successCount),
-      missCount: clampCount(shiftData.missCount),
-      returnCount: clampCount(shiftData.returnCount),
-      ggMapsCount: clampCount(shiftData.ggMapsCount),
-      buyerCount: clampCount(shiftData.buyerCount),
-      totalHtktCount: clampCount(shiftData.totalHtktCount)
-    };
+    const activeSlotCounts = normalizedHourlySlots[validSlot];
+    const activeShiftCounts = normalizedShiftReports[validShift];
 
     const sig = JSON.stringify({
       dateKey: todayKey,
-      hourly: normalizedHourly,
-      shift: normalizedShift,
+      activeSlot: validSlot,
+      hourlySlots: normalizedHourlySlots,
+      activeShift: validShift,
+      shiftMeta: normalizedShiftMeta,
+      shiftReports: normalizedShiftReports,
       completedSlots: safeCompletedSlots,
       completedShifts: safeCompletedShifts,
       handledReminderIds: safeHandledIds
@@ -880,19 +1133,16 @@ export default function App() {
       safeCompletedSlots.length > 0 ||
       safeCompletedShifts.length > 0 ||
       safeHandledIds.length > 0 ||
-      normalizedHourly.htktCount > 0 ||
-      normalizedHourly.consultExtraCount > 0 ||
-      normalizedHourly.tradeInVisitCount > 0 ||
-      normalizedHourly.tradeInSuccessCount > 0 ||
-      normalizedShift.valuationCount > 0 ||
-      normalizedShift.successCount > 0 ||
-      normalizedShift.missCount > 0 ||
-      normalizedShift.returnCount > 0 ||
-      normalizedShift.ggMapsCount > 0 ||
-      normalizedShift.buyerCount > 0 ||
-      normalizedShift.totalHtktCount > 0;
+      HOURLY_SLOTS.some((s) => hasHourlySlotActivity(normalizedHourlySlots[s])) ||
+      hasShiftCountersActivity(normalizedShiftReports.morning) ||
+      hasShiftCountersActivity(normalizedShiftReports.afternoon);
 
     if (!lastSyncedReportSigRef.current && !hasAnyProgress) return;
+
+    const firestoreHourlySlots: Record<string, HourlySlotCounts> = {};
+    for (const s of HOURLY_SLOTS) {
+      firestoreHourlySlots[String(s)] = normalizedHourlySlots[s];
+    }
 
     const reportDocId = `${currentUser.uid}_${todayKey}`;
     const timer = window.setTimeout(async () => {
@@ -901,21 +1151,26 @@ export default function App() {
         await setDoc(doc(db, 'dailyReports', reportDocId), {
           userId: currentUser.uid,
           dateKey: todayKey,
-          slot: normalizedHourly.slot,
-          htktCount: normalizedHourly.htktCount,
-          consultExtraCount: normalizedHourly.consultExtraCount,
-          tradeInVisitCount: normalizedHourly.tradeInVisitCount,
-          tradeInSuccessCount: normalizedHourly.tradeInSuccessCount,
-          shift: normalizedShift.shift,
-          dateStr: normalizedShift.dateStr,
-          storeCode: normalizedShift.storeCode,
-          valuationCount: normalizedShift.valuationCount,
-          successCount: normalizedShift.successCount,
-          missCount: normalizedShift.missCount,
-          returnCount: normalizedShift.returnCount,
-          ggMapsCount: normalizedShift.ggMapsCount,
-          buyerCount: normalizedShift.buyerCount,
-          totalHtktCount: normalizedShift.totalHtktCount,
+          slot: validSlot,
+          htktCount: activeSlotCounts.htktCount,
+          consultExtraCount: activeSlotCounts.consultExtraCount,
+          tradeInVisitCount: activeSlotCounts.tradeInVisitCount,
+          tradeInSuccessCount: activeSlotCounts.tradeInSuccessCount,
+          shift: validShift,
+          dateStr: normalizedShiftMeta.dateStr,
+          storeCode: normalizedShiftMeta.storeCode,
+          valuationCount: activeShiftCounts.valuationCount,
+          successCount: activeShiftCounts.successCount,
+          missCount: activeShiftCounts.missCount,
+          returnCount: activeShiftCounts.returnCount,
+          ggMapsCount: activeShiftCounts.ggMapsCount,
+          buyerCount: activeShiftCounts.buyerCount,
+          totalHtktCount: activeShiftCounts.totalHtktCount,
+          hourlySlots: firestoreHourlySlots,
+          shiftReports: {
+            morning: normalizedShiftReports.morning,
+            afternoon: normalizedShiftReports.afternoon
+          },
           completedSlots: safeCompletedSlots,
           completedShifts: safeCompletedShifts,
           handledReminderIds: safeHandledIds,
@@ -928,7 +1183,18 @@ export default function App() {
     }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [currentUser, reportSyncReady, hourlyData, shiftData, completedSlotsToday, completedShiftsToday, handledReminderIds]);
+  }, [
+    currentUser,
+    reportSyncReady,
+    activeHourlySlot,
+    hourlySlots,
+    activeShift,
+    shiftMeta,
+    shiftReports,
+    completedSlotsToday,
+    completedShiftsToday,
+    handledReminderIds
+  ]);
 
   // Save local cache fallback
   useEffect(() => {
@@ -962,6 +1228,14 @@ export default function App() {
       // ignore
     }
   }, [studyEntries]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_personal_events_v1', JSON.stringify(personalEvents));
+    } catch {
+      // ignore
+    }
+  }, [personalEvents]);
 
   // Google Login
   const handleLogin = async () => {
@@ -1288,48 +1562,68 @@ export default function App() {
     }
   };
 
-  const handleDeleteTask = async (id: string) => {
-    if (currentUser) {
-      try {
-        await deleteDoc(doc(db, 'tasks', id));
-        showToast('Đã xóa công việc');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `tasks/${id}`);
+  const handleDeleteTask = (id: string) => {
+    const target = tasks.find((t) => t.id === id);
+    if (!target) return;
+
+    setConfirmDialog({
+      title: 'Xóa công việc?',
+      description: `Bạn có chắc muốn xóa công việc "${target.title}"?`,
+      confirmLabel: 'Xóa công việc',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            await deleteDoc(doc(db, 'tasks', id));
+            showToast('Đã xóa công việc');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `tasks/${id}`);
+          }
+        } else {
+          setTasks((prev) => prev.filter((t) => t.id !== id));
+          showToast('Đã xóa công việc');
+        }
       }
-    } else {
-      setTasks((prev) => prev.filter((t) => t.id !== id));
-      showToast('Đã xóa công việc');
-    }
+    });
   };
 
-  const handleClearCompletedTasks = async () => {
+  const handleClearCompletedTasks = () => {
     const completed = tasks.filter((t) => t.completed);
     if (completed.length === 0) return;
 
-    if (currentUser) {
-      try {
-        setIsSyncing(true);
-        const batch = writeBatch(db);
-        completed.forEach((t) => batch.delete(doc(db, 'tasks', t.id)));
-        await batch.commit();
-        showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, 'tasks');
-      } finally {
-        setIsSyncing(false);
+    setConfirmDialog({
+      title: 'Xóa các việc đã hoàn thành?',
+      description: `Bạn có chắc muốn xóa ${completed.length} công việc đã hoàn thành khỏi danh sách?`,
+      confirmLabel: `Xóa ${completed.length} việc`,
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            const batch = writeBatch(db);
+            completed.forEach((t) => batch.delete(doc(db, 'tasks', t.id)));
+            await batch.commit();
+            showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, 'tasks');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setTasks((prev) => prev.filter((t) => !t.completed));
+          showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
+        }
       }
-    } else {
-      setTasks((prev) => prev.filter((t) => !t.completed));
-      showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
-    }
+    });
   };
 
   // --- WORK SCHEDULES CRUD (Firestore + local fallback) ---
-  const handleSavePastedSchedule = async (
+  const commitSavePastedSchedule = async (
     entries: ParsedScheduleItem[],
     mode: 'replace' | 'append'
   ) => {
-    if (entries.length === 0) return;
     const now = new Date().toISOString();
     const baseTime = Date.now();
     const startOrder = mode === 'append' ? schedules.length : 0;
@@ -1387,6 +1681,27 @@ export default function App() {
       setSchedules((prev) => (mode === 'replace' ? created : [...prev, ...created]));
       showToast(`Đã lưu lịch làm việc (${entries.length} ngày)`);
     }
+  };
+
+  const handleSavePastedSchedule = async (
+    entries: ParsedScheduleItem[],
+    mode: 'replace' | 'append'
+  ) => {
+    if (entries.length === 0) return;
+    if (mode === 'replace' && schedules.length > 0) {
+      setConfirmDialog({
+        title: 'Thay thế lịch làm việc cũ?',
+        description: `Hành động này sẽ xóa ${schedules.length} ngày lịch làm việc cũ và thay bằng ${entries.length} ngày mới.`,
+        confirmLabel: 'Thay thế lịch',
+        destructive: true,
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          await commitSavePastedSchedule(entries, 'replace');
+        }
+      });
+      return;
+    }
+    await commitSavePastedSchedule(entries, mode);
   };
 
   const handleSaveSingleSchedule = async (
@@ -1487,18 +1802,32 @@ export default function App() {
     }
   };
 
-  const handleDeleteSchedule = async (id: string) => {
-    if (currentUser) {
-      try {
-        await deleteDoc(doc(db, 'schedules', id));
-        showToast('Đã xóa ca khỏi lịch');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `schedules/${id}`);
+  const handleDeleteSchedule = (id: string) => {
+    const target = schedules.find((s) => s.id === id);
+    if (!target) return;
+
+    setConfirmDialog({
+      title: 'Xóa ca làm việc?',
+      description: `Bạn có chắc muốn xóa "${target.shiftName}"${
+        target.dayLabel ? ` (${target.dayLabel})` : ''
+      } khỏi lịch làm việc?`,
+      confirmLabel: 'Xóa ca làm',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            await deleteDoc(doc(db, 'schedules', id));
+            showToast('Đã xóa ca khỏi lịch');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `schedules/${id}`);
+          }
+        } else {
+          setSchedules((prev) => prev.filter((s) => s.id !== id));
+          showToast('Đã xóa ca khỏi lịch');
+        }
       }
-    } else {
-      setSchedules((prev) => prev.filter((s) => s.id !== id));
-      showToast('Đã xóa ca khỏi lịch');
-    }
+    });
   };
 
   const requestClearSchedule = () => {
@@ -1665,11 +1994,10 @@ export default function App() {
     }
   };
 
-  const handleSavePastedStudy = async (
+  const commitSavePastedStudy = async (
     entries: ParsedStudyItem[],
     mode: 'replace' | 'append'
   ) => {
-    if (entries.length === 0) return;
     const now = new Date().toISOString();
     const baseTime = Date.now();
 
@@ -1739,18 +2067,53 @@ export default function App() {
     }
   };
 
-  const handleDeleteStudy = async (id: string) => {
-    if (currentUser) {
-      try {
-        await deleteDoc(doc(db, 'studySchedules', id));
-        showToast('Đã xóa buổi học');
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `studySchedules/${id}`);
-      }
-    } else {
-      setStudyEntries((prev) => prev.filter((item) => item.id !== id));
-      showToast('Đã xóa buổi học');
+  const handleSavePastedStudy = async (
+    entries: ParsedStudyItem[],
+    mode: 'replace' | 'append'
+  ) => {
+    if (entries.length === 0) return;
+    if (mode === 'replace' && studyEntries.length > 0) {
+      setConfirmDialog({
+        title: 'Thay thế lịch học cũ?',
+        description: `Hành động này sẽ xóa ${studyEntries.length} buổi học cũ và thay bằng ${entries.length} buổi học mới.`,
+        confirmLabel: 'Thay thế lịch học',
+        destructive: true,
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          await commitSavePastedStudy(entries, 'replace');
+        }
+      });
+      return;
     }
+    await commitSavePastedStudy(entries, mode);
+  };
+
+  const handleDeleteStudy = (id: string) => {
+    const target = studyEntries.find((item) => item.id === id);
+    if (!target) return;
+
+    setConfirmDialog({
+      title: 'Xóa buổi học?',
+      description: `Bạn có chắc muốn xóa buổi học "${target.subject}"${
+        target.dateStr ? ` (${target.dateStr})` : ''
+      }?`,
+      confirmLabel: 'Xóa buổi học',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            await deleteDoc(doc(db, 'studySchedules', id));
+            showToast('Đã xóa buổi học');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `studySchedules/${id}`);
+          }
+        } else {
+          setStudyEntries((prev) => prev.filter((item) => item.id !== id));
+          showToast('Đã xóa buổi học');
+        }
+      }
+    });
   };
 
   const requestClearStudy = () => {
@@ -1781,10 +2144,288 @@ export default function App() {
     });
   };
 
+  // --- PERSONAL EVENTS CRUD (Firestore + local fallback) ---
+  const handleSavePersonalEvent = async (
+    entry: Omit<PersonalEvent, 'id'> & { id?: string }
+  ) => {
+    const now = new Date().toISOString();
+    const eventId =
+      entry.id || `event_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const safeTitle = (entry.title || '').trim().slice(0, 120);
+    const safeDateStr = (entry.dateStr || '').trim().slice(0, 20);
+    if (!safeTitle || !safeDateStr) return;
+
+    const safeCategory: PersonalEventCategory =
+      entry.category === 'wedding' ||
+      entry.category === 'birthday' ||
+      entry.category === 'family' ||
+      entry.category === 'travel' ||
+      entry.category === 'health'
+        ? entry.category
+        : 'other';
+    const safeWeekdayKey = (STUDY_WEEKDAYS as readonly string[]).includes(entry.weekdayKey)
+      ? entry.weekdayKey
+      : 'T2';
+    const safeAllDay = Boolean(entry.allDay);
+    const safeStartTime = safeAllDay ? '' : (entry.startTime || '').trim().slice(0, 10);
+    const safeEndTime = safeAllDay ? '' : (entry.endTime || '').trim().slice(0, 10);
+    const safeLocation = (entry.location || '').trim().slice(0, 100);
+    const safeRepeatYearly = Boolean(entry.repeatYearly);
+    const safeNote = (entry.note || '').trim().slice(0, 240);
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const docRef = doc(db, 'personalEvents', eventId);
+        if (entry.id) {
+          await updateDoc(docRef, {
+            title: safeTitle,
+            category: safeCategory,
+            dateStr: safeDateStr,
+            weekdayKey: safeWeekdayKey,
+            allDay: safeAllDay,
+            startTime: safeStartTime,
+            endTime: safeEndTime,
+            location: safeLocation,
+            repeatYearly: safeRepeatYearly,
+            note: safeNote,
+            updatedAt: now
+          });
+          showToast('Đã cập nhật sự kiện cá nhân');
+        } else {
+          await setDoc(docRef, {
+            userId: currentUser.uid,
+            title: safeTitle,
+            category: safeCategory,
+            dateStr: safeDateStr,
+            weekdayKey: safeWeekdayKey,
+            allDay: safeAllDay,
+            startTime: safeStartTime,
+            endTime: safeEndTime,
+            location: safeLocation,
+            repeatYearly: safeRepeatYearly,
+            note: safeNote,
+            createdAt: now,
+            updatedAt: now
+          });
+          showToast('Đã lưu sự kiện cá nhân');
+        }
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          entry.id ? OperationType.UPDATE : OperationType.CREATE,
+          `personalEvents/${eventId}`
+        );
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      if (entry.id) {
+        setPersonalEvents((prev) =>
+          prev.map((item) =>
+            item.id === entry.id
+              ? {
+                  ...item,
+                  title: safeTitle,
+                  category: safeCategory,
+                  dateStr: safeDateStr,
+                  weekdayKey: safeWeekdayKey,
+                  allDay: safeAllDay,
+                  startTime: safeStartTime,
+                  endTime: safeEndTime,
+                  location: safeLocation,
+                  repeatYearly: safeRepeatYearly,
+                  note: safeNote,
+                  updatedAt: now
+                }
+              : item
+          )
+        );
+        showToast('Đã cập nhật sự kiện cá nhân');
+      } else {
+        setPersonalEvents((prev) => [
+          ...prev,
+          {
+            id: eventId,
+            title: safeTitle,
+            category: safeCategory,
+            dateStr: safeDateStr,
+            weekdayKey: safeWeekdayKey,
+            allDay: safeAllDay,
+            startTime: safeStartTime,
+            endTime: safeEndTime,
+            location: safeLocation,
+            repeatYearly: safeRepeatYearly,
+            note: safeNote,
+            createdAt: now,
+            updatedAt: now
+          }
+        ]);
+        showToast('Đã lưu sự kiện cá nhân');
+      }
+    }
+  };
+
+  const commitSavePastedPersonalEvents = async (
+    entries: ParsedPersonalEventItem[],
+    mode: 'replace' | 'append'
+  ) => {
+    const now = new Date().toISOString();
+    const baseTime = Date.now();
+    const validEntries = entries.filter(
+      (entry) => (entry.title || '').trim().length > 0 && (entry.dateStr || '').trim().length > 0
+    );
+    if (validEntries.length === 0) return;
+
+    const sanitizeItem = (entry: ParsedPersonalEventItem) => {
+      const safeCategory: PersonalEventCategory =
+        entry.category === 'wedding' ||
+        entry.category === 'birthday' ||
+        entry.category === 'family' ||
+        entry.category === 'travel' ||
+        entry.category === 'health'
+          ? entry.category
+          : 'other';
+      const safeWeekdayKey = (STUDY_WEEKDAYS as readonly string[]).includes(entry.weekdayKey)
+        ? entry.weekdayKey
+        : 'T2';
+      const safeAllDay = Boolean(entry.allDay);
+      return {
+        title: entry.title.trim().slice(0, 120),
+        category: safeCategory,
+        dateStr: entry.dateStr.trim().slice(0, 20),
+        weekdayKey: safeWeekdayKey,
+        allDay: safeAllDay,
+        startTime: safeAllDay ? '' : (entry.startTime || '').trim().slice(0, 10),
+        endTime: safeAllDay ? '' : (entry.endTime || '').trim().slice(0, 10),
+        location: (entry.location || '').trim().slice(0, 100),
+        repeatYearly: Boolean(entry.repeatYearly),
+        note: (entry.note || '').trim().slice(0, 240)
+      };
+    };
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const batch = writeBatch(db);
+        if (mode === 'replace') {
+          personalEvents.forEach((oldItem) => {
+            batch.delete(doc(db, 'personalEvents', oldItem.id));
+          });
+        }
+        validEntries.forEach((entry, idx) => {
+          const eventId = `event_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+          const safe = sanitizeItem(entry);
+          batch.set(doc(db, 'personalEvents', eventId), {
+            userId: currentUser.uid,
+            ...safe,
+            createdAt: now,
+            updatedAt: now
+          });
+        });
+        await batch.commit();
+        showToast(`Đã lưu ${validEntries.length} sự kiện cá nhân`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'personalEvents');
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      const created: PersonalEvent[] = validEntries.map((entry, idx) => ({
+        id: `event_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+        ...sanitizeItem(entry),
+        createdAt: now,
+        updatedAt: now
+      }));
+      setPersonalEvents((prev) => (mode === 'replace' ? created : [...prev, ...created]));
+      showToast(`Đã lưu ${validEntries.length} sự kiện cá nhân`);
+    }
+  };
+
+  const handleSavePastedPersonalEvents = async (
+    entries: ParsedPersonalEventItem[],
+    mode: 'replace' | 'append'
+  ) => {
+    if (entries.length === 0) return;
+    if (mode === 'replace' && personalEvents.length > 0) {
+      setConfirmDialog({
+        title: 'Thay thế sự kiện cá nhân cũ?',
+        description: `Hành động này sẽ xóa ${personalEvents.length} sự kiện cũ và thay bằng ${entries.length} sự kiện mới.`,
+        confirmLabel: 'Thay thế sự kiện',
+        destructive: true,
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          await commitSavePastedPersonalEvents(entries, 'replace');
+        }
+      });
+      return;
+    }
+    await commitSavePastedPersonalEvents(entries, mode);
+  };
+
+  const handleDeletePersonalEvent = (id: string) => {
+    const target = personalEvents.find((item) => item.id === id);
+    if (!target) return;
+
+    setConfirmDialog({
+      title: 'Xóa sự kiện cá nhân?',
+      description: `Bạn có chắc muốn xóa sự kiện "${target.title}"${
+        target.dateStr ? ` (${target.dateStr})` : ''
+      }?`,
+      confirmLabel: 'Xóa sự kiện',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            await deleteDoc(doc(db, 'personalEvents', id));
+            showToast('Đã xóa sự kiện cá nhân');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `personalEvents/${id}`);
+          }
+        } else {
+          setPersonalEvents((prev) => prev.filter((item) => item.id !== id));
+          showToast('Đã xóa sự kiện cá nhân');
+        }
+      }
+    });
+  };
+
+  const requestClearPersonalEvents = () => {
+    setConfirmDialog({
+      title: 'Xóa toàn bộ sự kiện cá nhân?',
+      description: `Bạn có chắc muốn xóa tất cả ${personalEvents.length} sự kiện cá nhân hiện có?`,
+      confirmLabel: 'Xóa sự kiện',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            const batch = writeBatch(db);
+            personalEvents.forEach((item) =>
+              batch.delete(doc(db, 'personalEvents', item.id))
+            );
+            await batch.commit();
+            showToast('Đã xóa toàn bộ sự kiện cá nhân');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, 'personalEvents');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setPersonalEvents([]);
+          showToast('Đã xóa toàn bộ sự kiện cá nhân');
+        }
+      }
+    });
+  };
+
   // Copy Quick Report (Hourly)
   const handleCopyHourlyReport = (slotOverride?: HourlySlot) => {
-    const slotToUse = slotOverride ?? hourlyData.slot;
-    const text = formatHourlyReport({ ...hourlyData, slot: slotToUse });
+    const slotToUse = slotOverride ?? activeHourlySlot;
+    const slotCounts = hourlySlots[slotToUse] || createEmptyHourlySlotCounts();
+    const text = formatHourlyReport({ slot: slotToUse, ...slotCounts });
     triggerHaptic();
     navigator.clipboard?.writeText(text).catch(() => {});
     setCompletedSlotsToday((prev) => (prev.includes(slotToUse) ? prev : [...prev, slotToUse]));
@@ -2030,6 +2671,13 @@ export default function App() {
   // Derived lists
   const pinnedTools = useMemo(() => tools.filter((t) => t.isPinned), [tools]);
   const pendingTasksCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
+  const hasScheduleConflict = useMemo(
+    () =>
+      personalEvents.some(
+        (ev) => findEventConflicts(ev, schedules, studyEntries).total > 0
+      ),
+    [personalEvents, schedules, studyEntries]
+  );
 
   const filteredTools = useMemo(() => {
     const list = tools.filter((tool) => {
@@ -2113,13 +2761,23 @@ export default function App() {
   };
 
   const handleRemoveCustomCategory = (catId: string) => {
-    const updated = customCategories.filter((c) => c !== catId);
-    setCustomCategories(updated);
-    localStorage.setItem('toolhub_custom_categories_v1', JSON.stringify(updated));
-    if (selectedCategory === catId) {
-      setSelectedCategory('all');
-    }
-    showToast(`Đã xóa nhóm "${CATEGORY_NAMES[catId] || catId}"`);
+    const label = CATEGORY_NAMES[catId] || catId;
+    setConfirmDialog({
+      title: 'Xóa nhóm phân loại?',
+      description: `Bạn có chắc muốn xóa nhóm "${label}" khỏi danh sách phân loại?`,
+      confirmLabel: 'Xóa nhóm',
+      destructive: true,
+      onConfirm: () => {
+        setConfirmDialog(null);
+        const updated = customCategories.filter((c) => c !== catId);
+        setCustomCategories(updated);
+        localStorage.setItem('toolhub_custom_categories_v1', JSON.stringify(updated));
+        if (selectedCategory === catId) {
+          setSelectedCategory('all');
+        }
+        showToast(`Đã xóa nhóm "${label}"`);
+      }
+    });
   };
 
   return (
@@ -2152,6 +2810,8 @@ export default function App() {
         pinnedCount={pinnedTools.length}
         pendingTasksCount={pendingTasksCount}
         studyCount={studyEntries.length}
+        eventsCount={personalEvents.length}
+        hasScheduleConflict={hasScheduleConflict}
         hasActiveReminder={!!activeReminder}
       />
 
@@ -2185,10 +2845,10 @@ export default function App() {
           onEditNumbers={() => {
             if (!activeReminder) return;
             if (activeReminder.slot) {
-              setHourlyData((prev) => ({ ...prev, slot: activeReminder.slot! }));
+              setActiveHourlySlot(activeReminder.slot);
             }
             if (activeReminder.shift) {
-              setShiftData((prev) => ({ ...prev, shift: activeReminder.shift! }));
+              setActiveShift(activeReminder.shift);
             }
             setReportSubTab(activeReminder.kind);
             setActiveTab('reports');
@@ -2401,8 +3061,10 @@ export default function App() {
             tasks={tasks}
             schedules={schedules}
             studyEntries={studyEntries}
+            personalEvents={personalEvents}
             hourlyData={hourlyData}
-            onChangeHourly={setHourlyData}
+            hourlySlots={hourlySlots}
+            onChangeHourly={handleChangeHourly}
             onCopyHourly={handleCopyHourlyReport}
             completedSlotsToday={completedSlotsToday}
             completedShiftsToday={completedShiftsToday}
@@ -2415,6 +3077,9 @@ export default function App() {
             onSaveSingleSchedule={handleSaveSingleSchedule}
             onDeleteSchedule={handleDeleteSchedule}
             onRequestClearSchedule={requestClearSchedule}
+            onSavePersonalEvent={handleSavePersonalEvent}
+            onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
+            onDeletePersonalEvent={handleDeletePersonalEvent}
             onOpenReports={() => setActiveTab('reports')}
             onOpenStudy={() => setActiveTab('study')}
             onCopyText={handleCopyText}
@@ -2422,15 +3087,20 @@ export default function App() {
           />
         )}
 
-        {/* VIEW 1.8: LỊCH HỌC & THỜI KHÓA BIỂU */}
+        {/* VIEW 1.8: LỊCH HỌC & SỰ KIỆN CÁ NHÂN */}
         {activeTab === 'study' && (
           <StudyScheduleView
             studyEntries={studyEntries}
             workSchedules={schedules}
+            personalEvents={personalEvents}
             onSaveSingleStudy={handleSaveSingleStudy}
             onSavePastedStudy={handleSavePastedStudy}
             onDeleteStudy={handleDeleteStudy}
             onRequestClearStudy={requestClearStudy}
+            onSavePersonalEvent={handleSavePersonalEvent}
+            onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
+            onDeletePersonalEvent={handleDeletePersonalEvent}
+            onRequestClearPersonalEvents={requestClearPersonalEvents}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />
@@ -2538,9 +3208,18 @@ export default function App() {
         {activeTab === 'reports' && (
           <ReportsView
             hourlyData={hourlyData}
-            onChangeHourly={setHourlyData}
+            hourlySlots={hourlySlots}
+            onChangeHourly={handleChangeHourly}
             shiftData={shiftData}
-            onChangeShift={setShiftData}
+            onChangeShift={handleChangeShift}
+            onSyncShiftFromHourly={() => {
+              handleSyncShiftFromHourly();
+              showToast(
+                `Đã cập nhật ${
+                  activeShift === 'morning' ? 'ca sáng (10h–14h)' : 'ca chiều (16h–22h)'
+                } từ khung giờ`
+              );
+            }}
             reminderConfig={reminderConfig}
             onChangeReminderConfig={setReminderConfig}
             completedSlotsToday={completedSlotsToday}
@@ -2548,19 +3227,62 @@ export default function App() {
             onCopyHourly={handleCopyHourlyReport}
             onCopyShift={handleCopyShiftReport}
             onResetHourly={() => {
-              setHourlyData((prev) => ({
-                ...createDefaultHourlyData(),
-                slot: prev.slot
-              }));
-              showToast('Đã đặt lại số liệu khung giờ về 0');
+              if (!hasHourlySlotActivity(hourlyData)) {
+                showToast(`Số liệu khung ${activeHourlySlot}h đã ở mức 0`);
+                return;
+              }
+              const targetSlot = activeHourlySlot;
+              const targetShift = getShiftForHourlySlot(targetSlot);
+              setConfirmDialog({
+                title: `Đặt lại số liệu khung ${targetSlot}h?`,
+                description: `Số đếm của khung ${targetSlot}h sẽ về 0 và tự động trừ khỏi tổng ${
+                  targetShift === 'morning' ? 'ca sáng' : 'ca chiều'
+                }.`,
+                confirmLabel: 'Đặt lại về 0',
+                destructive: true,
+                onConfirm: () => {
+                  setConfirmDialog(null);
+                  const updatedSlots: HourlySlotsMap = {
+                    ...hourlySlots,
+                    [targetSlot]: createEmptyHourlySlotCounts()
+                  };
+                  const agg = aggregateShiftFromHourlySlots(updatedSlots, targetShift);
+                  setHourlySlots(updatedSlots);
+                  setShiftReports((prevShifts) => ({
+                    ...prevShifts,
+                    [targetShift]: applyHourlyAggregateToShiftCounters(
+                      prevShifts[targetShift],
+                      agg
+                    )
+                  }));
+                  showToast(`Đã đặt lại số liệu khung ${targetSlot}h về 0`);
+                }
+              });
             }}
             onResetShift={() => {
-              setShiftData((prev) => ({
-                ...createDefaultShiftData(prev.storeCode),
-                shift: prev.shift,
-                dateStr: prev.dateStr
-              }));
-              showToast('Đã đặt lại số liệu báo cáo ca về 0');
+              if (!hasShiftCountersActivity(shiftData)) {
+                showToast('Số liệu báo cáo ca đã ở mức 0');
+                return;
+              }
+              const targetShift = activeShift;
+              setConfirmDialog({
+                title: 'Đặt lại số liệu báo cáo ca?',
+                description: `Toàn bộ số đếm nhập cũ ${
+                  targetShift === 'morning' ? 'ca sáng' : 'ca chiều'
+                } sẽ được đặt về 0.`,
+                confirmLabel: 'Đặt lại về 0',
+                destructive: true,
+                onConfirm: () => {
+                  setConfirmDialog(null);
+                  setShiftReports((prev) => ({
+                    ...prev,
+                    [targetShift]: createEmptyShiftCounters()
+                  }));
+                  showToast(
+                    `Đã đặt lại số liệu ${targetShift === 'morning' ? 'ca sáng' : 'ca chiều'} về 0`
+                  );
+                }
+              });
             }}
             onTestReminder={handleTestReminder}
             onRequestBrowserNotify={handleRequestBrowserNotify}
@@ -2623,6 +3345,7 @@ export default function App() {
             onOpenStudy={() => setActiveTab('study')}
             pinnedCount={pinnedTools.length}
             studyCount={studyEntries.length}
+            eventsCount={personalEvents.length}
             toolsCount={tools.length}
             onRequestClearAll={requestClearAllTools}
           />
@@ -2770,7 +3493,7 @@ export default function App() {
       {/* Custom Confirmation Dialog (replaces native confirm()) */}
       {confirmDialog && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 animate-fade-in"
           onClick={() => setConfirmDialog(null)}
         >
           <div

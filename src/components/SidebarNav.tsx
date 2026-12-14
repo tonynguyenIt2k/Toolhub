@@ -24,6 +24,8 @@ interface SidebarNavProps {
   pinnedCount?: number;
   pendingTasksCount?: number;
   studyCount?: number;
+  eventsCount?: number;
+  hasScheduleConflict?: boolean;
   hasActiveReminder?: boolean;
 }
 
@@ -42,6 +44,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   pinnedCount = 0,
   pendingTasksCount = 0,
   studyCount = 0,
+  eventsCount = 0,
+  hasScheduleConflict = false,
   hasActiveReminder = false
 }) => {
   const workspaceItems: {
@@ -49,11 +53,18 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     label: string;
     badge?: number;
     alert?: boolean;
+    alertTone?: 'amber' | 'red';
   }[] = [
     { id: 'tools', label: 'Tất cả liên kết', badge: toolsCount },
     { id: 'dashboard', label: 'Tổng quan', badge: pendingTasksCount },
-    { id: 'study', label: 'Lịch học', badge: studyCount },
-    { id: 'reports', label: 'Báo cáo nhanh', alert: hasActiveReminder },
+    {
+      id: 'study',
+      label: 'Lịch học & Sự kiện',
+      badge: studyCount + eventsCount,
+      alert: hasScheduleConflict,
+      alertTone: 'red'
+    },
+    { id: 'reports', label: 'Báo cáo nhanh', alert: hasActiveReminder, alertTone: 'amber' },
     { id: 'pinned', label: 'Yêu thích', badge: pinnedCount }
   ];
 
@@ -205,8 +216,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                   <AnimatedNavIcon kind={item.id} active={active} size={21} />
                   {collapsed && item.alert && (
                     <span
-                      className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-pin-amber ring-2 ring-light-surface dark:ring-dark-surface"
-                      aria-label="Đến giờ báo cáo"
+                      className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-light-surface dark:ring-dark-surface ${
+                        item.alertTone === 'red' ? 'bg-delete-red' : 'bg-pin-amber'
+                      }`}
+                      aria-label={item.alertTone === 'red' ? 'Có lịch bị trùng' : 'Đến giờ báo cáo'}
                     />
                   )}
                 </div>
@@ -219,8 +232,10 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   {item.alert && (
                     <span
-                      className="w-2 h-2 rounded-full bg-pin-amber"
-                      aria-label="Đến giờ báo cáo"
+                      className={`w-2 h-2 rounded-full ${
+                        item.alertTone === 'red' ? 'bg-delete-red' : 'bg-pin-amber'
+                      }`}
+                      aria-label={item.alertTone === 'red' ? 'Có lịch bị trùng' : 'Đến giờ báo cáo'}
                     />
                   )}
                   {item.badge !== undefined && item.badge > 0 && (

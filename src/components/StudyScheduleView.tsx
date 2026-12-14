@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  PersonalEvent,
   ScheduleEntry,
   StudyColor,
   StudyEntry,
   StudyMode,
   StudySession
 } from '../types';
+import { findPersonalEventsForStudyEntry } from '../utils/eventHelpers';
 import { WEEKDAY_DISPLAY, getWeekdayKeyFromDate } from '../utils/scheduleParser';
 import {
   ParsedStudyItem,
@@ -34,10 +36,13 @@ import {
   AnimatedPlusIcon,
   AnimatedStudyIcon
 } from './AnimatedIcons';
+import { PersonalEventsView } from './PersonalEventsView';
+import { ParsedPersonalEventItem, findEventConflicts } from '../utils/eventHelpers';
 
 interface StudyScheduleViewProps {
   studyEntries: StudyEntry[];
   workSchedules: ScheduleEntry[];
+  personalEvents: PersonalEvent[];
   onSaveSingleStudy: (
     entry: Omit<StudyEntry, 'id'> & { id?: string }
   ) => Promise<void> | void;
@@ -47,6 +52,15 @@ interface StudyScheduleViewProps {
   ) => Promise<void> | void;
   onDeleteStudy: (id: string) => Promise<void> | void;
   onRequestClearStudy: () => void;
+  onSavePersonalEvent: (
+    event: Omit<PersonalEvent, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onSavePastedPersonalEvents: (
+    entries: ParsedPersonalEventItem[],
+    mode: 'replace' | 'append'
+  ) => Promise<void> | void;
+  onDeletePersonalEvent: (id: string) => Promise<void> | void;
+  onRequestClearPersonalEvents: () => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -70,16 +84,24 @@ function getTodayLabelVi(now: Date): string {
 export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   studyEntries,
   workSchedules,
+  personalEvents,
   onSaveSingleStudy,
   onSavePastedStudy,
   onDeleteStudy,
   onRequestClearStudy,
+  onSavePersonalEvent,
+  onSavePastedPersonalEvents,
+  onDeletePersonalEvent,
+  onRequestClearPersonalEvents,
   onCopyText,
   onHaptic
 }) => {
   const now = new Date();
   const todayWeekday = getWeekdayKeyFromDate(now);
   const todayLabel = getTodayLabelVi(now);
+
+  // Top-level section switcher inside Lịch học & Sự kiện
+  const [activeSection, setActiveSection] = useState<'study' | 'events' | 'unified'>('study');
 
   // View & Filter state (default to chronological list for date-based training schedules)
   const [viewMode, setViewMode] = useState<'list' | 'week'>('list');
@@ -121,6 +143,32 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
     }
     return map;
   }, [sortedEntries, workSchedules]);
+
+  const eventConflictMap = useMemo(() => {
+    const map = new Map<string, PersonalEvent[]>();
+    for (const item of sortedEntries) {
+      const matched = findPersonalEventsForStudyEntry(item, personalEvents);
+      if (matched.length > 0) map.set(item.id, matched);
+    }
+    return map;
+  }, [sortedEntries, personalEvents]);
+
+  const totalConflictedStudies = useMemo(() => {
+    const ids = new Set<string>();
+    conflictMap.forEach((_, id) => ids.add(id));
+    eventConflictMap.forEach((_, id) => ids.add(id));
+    return ids.size;
+  }, [conflictMap, eventConflictMap]);
+
+  const personalEventConflictsCount = useMemo(() => {
+    let count = 0;
+    for (const ev of personalEvents) {
+      if (findEventConflicts(ev, workSchedules, studyEntries).total > 0) count++;
+    }
+    return count;
+  }, [personalEvents, workSchedules, studyEntries]);
+
+  const totalAllConflicts = totalConflictedStudies + personalEventConflictsCount;
 
   const todayEntries = useMemo(
     () => sortedEntries.filter((e) => isStudyEntryToday(e)),
@@ -383,64 +431,146 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           </div>
         </div>
 
-        {/* KPI 3: Hình thức học */}
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
+        {/* KPI 3: Sự kiện cá nhân */}
+        <button
+          type="button"
+          onClick={() => setActiveSection('events')}
+          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Online &amp; Kiểm tra
+              Sự kiện cá nhân
             </span>
             <span
-              className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary"
+              className="material-symbols-outlined text-[20px] text-rose-500 dark:text-rose-400"
               aria-hidden="true"
             >
-              laptop_mac
+              celebration
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex items-baseline justify-between gap-2 w-full">
             <span className="text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
-              {onlineCount} Online
+              {personalEvents.length} sự kiện
             </span>
-            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-              {examCount > 0
-                ? `${examCount} kiểm tra`
-                : `${Math.max(0, sortedEntries.length - onlineCount)} trực tiếp`}
+            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              {personalEventConflictsCount > 0
+                ? `${personalEventConflictsCount} bị trùng`
+                : 'Cưới hỏi, sinh nhật...'}
             </span>
           </div>
-        </div>
+        </button>
 
-        {/* KPI 4: Đối chiếu trùng ca làm việc */}
-        <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
+        {/* KPI 4: Đối chiếu trùng ca làm việc & sự kiện cá nhân */}
+        <button
+          type="button"
+          onClick={() => setActiveSection('unified')}
+          className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 rounded-[14px] p-3.5 flex flex-col justify-between gap-2 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Đối chiếu lịch làm việc
+              Đối chiếu ca làm &amp; sự kiện
             </span>
             <span
               className={`material-symbols-outlined text-[20px] ${
-                conflictMap.size > 0 ? 'text-delete-red' : 'text-sync-green'
+                totalAllConflicts > 0 ? 'text-delete-red' : 'text-sync-green'
               }`}
               aria-hidden="true"
             >
-              {conflictMap.size > 0 ? 'warning' : 'verified'}
+              {totalAllConflicts > 0 ? 'warning' : 'verified'}
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex items-baseline justify-between gap-2 w-full">
             <span
               className={`text-[17px] font-bold tracking-[-0.2px] tabular-nums ${
-                conflictMap.size > 0
+                totalAllConflicts > 0
                   ? 'text-delete-red'
                   : 'text-light-on-surface dark:text-dark-on-surface'
               }`}
             >
-              {conflictMap.size > 0 ? `${conflictMap.size} buổi trùng ca` : 'Không trùng ca'}
+              {totalAllConflicts > 0 ? `${totalAllConflicts} lịch bị trùng` : 'Không bị trùng'}
             </span>
             <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-              {workSchedules.length > 0 ? `Đã so ${workSchedules.length} ca` : 'Chưa có lịch làm'}
+              Xem lịch tổng hợp
             </span>
           </div>
-        </div>
+        </button>
       </section>
 
-      {/* Main Timetable Container */}
+      {/* Top Segmented Section Switcher: Lịch học | Sự kiện cá nhân | Lịch tổng hợp */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Chuyển mục lịch học và sự kiện"
+          className="inline-flex items-center p-1 rounded-[12px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant gap-1"
+        >
+          {(
+            [
+              { id: 'study', label: 'Lịch học', count: sortedEntries.length, icon: 'school' },
+              {
+                id: 'events',
+                label: 'Sự kiện cá nhân',
+                count: personalEvents.length,
+                icon: 'celebration',
+                alert: personalEventConflictsCount > 0
+              },
+              {
+                id: 'unified',
+                label: 'Lịch tổng hợp',
+                icon: 'calendar_month',
+                alert: totalAllConflicts > 0
+              }
+            ] as const
+          ).map((tab) => {
+            const active = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveSection(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {tab.icon}
+                </span>
+                <span>{tab.label}</span>
+                {'count' in tab && tab.count > 0 && (
+                  <span className="text-[11px] tabular-nums opacity-80">({tab.count})</span>
+                )}
+                {'alert' in tab && tab.alert && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-delete-red shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+          {onlineCount} Online · {examCount} kiểm tra · {workSchedules.length} ca làm
+        </span>
+      </div>
+
+      {/* SECTION: SỰ KIỆN CÁ NHÂN OR LỊCH TỔNG HỢP */}
+      {activeSection !== 'study' ? (
+        <PersonalEventsView
+          events={personalEvents}
+          workSchedules={workSchedules}
+          studyEntries={studyEntries}
+          mode={activeSection}
+          onSaveEvent={onSavePersonalEvent}
+          onSavePastedEvents={onSavePastedPersonalEvents}
+          onDeleteEvent={onDeletePersonalEvent}
+          onRequestClearEvents={onRequestClearPersonalEvents}
+          onCopyText={onCopyText}
+          onHaptic={onHaptic}
+        />
+      ) : (
+      /* Main Timetable Container */
       <section
         aria-labelledby="study-schedule-heading"
         className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
@@ -661,6 +791,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               filteredEntries.map((item) => {
                 const colorMeta = getColorMeta(item.color);
                 const conflict = conflictMap.get(item.id);
+                const eventConflicts = eventConflictMap.get(item.id) || [];
                 const timeRange = formatStudyTimeRange(item);
                 const isToday = isStudyEntryToday(item);
                 const relDate = getRelativeDateLabel(item.dateStr);
@@ -687,7 +818,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                               : 'bg-light-background dark:bg-dark-background border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface'
                           }`}
                         >
-                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.03em] leading-none opacity-80">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-[0.03em] leading-none opacity-80 whitespace-nowrap">
                             {WEEKDAY_DISPLAY[item.weekdayKey] || item.weekdayKey}
                           </span>
                           <span className="font-mono text-[14px] font-bold tabular-nums leading-tight mt-1">
@@ -763,6 +894,15 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                               {conflict.timeRange ? ` (${conflict.timeRange})` : ''}
                             </span>
                           )}
+                          {eventConflicts.map((ev) => (
+                            <span
+                              key={ev.id}
+                              className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-delete-red"
+                              title={`Trùng sự kiện cá nhân: ${ev.title}`}
+                            >
+                              · Trùng sự kiện: {ev.title}
+                            </span>
+                          ))}
                         </div>
 
                         <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
@@ -910,6 +1050,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                         dayItems.map((item) => {
                           const colorMeta = getColorMeta(item.color);
                           const conflict = conflictMap.get(item.id);
+                          const eventConflicts = eventConflictMap.get(item.id) || [];
                           const timeRange = formatStudyTimeRange(item);
 
                           return (
@@ -971,7 +1112,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                 </p>
                               )}
 
-                              {(item.mode !== 'offline' || conflict) && (
+                              {(item.mode !== 'offline' || conflict || eventConflicts.length > 0) && (
                                 <div className="pt-1 mt-0.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold">
                                   {item.mode === 'exam' && (
                                     <span className="text-delete-red">Kiểm tra / Thi</span>
@@ -995,6 +1136,21 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                       <span>Trùng {conflict.shiftName}</span>
                                     </span>
                                   )}
+                                  {eventConflicts.map((ev) => (
+                                    <span
+                                      key={ev.id}
+                                      className="text-delete-red inline-flex items-center gap-0.5 truncate max-w-full"
+                                      title={`Trùng sự kiện: ${ev.title}`}
+                                    >
+                                      <span
+                                        className="material-symbols-outlined text-[13px] shrink-0"
+                                        aria-hidden="true"
+                                      >
+                                        celebration
+                                      </span>
+                                      <span className="truncate">Trùng: {ev.title}</span>
+                                    </span>
+                                  ))}
                                 </div>
                               )}
                             </div>
@@ -1015,6 +1171,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* MODAL 1: ADD / EDIT STUDY ENTRY */}
       {isModalOpen && (

@@ -2,13 +2,16 @@ import React, { useState } from 'react';
 import {
   HOURLY_SLOTS,
   HourlySlot,
+  HourlySlotsMap,
   HourlyReportData,
   ShiftReportData,
   ReportReminderConfig,
+  aggregateShiftFromHourlySlots,
   formatHourlyReport,
   formatShiftReport,
   getTodayDateKey,
-  getTodayShortDate
+  getTodayShortDate,
+  hasHourlySlotActivity
 } from '../utils/reportHelpers';
 import { StepperControl } from './StepperControl';
 import {
@@ -22,9 +25,11 @@ import {
 
 interface ReportsViewProps {
   hourlyData: HourlyReportData;
+  hourlySlots: HourlySlotsMap;
   onChangeHourly: (next: HourlyReportData) => void;
   shiftData: ShiftReportData;
   onChangeShift: (next: ShiftReportData) => void;
+  onSyncShiftFromHourly: () => void;
   reminderConfig: ReportReminderConfig;
   onChangeReminderConfig: (next: ReportReminderConfig) => void;
   completedSlotsToday: number[];
@@ -79,9 +84,11 @@ const CounterRow: React.FC<CounterRowProps> = ({ label, hint, value, onChange, o
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   hourlyData,
+  hourlySlots,
   onChangeHourly,
   shiftData,
   onChangeShift,
+  onSyncShiftFromHourly,
   reminderConfig,
   onChangeReminderConfig,
   completedSlotsToday,
@@ -106,6 +113,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const hourlyPreview = formatHourlyReport(hourlyData);
   const shiftPreview = formatShiftReport(shiftData);
+
+  const morningAgg = aggregateShiftFromHourlySlots(hourlySlots, 'morning');
+  const afternoonAgg = aggregateShiftFromHourlySlots(hourlySlots, 'afternoon');
+  const currentShiftAgg = shiftData.shift === 'morning' ? morningAgg : afternoonAgg;
+  const isShiftSyncedWithHourly =
+    shiftData.valuationCount === currentShiftAgg.valuationCount &&
+    shiftData.successCount === currentShiftAgg.successCount &&
+    shiftData.missCount === currentShiftAgg.missCount &&
+    shiftData.totalHtktCount === currentShiftAgg.totalHtktCount;
 
   const notificationPermission =
     typeof window !== 'undefined' && 'Notification' in window
@@ -184,13 +200,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 {HOURLY_SLOTS.map((slot) => {
                   const active = hourlyData.slot === slot;
                   const done = completedSlotsToday.includes(slot);
+                  const hasData = hasHourlySlotActivity(hourlySlots[slot]);
                   return (
                     <button
                       key={slot}
                       type="button"
                       onClick={() => {
                         onHaptic?.();
-                        onChangeHourly({ ...hourlyData, slot });
+                        onChangeHourly({ slot, ...hourlySlots[slot] });
                       }}
                       className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[13px] font-medium tabular-nums transition-colors duration-150 cursor-pointer ${
                         active
@@ -199,7 +216,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       }`}
                     >
                       <span>{slot}h</span>
-                      {done && (
+                      {done ? (
                         <span
                           className={`material-symbols-outlined text-[14px] ${
                             active ? 'text-light-on-primary dark:text-dark-on-primary' : 'text-sync-green'
@@ -208,10 +225,66 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         >
                           check_circle
                         </span>
-                      )}
+                      ) : hasData ? (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            active
+                              ? 'bg-light-on-primary dark:bg-dark-on-primary'
+                              : 'bg-light-primary dark:bg-dark-primary'
+                          }`}
+                          aria-label="Đã có số liệu"
+                        />
+                      ) : null}
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Live Morning vs Afternoon Auto-Sum Strip */}
+              <div className="pt-2 mt-0.5 border-t border-light-outline-variant/70 dark:border-dark-outline-variant/70 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onHaptic?.();
+                    onChangeShift({ ...shiftData, shift: 'morning' });
+                    setSubTab('shift');
+                  }}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                      Ca sáng <span className="font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">(10h · 12h · 14h)</span>
+                    </p>
+                    <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums mt-0.5">
+                      Thu cũ: {morningAgg.successCount}/{morningAgg.valuationCount} · HTKT: {morningAgg.totalHtktCount}
+                    </p>
+                  </div>
+                  <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onHaptic?.();
+                    onChangeShift({ ...shiftData, shift: 'afternoon' });
+                    setSubTab('shift');
+                  }}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-dark-primary/60 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                      Ca chiều <span className="font-normal text-light-on-surface-variant dark:text-dark-on-surface-variant">(16h · 18h · 20h · 22h)</span>
+                    </p>
+                    <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums mt-0.5">
+                      Thu cũ: {afternoonAgg.successCount}/{afternoonAgg.valuationCount} · HTKT: {afternoonAgg.totalHtktCount}
+                    </p>
+                  </div>
+                  <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
               </div>
             </section>
 
@@ -366,13 +439,47 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Auto-aggregation Source Info */}
+              <div className="pt-2.5 border-t border-light-outline-variant/70 dark:border-dark-outline-variant/70 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-snug">
+                  <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Tự cộng từ khung {shiftData.shift === 'morning' ? '10h · 12h · 14h' : '16h · 18h · 20h · 22h'}:
+                  </span>{' '}
+                  <span className="font-mono tabular-nums">
+                    Định giá {currentShiftAgg.valuationCount} (TC {currentShiftAgg.successCount} · Miss {currentShiftAgg.missCount}) · HTKT {currentShiftAgg.totalHtktCount}
+                  </span>
+                </div>
+                {isShiftSyncedWithHourly ? (
+                  <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-sync-green shrink-0">
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      sync
+                    </span>
+                    <span>Đã tự cộng</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onHaptic?.();
+                      onSyncShiftFromHourly();
+                    }}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[11.5px] font-semibold transition-all shrink-0 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      sync
+                    </span>
+                    <span>Lấy lại từ khung giờ</span>
+                  </button>
+                )}
+              </div>
             </section>
 
             {/* Shift Numeric Counters */}
             <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               <CounterRow
                 label="1. Số lượt định giá"
-                hint="Tự cộng khi chỉnh Thành công / Miss"
+                hint={`Tự cộng thu cũ khung ${shiftData.shift === 'morning' ? '10h–14h' : '16h–22h'} · chỉnh tay được`}
                 value={shiftData.valuationCount}
                 onChange={(val) => onChangeShift({ ...shiftData, valuationCount: val })}
                 onHaptic={onHaptic}
@@ -421,6 +528,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               />
               <CounterRow
                 label="4b. Tổng khách HTKT"
+                hint={`Tự cộng HTKT khung ${shiftData.shift === 'morning' ? '10h, 12h, 14h' : '16h, 18h, 20h, 22h'}`}
                 value={shiftData.totalHtktCount}
                 onChange={(val) => onChangeShift({ ...shiftData, totalHtktCount: val })}
                 onHaptic={onHaptic}

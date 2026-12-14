@@ -19,6 +19,7 @@ interface SettingsViewProps {
   onOpenStudy: () => void;
   pinnedCount: number;
   studyCount: number;
+  eventsCount: number;
   toolsCount: number;
   onRequestClearAll: () => void;
 }
@@ -40,6 +41,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenStudy,
   pinnedCount,
   studyCount,
+  eventsCount,
   toolsCount,
   onRequestClearAll
 }) => {
@@ -243,10 +245,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </span>
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Lịch học &amp; Thời khóa biểu
+                  Lịch học &amp; Sự kiện cá nhân
                 </p>
                 <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
-                  {studyCount > 0 ? `${studyCount} buổi học trong tuần` : 'Chưa có lịch học nào'}
+                  {studyCount > 0 || eventsCount > 0
+                    ? `${studyCount} buổi học · ${eventsCount} sự kiện cá nhân`
+                    : 'Chưa có lịch học hay sự kiện nào'}
                 </p>
               </div>
             </div>

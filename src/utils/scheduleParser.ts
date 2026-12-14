@@ -39,7 +39,7 @@ export const WEEKDAY_DISPLAY: Record<string, string> = {
   T5: 'Thứ 5',
   T6: 'Thứ 6',
   T7: 'Thứ 7',
-  CN: 'Chủ nhật'
+  CN: 'CN'
 };
 
 export const SHIFT_TYPE_LABELS: Record<ShiftCategory, string> = {

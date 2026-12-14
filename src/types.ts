@@ -69,3 +69,28 @@ export interface StudyEntry {
   updatedAt?: string;
 }
 
+export type PersonalEventCategory =
+  | 'wedding'
+  | 'birthday'
+  | 'family'
+  | 'travel'
+  | 'health'
+  | 'other';
+
+export interface PersonalEvent {
+  id: string;
+  userId?: string;
+  title: string;                   // VD: Đám cưới bạn Minh, Sinh nhật mẹ
+  category: PersonalEventCategory; // wedding | birthday | family | travel | health | other
+  dateStr: string;                 // DD/MM/YYYY
+  weekdayKey: string;              // T2..T7, CN
+  allDay: boolean;                 // Sự kiện cả ngày hay theo khung giờ
+  startTime?: string;              // VD: 11:00
+  endTime?: string;                // VD: 14:00
+  location?: string;               // Địa điểm (VD: Nhà hàng White Palace)
+  repeatYearly?: boolean;          // Lặp lại hàng năm (sinh nhật, kỷ niệm...)
+  note?: string;                   // Ghi chú (xin nghỉ, quà tặng, tiền mừng...)
+  createdAt?: string;
+  updatedAt?: string;
+}
+

@@ -19,7 +19,8 @@ export const LORDICON_CODES = {
   bell: 'vspbqszr',       // system-regular-46-notification-bell
   arrowRight: 'vduvxizq', // system-regular-161-trending-flat
   plus: 'zrkkrrpl',       // 49-plus-circle-outline
-  study: 'zyzoecaw'       // system-regular-19-book (v2)
+  study: 'zyzoecaw',      // system-regular-19-book (v2)
+  events: 'abfverha'      // system-regular-23-calendar
 } as const;
 
 export type LordiconName = keyof typeof LORDICON_CODES;
@@ -355,7 +356,7 @@ export const AnimatedThemeIcon: React.FC<{ isDark: boolean; size?: number; class
 );
 
 export const AnimatedNavIcon: React.FC<{
-  kind: 'tools' | 'dashboard' | 'study' | 'reports' | 'pinned' | 'settings';
+  kind: 'tools' | 'dashboard' | 'study' | 'events' | 'reports' | 'pinned' | 'settings';
   active?: boolean;
   hovered?: boolean;
   size?: number;

@@ -92,6 +92,50 @@ service cloud.firestore {
       return v is number && v >= 0 && v <= 10000;
     }
 
+    function isValidSlotCounts(m) {
+      return m is map
+        && m.size() == 4
+        && m.keys().hasAll(['htktCount', 'consultExtraCount', 'tradeInVisitCount', 'tradeInSuccessCount'])
+        && isValidCount(m.htktCount)
+        && isValidCount(m.consultExtraCount)
+        && isValidCount(m.tradeInVisitCount)
+        && isValidCount(m.tradeInSuccessCount);
+    }
+
+    function isValidHourlySlotsMap(slots) {
+      return slots is map
+        && slots.size() <= 7
+        && slots.keys().hasOnly(['10', '12', '14', '16', '18', '20', '22'])
+        && (!('10' in slots) || isValidSlotCounts(slots['10']))
+        && (!('12' in slots) || isValidSlotCounts(slots['12']))
+        && (!('14' in slots) || isValidSlotCounts(slots['14']))
+        && (!('16' in slots) || isValidSlotCounts(slots['16']))
+        && (!('18' in slots) || isValidSlotCounts(slots['18']))
+        && (!('20' in slots) || isValidSlotCounts(slots['20']))
+        && (!('22' in slots) || isValidSlotCounts(slots['22']));
+    }
+
+    function isValidShiftCounters(s) {
+      return s is map
+        && s.size() == 7
+        && s.keys().hasAll(['valuationCount', 'successCount', 'missCount', 'returnCount', 'ggMapsCount', 'buyerCount', 'totalHtktCount'])
+        && isValidCount(s.valuationCount)
+        && isValidCount(s.successCount)
+        && isValidCount(s.missCount)
+        && isValidCount(s.returnCount)
+        && isValidCount(s.ggMapsCount)
+        && isValidCount(s.buyerCount)
+        && isValidCount(s.totalHtktCount);
+    }
+
+    function isValidShiftReportsMap(reports) {
+      return reports is map
+        && reports.size() <= 2
+        && reports.keys().hasOnly(['morning', 'afternoon'])
+        && (!('morning' in reports) || isValidShiftCounters(reports['morning']))
+        && (!('afternoon' in reports) || isValidShiftCounters(reports['afternoon']));
+    }
+
     function isValidDailyReport(data) {
       return data.keys().hasAll([
           'userId', 'dateKey', 'slot', 'htktCount', 'consultExtraCount',
@@ -103,6 +147,7 @@ service cloud.firestore {
           'tradeInVisitCount', 'tradeInSuccessCount', 'shift', 'dateStr',
           'storeCode', 'valuationCount', 'successCount', 'missCount',
           'returnCount', 'ggMapsCount', 'buyerCount', 'totalHtktCount',
+          'hourlySlots', 'shiftReports',
           'completedSlots', 'completedShifts', 'handledReminderIds', 'updatedAt'
         ])
         && data.userId is string && data.userId == request.auth.uid
@@ -122,6 +167,8 @@ service cloud.firestore {
         && (!('ggMapsCount' in data) || isValidCount(data.ggMapsCount))
         && (!('buyerCount' in data) || isValidCount(data.buyerCount))
         && (!('totalHtktCount' in data) || isValidCount(data.totalHtktCount))
+        && (!('hourlySlots' in data) || isValidHourlySlotsMap(data.hourlySlots))
+        && (!('shiftReports' in data) || isValidShiftReportsMap(data.shiftReports))
         && data.completedSlots is list && data.completedSlots.size() <= 10
         && data.completedShifts is list && data.completedShifts.size() <= 5
         && (!('handledReminderIds' in data) || (data.handledReminderIds is list && data.handledReminderIds.size() <= 20))
@@ -205,6 +252,45 @@ service cloud.firestore {
           'color', 'sortOrder', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(studyId) && existing().userId == request.auth.uid;
+    }
+
+    function isValidPersonalEvent(data) {
+      return data.keys().hasAll(['userId', 'title', 'category', 'dateStr', 'weekdayKey', 'allDay'])
+        && data.keys().hasOnly([
+          'userId', 'title', 'category', 'dateStr', 'weekdayKey', 'allDay',
+          'startTime', 'endTime', 'location', 'repeatYearly', 'note',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.category is string && data.category in ['wedding', 'birthday', 'family', 'travel', 'health', 'other']
+        && data.dateStr is string && data.dateStr.size() > 0 && data.dateStr.size() <= 20
+        && data.weekdayKey is string && data.weekdayKey in ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+        && data.allDay is bool
+        && (!('startTime' in data) || (data.startTime is string && data.startTime.size() <= 10))
+        && (!('endTime' in data) || (data.endTime is string && data.endTime.size() <= 10))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 100))
+        && (!('repeatYearly' in data) || data.repeatYearly is bool)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
+    }
+
+    // Personal Events collection: private to the authenticated owner
+    match /personalEvents/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(eventId) && isValidPersonalEvent(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(eventId)
+        && isValidPersonalEvent(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'dateStr', 'weekdayKey', 'allDay',
+          'startTime', 'endTime', 'location', 'repeatYearly', 'note', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
     }
   }
 }

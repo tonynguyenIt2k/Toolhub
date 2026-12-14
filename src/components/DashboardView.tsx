@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { TaskItem, TaskPriority, ScheduleEntry, ShiftCategory, StudyEntry } from '../types';
+import {
+  TaskItem,
+  TaskPriority,
+  ScheduleEntry,
+  ShiftCategory,
+  StudyEntry,
+  PersonalEvent
+} from '../types';
 import {
   ParsedScheduleItem,
   SHIFT_TYPE_LABELS,
@@ -19,8 +26,27 @@ import {
   isStudyEntryToday,
   sortStudyEntries
 } from '../utils/studyParser';
-import { HOURLY_SLOTS, HourlySlot, HourlyReportData } from '../utils/reportHelpers';
+import {
+  EVENT_CATEGORY_MAP,
+  ParsedPersonalEventItem,
+  findEventConflicts,
+  findPersonalEventsOnWorkShiftDay,
+  findStudyEntriesOnWorkShiftDay,
+  formatEventTimeDisplay,
+  getEffectiveEventDate,
+  getEventCountdownBadge,
+  sortPersonalEvents
+} from '../utils/eventHelpers';
+import {
+  HOURLY_SLOTS,
+  HourlySlot,
+  HourlySlotsMap,
+  HourlyReportData,
+  hasHourlySlotActivity
+} from '../utils/reportHelpers';
 import { StepperControl } from './StepperControl';
+import { PersonalEventModal } from './PersonalEventModal';
+import { PastePersonalEventsModal } from './PastePersonalEventsModal';
 import {
   AnimatedGaugeIcon,
   AnimatedCheckCircleIcon,
@@ -37,7 +63,9 @@ interface DashboardViewProps {
   tasks: TaskItem[];
   schedules: ScheduleEntry[];
   studyEntries: StudyEntry[];
+  personalEvents: PersonalEvent[];
   hourlyData: HourlyReportData;
+  hourlySlots: HourlySlotsMap;
   onChangeHourly: (next: HourlyReportData) => void;
   onCopyHourly: (slot?: HourlySlot) => void;
   completedSlotsToday: number[];
@@ -64,6 +92,14 @@ interface DashboardViewProps {
   ) => Promise<void> | void;
   onDeleteSchedule: (id: string) => Promise<void> | void;
   onRequestClearSchedule: () => void;
+  onSavePersonalEvent: (
+    event: Omit<PersonalEvent, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onSavePastedPersonalEvents: (
+    entries: ParsedPersonalEventItem[],
+    mode: 'replace' | 'append'
+  ) => Promise<void> | void;
+  onDeletePersonalEvent: (id: string) => Promise<void> | void;
   onOpenReports: () => void;
   onOpenStudy: () => void;
   onCopyText: (text: string, toastMsg: string) => void;
@@ -119,7 +155,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   tasks,
   schedules,
   studyEntries,
+  personalEvents,
   hourlyData,
+  hourlySlots,
   onChangeHourly,
   onCopyHourly,
   completedSlotsToday,
@@ -133,6 +171,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSaveSingleSchedule,
   onDeleteSchedule,
   onRequestClearSchedule,
+  onSavePersonalEvent,
+  onSavePastedPersonalEvents,
+  onDeletePersonalEvent,
   onOpenReports,
   onOpenStudy,
   onCopyText,
@@ -172,6 +213,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [shiftName, setShiftName] = useState('Ca sáng');
   const [shiftTimeRange, setShiftTimeRange] = useState('');
   const [shiftNote, setShiftNote] = useState('');
+
+  // Personal Event modal state (embedded in Lịch làm việc)
+  const [isEventModalOpen, setIsEventModalOpen] = useState(false);
+  const [isPasteEventModalOpen, setIsPasteEventModalOpen] = useState(false);
+  const [editingPersonalEvent, setEditingPersonalEvent] = useState<PersonalEvent | null>(null);
+  const [eventPresetDateStr, setEventPresetDateStr] = useState('');
 
   // Derived Task metrics & sorted list
   const completedTasksCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
@@ -217,6 +264,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
     return null;
   }, [sortedStudyEntries, todayStudyEntries]);
+
+  const upcomingPersonalEvents = useMemo(() => {
+    return sortPersonalEvents(personalEvents).filter((ev) => {
+      const eff = getEffectiveEventDate(ev);
+      return eff ? eff.diffDays >= 0 : true;
+    });
+  }, [personalEvents]);
+
+  const personalEventConflictCount = useMemo(() => {
+    let count = 0;
+    for (const ev of personalEvents) {
+      if (findEventConflicts(ev, schedules, studyEntries).total > 0) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [personalEvents, schedules, studyEntries]);
+
+  const openNewEventModal = (presetDate = '') => {
+    setEditingPersonalEvent(null);
+    setEventPresetDateStr(presetDate);
+    setIsEventModalOpen(true);
+  };
+
+  const openEditEventModal = (ev: PersonalEvent) => {
+    setEditingPersonalEvent(ev);
+    setEventPresetDateStr('');
+    setIsEventModalOpen(true);
+  };
 
   // Live parser output for Smart Paste modal
   const parseResult = useMemo(() => parsePastedSchedule(pasteRawText), [pasteRawText]);
@@ -594,13 +670,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {HOURLY_SLOTS.map((slot) => {
                 const isSelected = hourlyData.slot === slot;
                 const isDone = completedSlotsToday.includes(slot);
+                const hasData = hasHourlySlotActivity(hourlySlots[slot]);
                 return (
                   <button
                     key={slot}
                     type="button"
                     onClick={() => {
                       onHaptic();
-                      onChangeHourly({ ...hourlyData, slot });
+                      onChangeHourly({ slot, ...hourlySlots[slot] });
                     }}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isSelected
@@ -609,14 +686,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     }`}
                   >
                     <span>{slot}h</span>
-                    {isDone && (
+                    {isDone ? (
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
                           isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-sync-green'
                         }`}
                         aria-label="Đã báo cáo"
                       />
-                    )}
+                    ) : hasData ? (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-light-primary dark:bg-dark-primary'
+                        }`}
+                        aria-label="Đã có số liệu"
+                      />
+                    ) : null}
                   </button>
                 );
               })}
@@ -934,6 +1018,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <button
                 type="button"
+                onClick={() => openNewEventModal()}
+                title="Thêm sự kiện cá nhân (cưới hỏi, sinh nhật...)"
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] bg-light-surface-variant dark:bg-dark-surface-variant hover:bg-light-outline-variant/40 dark:hover:bg-dark-outline-variant/60 text-light-on-surface dark:text-dark-on-surface text-[12px] font-medium transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px] text-rose-500 dark:text-rose-400" aria-hidden="true">
+                  celebration
+                </span>
+                <span className="hidden sm:inline">+ Sự kiện</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => openManualShiftModal()}
                 aria-label="Thêm ca thủ công"
                 title="Thêm ca thủ công"
@@ -980,84 +1076,164 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="p-3 flex flex-col gap-2">
               {sortedSchedules.map((entry) => {
                 const isToday = isScheduleEntryToday(entry);
+                const dayEvents = findPersonalEventsOnWorkShiftDay(entry, personalEvents);
+                const dayStudies = findStudyEntriesOnWorkShiftDay(entry, studyEntries);
+                const hasOverlap =
+                  dayEvents.some((item) => item.overlaps) ||
+                  dayStudies.some((item) => item.overlaps);
+                const hasSameDayExtras = dayEvents.length > 0 || dayStudies.length > 0;
+
                 return (
                   <div
                     key={entry.id}
-                    className={`rounded-[12px] border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors group ${
-                      isToday
+                    className={`rounded-[12px] border px-3.5 py-2.5 flex flex-col gap-1.5 transition-colors group ${
+                      hasOverlap
+                        ? 'border-delete-red/45 bg-delete-red/[0.04] dark:bg-delete-red/[0.08]'
+                        : isToday
                         ? 'border-light-primary dark:border-dark-primary bg-light-primary-container/35 dark:bg-dark-primary-container/25'
                         : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-background/40 dark:bg-dark-background/40'
                     }`}
                   >
-                    <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
-                      {/* Day column */}
-                      <div className="flex items-center gap-1.5 sm:w-[132px] shrink-0">
-                        <span
-                          className={`text-[13px] font-semibold truncate ${
-                            isToday
-                              ? 'text-light-primary dark:text-dark-primary'
-                              : 'text-light-on-surface dark:text-dark-on-surface'
-                          }`}
-                        >
-                          {entry.dayLabel}
-                        </span>
-                        {isToday && (
-                          <span className="px-1.5 py-0.2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[10px] font-semibold shrink-0">
-                            Nay
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+                        {/* Day column */}
+                        <div className="flex items-center gap-1.5 sm:w-[132px] shrink-0">
+                          <span
+                            className={`text-[13px] font-semibold truncate ${
+                              isToday
+                                ? 'text-light-primary dark:text-dark-primary'
+                                : 'text-light-on-surface dark:text-dark-on-surface'
+                            }`}
+                          >
+                            {entry.dayLabel.replace(/Chủ nhật/gi, 'CN')}
                           </span>
-                        )}
+                          {isToday && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[10px] font-semibold shrink-0">
+                              Nay
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Shift & Time column */}
+                        <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[8px] text-[12px] font-semibold border ${SHIFT_BADGE_STYLES[entry.shiftType]}`}
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              {SHIFT_ICONS[entry.shiftType]}
+                            </span>
+                            <span>{entry.shiftName}</span>
+                          </span>
+
+                          {entry.timeRange && (
+                            <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                              {entry.timeRange}
+                            </span>
+                          )}
+
+                          {entry.note && (
+                            <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                              • {entry.note}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      {/* Shift & Time column */}
-                      <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[8px] text-[12px] font-semibold border ${SHIFT_BADGE_STYLES[entry.shiftType]}`}
+                      <div className="flex items-center gap-1 shrink-0 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => openManualShiftModal(entry)}
+                          aria-label={`Sửa lịch ${entry.dayLabel}`}
+                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface dark:hover:bg-dark-surface cursor-pointer"
                         >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            {SHIFT_ICONS[entry.shiftType]}
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            edit
                           </span>
-                          <span>{entry.shiftName}</span>
-                        </span>
-
-                        {entry.timeRange && (
-                          <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                            {entry.timeRange}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onHaptic();
+                            onDeleteSchedule(entry.id);
+                          }}
+                          aria-label={`Xóa lịch ${entry.dayLabel}`}
+                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface dark:hover:bg-dark-surface cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            delete
                           </span>
-                        )}
-
-                        {entry.note && (
-                          <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                            • {entry.note}
-                          </span>
-                        )}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={() => openManualShiftModal(entry)}
-                        aria-label={`Sửa lịch ${entry.dayLabel}`}
-                        className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface dark:hover:bg-dark-surface cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          edit
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onHaptic();
-                          onDeleteSchedule(entry.id);
-                        }}
-                        aria-label={`Xóa lịch ${entry.dayLabel}`}
-                        className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface dark:hover:bg-dark-surface cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
-                    </div>
+                    {/* Same-day Study Classes & Personal Events (inline inside each day row) */}
+                    {hasSameDayExtras && (
+                      <div className="pt-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex flex-col gap-1">
+                        {dayStudies.map(({ study, overlaps }) => {
+                          const timeStr = formatStudyTimeRange(study);
+                          return (
+                            <button
+                              key={`st_${study.id}`}
+                              type="button"
+                              onClick={onOpenStudy}
+                              className={`flex items-center gap-1.5 text-left text-[12px] leading-snug hover:underline cursor-pointer ${
+                                overlaps
+                                  ? 'font-semibold text-delete-red'
+                                  : 'font-medium text-[#0B57D0] dark:text-[#8EC0FF]'
+                              }`}
+                            >
+                              <span
+                                className="material-symbols-outlined text-[14px] shrink-0"
+                                aria-hidden="true"
+                              >
+                                {overlaps ? 'warning' : 'school'}
+                              </span>
+                              <span className="truncate">
+                                {overlaps ? 'Trùng lịch học: ' : 'Lịch học: '}
+                                {study.subject}
+                                {timeStr
+                                  ? ` (${STUDY_SESSION_SHORT[study.session]} ${timeStr})`
+                                  : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        {dayEvents.map(({ event, overlaps }) => {
+                          const cat = EVENT_CATEGORY_MAP[event.category] || EVENT_CATEGORY_MAP.other;
+                          return (
+                            <button
+                              key={`ev_${event.id}`}
+                              type="button"
+                              onClick={() => openEditEventModal(event)}
+                              className={`flex items-center gap-1.5 text-left text-[12px] leading-snug hover:underline cursor-pointer ${
+                                overlaps
+                                  ? 'font-semibold text-delete-red'
+                                  : 'font-medium text-light-on-surface dark:text-dark-on-surface'
+                              }`}
+                            >
+                              {overlaps ? (
+                                <span
+                                  className="material-symbols-outlined text-[14px] shrink-0"
+                                  aria-hidden="true"
+                                >
+                                  warning
+                                </span>
+                              ) : (
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ml-0.5 ${cat.dot}`}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="truncate">
+                                {overlaps ? `Trùng ${cat.shortLabel.toLowerCase()}: ` : `${cat.shortLabel}: `}
+                                {event.title} ({formatEventTimeDisplay(event)})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1101,6 +1277,160 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Integrated Personal Events Section inside Lịch làm việc Card */}
+          <div className="border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-4 py-3 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="material-symbols-outlined text-[17px] text-rose-500 dark:text-rose-400 shrink-0"
+                  aria-hidden="true"
+                >
+                  celebration
+                </span>
+                <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                  Sự kiện cá nhân
+                </span>
+                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  {personalEvents.length}
+                </span>
+                {personalEventConflictCount > 0 && (
+                  <span className="text-[11px] font-semibold text-delete-red tabular-nums">
+                    · {personalEventConflictCount} trùng lịch
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPasteEventModalOpen(true)}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[11.5px] font-semibold transition-all cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    content_paste
+                  </span>
+                  <span>Dán sự kiện</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewEventModal()}
+                  className="text-[12px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF] hover:underline cursor-pointer"
+                >
+                  + Thêm
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenStudy}
+                  className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
+                >
+                  Lịch tổng hợp
+                </button>
+              </div>
+            </div>
+
+            {upcomingPersonalEvents.length > 0 ? (
+              <div className="flex flex-col gap-1.5">
+                {upcomingPersonalEvents.slice(0, 5).map((ev) => {
+                  const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
+                  const eff = getEffectiveEventDate(ev);
+                  const badge = getEventCountdownBadge(ev);
+                  const conflicts = findEventConflicts(ev, schedules, studyEntries);
+                  const hasConflict = conflicts.total > 0;
+
+                  return (
+                    <div
+                      key={ev.id}
+                      className={`rounded-[10px] border px-3 py-2 flex items-center justify-between gap-2 transition-colors group ${
+                        hasConflict
+                          ? 'border-delete-red/40 bg-delete-red/[0.04] dark:bg-delete-red/[0.08]'
+                          : 'border-light-outline-variant/80 dark:border-dark-outline-variant/80 bg-light-surface dark:bg-dark-surface'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openEditEventModal(ev)}
+                        className="min-w-0 flex-1 flex items-center gap-2.5 text-left cursor-pointer"
+                      >
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${cat.dot}`} aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                              {ev.title}
+                            </span>
+                            {hasConflict && (
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-delete-red shrink-0">
+                                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                  warning
+                                </span>
+                                <span>
+                                  {conflicts.workShifts.length > 0 && conflicts.studyClasses.length > 0
+                                    ? 'Trùng ca & học'
+                                    : conflicts.workShifts.length > 0
+                                    ? `Trùng ${conflicts.workShifts[0].shiftName}`
+                                    : 'Trùng lịch học'}
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                            <span className="font-mono">
+                              {eff ? `${eff.weekdayKey} (${eff.shortDate})` : ev.dateStr}
+                            </span>
+                            <span>·</span>
+                            <span>{formatEventTimeDisplay(ev)}</span>
+                            {badge && (
+                              <>
+                                <span>·</span>
+                                <span
+                                  className={
+                                    badge.tone === 'today'
+                                      ? 'font-semibold text-[#0B57D0] dark:text-[#8EC0FF]'
+                                      : badge.tone === 'soon'
+                                      ? 'font-medium text-amber-600 dark:text-amber-400'
+                                      : ''
+                                  }
+                                >
+                                  {badge.label}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onHaptic();
+                          onDeletePersonalEvent(ev.id);
+                        }}
+                        aria-label={`Xóa sự kiện ${ev.title}`}
+                        className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant shrink-0 sm:opacity-60 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+                {upcomingPersonalEvents.length > 5 && (
+                  <button
+                    type="button"
+                    onClick={onOpenStudy}
+                    className="text-[11.5px] font-medium text-[#0B57D0] dark:text-[#8EC0FF] hover:underline self-start pt-0.5 cursor-pointer"
+                  >
+                    Xem thêm {upcomingPersonalEvents.length - 5} sự kiện khác →
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span>Thêm cưới hỏi, sinh nhật... để tự động báo trùng ca làm và lịch học.</span>
+              </div>
+            )}
+          </div>
         </section>
       </div>
 
@@ -1364,7 +1694,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <option value="T5">Thứ 5</option>
                   <option value="T6">Thứ 6</option>
                   <option value="T7">Thứ 7</option>
-                  <option value="CN">Chủ nhật</option>
+                  <option value="CN">CN</option>
                   <option value="">Khác</option>
                 </select>
               </label>
@@ -1615,6 +1945,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </form>
         </div>
       )}
+
+      {/* PERSONAL EVENT ADD / EDIT MODAL (EMBEDDED IN LỊCH LÀM VIỆC) */}
+      <PersonalEventModal
+        isOpen={isEventModalOpen}
+        editingEvent={editingPersonalEvent}
+        presetDateStr={eventPresetDateStr}
+        workSchedules={schedules}
+        studyEntries={studyEntries}
+        onClose={() => {
+          setIsEventModalOpen(false);
+          setEditingPersonalEvent(null);
+        }}
+        onSave={onSavePersonalEvent}
+        onHaptic={onHaptic}
+      />
+
+      {/* SMART PASTE PERSONAL EVENTS MODAL (EMBEDDED IN LỊCH LÀM VIỆC) */}
+      <PastePersonalEventsModal
+        isOpen={isPasteEventModalOpen}
+        existingCount={personalEvents.length}
+        workSchedules={schedules}
+        studyEntries={studyEntries}
+        onClose={() => setIsPasteEventModalOpen(false)}
+        onSavePasted={onSavePastedPersonalEvents}
+        onHaptic={onHaptic}
+      />
     </div>
   );
 };
