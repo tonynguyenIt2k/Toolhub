@@ -13,6 +13,8 @@ import {
   deleteDoc,
   query,
   where,
+  limit,
+  writeBatch,
   onSnapshot
 } from 'firebase/firestore';
 import {
@@ -23,7 +25,7 @@ import {
   handleFirestoreError,
   OperationType
 } from './firebase';
-import { ToolItem } from './types';
+import { ToolItem, TaskItem, TaskPriority, ScheduleEntry } from './types';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
 import { HeaderBar, AppTab } from './components/HeaderBar';
 import { PinnedQuickBar } from './components/PinnedQuickBar';
@@ -34,8 +36,10 @@ import { ContextMenu } from './components/ContextMenu';
 import { BackupView, BackupRecord } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
 import { ReportsView } from './components/ReportsView';
+import { DashboardView } from './components/DashboardView';
 import { NotificationPopup } from './components/NotificationPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ParsedScheduleItem } from './utils/scheduleParser';
 import {
   playNotificationChime,
   sendNativeOSNotification,
@@ -101,6 +105,33 @@ export default function App() {
       // fallback
     }
     return INITIAL_SAMPLE_TOOLS;
+  });
+
+  // Tasks & Work Schedules state - loaded from Firebase Firestore or local cache
+  const [tasks, setTasks] = useState<TaskItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_tasks_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [schedules, setSchedules] = useState<ScheduleEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_schedules_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
   });
 
   // Navigation & Filters
@@ -485,25 +516,37 @@ export default function App() {
     setContextMenuState(null);
   }, [activeTab, selectedCategory]);
 
-  // Firebase Auth & Realtime Firestore sync
+  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules)
   useEffect(() => {
-    let unsubsSnapshot: (() => void) | null = null;
+    let unsubTools: (() => void) | null = null;
+    let unsubTasks: (() => void) | null = null;
+    let unsubSchedules: (() => void) | null = null;
+
+    const cleanupListeners = () => {
+      if (unsubTools) {
+        unsubTools();
+        unsubTools = null;
+      }
+      if (unsubTasks) {
+        unsubTasks();
+        unsubTasks = null;
+      }
+      if (unsubSchedules) {
+        unsubSchedules();
+        unsubSchedules = null;
+      }
+    };
 
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
-
-      if (unsubsSnapshot) {
-        unsubsSnapshot();
-        unsubsSnapshot = null;
-      }
+      cleanupListeners();
 
       if (user) {
         setIsSyncing(true);
-        const toolsRef = collection(db, 'tools');
-        const userQuery = query(toolsRef, where('userId', '==', user.uid));
 
-        unsubsSnapshot = onSnapshot(
-          userQuery,
+        const toolsQuery = query(collection(db, 'tools'), where('userId', '==', user.uid));
+        unsubTools = onSnapshot(
+          toolsQuery,
           (snapshot) => {
             const remoteTools: ToolItem[] = [];
             snapshot.forEach((docSnap) => {
@@ -532,6 +575,78 @@ export default function App() {
             handleFirestoreError(error, OperationType.LIST, 'tools');
           }
         );
+
+        const tasksQuery = query(
+          collection(db, 'tasks'),
+          where('userId', '==', user.uid),
+          limit(200)
+        );
+        unsubTasks = onSnapshot(
+          tasksQuery,
+          (snapshot) => {
+            const remoteTasks: TaskItem[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              remoteTasks.push({
+                id: docSnap.id,
+                userId: data.userId,
+                title: data.title || '',
+                completed: !!data.completed,
+                priority:
+                  data.priority === 'high' || data.priority === 'low' ? data.priority : 'medium',
+                dueTime: data.dueTime || '',
+                note: data.note || '',
+                createdAt: data.createdAt,
+                updatedAt: data.updatedAt
+              });
+            });
+            setTasks(remoteTasks);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'tasks');
+          }
+        );
+
+        const schedulesQuery = query(
+          collection(db, 'schedules'),
+          where('userId', '==', user.uid),
+          limit(100)
+        );
+        unsubSchedules = onSnapshot(
+          schedulesQuery,
+          (snapshot) => {
+            const remoteSchedules: ScheduleEntry[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              const rawType = data.shiftType;
+              const validType =
+                rawType === 'morning' ||
+                rawType === 'afternoon' ||
+                rawType === 'full' ||
+                rawType === 'off'
+                  ? rawType
+                  : 'other';
+              remoteSchedules.push({
+                id: docSnap.id,
+                userId: data.userId,
+                dayLabel: data.dayLabel || '',
+                dateStr: data.dateStr || '',
+                weekdayKey: data.weekdayKey || '',
+                shiftName: data.shiftName || 'Ca làm',
+                shiftType: validType,
+                timeRange: data.timeRange || '',
+                note: data.note || '',
+                sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 0,
+                createdAt: data.createdAt,
+                updatedAt: data.updatedAt
+              });
+            });
+            setSchedules(remoteSchedules);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'schedules');
+          }
+        );
       } else {
         setIsSyncing(false);
       }
@@ -539,7 +654,7 @@ export default function App() {
 
     return () => {
       unsubscribeAuth();
-      if (unsubsSnapshot) unsubsSnapshot();
+      cleanupListeners();
     };
   }, []);
 
@@ -551,6 +666,22 @@ export default function App() {
       // ignore
     }
   }, [tools]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_tasks_v1', JSON.stringify(tasks));
+    } catch {
+      // ignore
+    }
+  }, [tasks]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_schedules_v1', JSON.stringify(schedules));
+    } catch {
+      // ignore
+    }
+  }, [schedules]);
 
   // Google Login
   const handleLogin = async () => {
@@ -753,6 +884,369 @@ export default function App() {
     triggerHaptic();
     navigator.clipboard?.writeText(url).catch(() => {});
     showToast('Đã sao chép liên kết');
+  };
+
+  const handleCopyText = (text: string, toastMsg: string) => {
+    triggerHaptic();
+    navigator.clipboard?.writeText(text).catch(() => {});
+    showToast(toastMsg);
+  };
+
+  // --- TASKS CRUD (Firestore + local fallback) ---
+  const handleAddTask = async (data: {
+    title: string;
+    priority: TaskPriority;
+    dueTime?: string;
+    note?: string;
+  }) => {
+    const cleanTitle = data.title.trim().slice(0, 200);
+    if (!cleanTitle) return;
+    const now = new Date().toISOString();
+    const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const cleanDue = (data.dueTime || '').trim().slice(0, 40);
+    const cleanNote = (data.note || '').trim().slice(0, 300);
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        await setDoc(doc(db, 'tasks', taskId), {
+          userId: currentUser.uid,
+          title: cleanTitle,
+          completed: false,
+          priority: data.priority,
+          dueTime: cleanDue,
+          note: cleanNote,
+          createdAt: now,
+          updatedAt: now
+        });
+        showToast('Đã thêm công việc');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `tasks/${taskId}`);
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      const newTask: TaskItem = {
+        id: taskId,
+        title: cleanTitle,
+        completed: false,
+        priority: data.priority,
+        dueTime: cleanDue,
+        note: cleanNote,
+        createdAt: now,
+        updatedAt: now
+      };
+      setTasks((prev) => [newTask, ...prev]);
+      showToast('Đã thêm công việc');
+    }
+  };
+
+  const handleToggleTask = async (id: string) => {
+    const target = tasks.find((t) => t.id === id);
+    if (!target) return;
+    const nextCompleted = !target.completed;
+    const now = new Date().toISOString();
+
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'tasks', id), {
+          completed: nextCompleted,
+          updatedAt: now
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `tasks/${id}`);
+      }
+    } else {
+      setTasks((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, completed: nextCompleted, updatedAt: now } : t))
+      );
+    }
+  };
+
+  const handleUpdateTask = async (
+    id: string,
+    data: { title: string; priority: TaskPriority; dueTime?: string; note?: string }
+  ) => {
+    const cleanTitle = data.title.trim().slice(0, 200);
+    if (!cleanTitle) return;
+    const now = new Date().toISOString();
+    const cleanDue = (data.dueTime || '').trim().slice(0, 40);
+    const cleanNote = (data.note || '').trim().slice(0, 300);
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        await updateDoc(doc(db, 'tasks', id), {
+          title: cleanTitle,
+          priority: data.priority,
+          dueTime: cleanDue,
+          note: cleanNote,
+          updatedAt: now
+        });
+        showToast('Đã cập nhật công việc');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `tasks/${id}`);
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                title: cleanTitle,
+                priority: data.priority,
+                dueTime: cleanDue,
+                note: cleanNote,
+                updatedAt: now
+              }
+            : t
+        )
+      );
+      showToast('Đã cập nhật công việc');
+    }
+  };
+
+  const handleDeleteTask = async (id: string) => {
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'tasks', id));
+        showToast('Đã xóa công việc');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `tasks/${id}`);
+      }
+    } else {
+      setTasks((prev) => prev.filter((t) => t.id !== id));
+      showToast('Đã xóa công việc');
+    }
+  };
+
+  const handleClearCompletedTasks = async () => {
+    const completed = tasks.filter((t) => t.completed);
+    if (completed.length === 0) return;
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const batch = writeBatch(db);
+        completed.forEach((t) => batch.delete(doc(db, 'tasks', t.id)));
+        await batch.commit();
+        showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, 'tasks');
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      setTasks((prev) => prev.filter((t) => !t.completed));
+      showToast(`Đã xóa ${completed.length} việc đã hoàn thành`);
+    }
+  };
+
+  // --- WORK SCHEDULES CRUD (Firestore + local fallback) ---
+  const handleSavePastedSchedule = async (
+    entries: ParsedScheduleItem[],
+    mode: 'replace' | 'append'
+  ) => {
+    if (entries.length === 0) return;
+    const now = new Date().toISOString();
+    const baseTime = Date.now();
+    const startOrder = mode === 'append' ? schedules.length : 0;
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const batch = writeBatch(db);
+        if (mode === 'replace') {
+          schedules.forEach((oldItem) => {
+            batch.delete(doc(db, 'schedules', oldItem.id));
+          });
+        }
+        entries.forEach((entry, idx) => {
+          const schedId = `sched_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+          const safeOrder = Math.max(
+            0,
+            Math.min(1000, Math.floor(mode === 'append' ? startOrder + idx : entry.sortOrder))
+          );
+          batch.set(doc(db, 'schedules', schedId), {
+            userId: currentUser.uid,
+            dayLabel: (entry.dayLabel || `Ngày ${idx + 1}`).trim().slice(0, 60),
+            dateStr: (entry.dateStr || '').trim().slice(0, 20),
+            weekdayKey: (entry.weekdayKey || '').trim().slice(0, 10),
+            shiftName: (entry.shiftName || 'Ca làm').trim().slice(0, 80),
+            shiftType: entry.shiftType,
+            timeRange: (entry.timeRange || '').trim().slice(0, 60),
+            note: (entry.note || '').trim().slice(0, 200),
+            sortOrder: safeOrder,
+            createdAt: now,
+            updatedAt: now
+          });
+        });
+        await batch.commit();
+        showToast(`Đã lưu lịch làm việc (${entries.length} ngày)`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'schedules');
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      const created: ScheduleEntry[] = entries.map((entry, idx) => ({
+        id: `sched_${baseTime}_${idx}_${Math.random().toString(36).substring(2, 6)}`,
+        dayLabel: (entry.dayLabel || `Ngày ${idx + 1}`).trim().slice(0, 60),
+        dateStr: (entry.dateStr || '').trim().slice(0, 20),
+        weekdayKey: (entry.weekdayKey || '').trim().slice(0, 10),
+        shiftName: (entry.shiftName || 'Ca làm').trim().slice(0, 80),
+        shiftType: entry.shiftType,
+        timeRange: (entry.timeRange || '').trim().slice(0, 60),
+        note: (entry.note || '').trim().slice(0, 200),
+        sortOrder: mode === 'append' ? startOrder + idx : entry.sortOrder,
+        createdAt: now,
+        updatedAt: now
+      }));
+      setSchedules((prev) => (mode === 'replace' ? created : [...prev, ...created]));
+      showToast(`Đã lưu lịch làm việc (${entries.length} ngày)`);
+    }
+  };
+
+  const handleSaveSingleSchedule = async (
+    entry: Omit<ScheduleEntry, 'id'> & { id?: string }
+  ) => {
+    const now = new Date().toISOString();
+    const schedId = entry.id || `sched_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const safeDayLabel = (entry.dayLabel || 'Ca làm việc').trim().slice(0, 60);
+    const safeDateStr = (entry.dateStr || '').trim().slice(0, 20);
+    const safeWeekdayKey = (entry.weekdayKey || '').trim().slice(0, 10);
+    const safeShiftName = (entry.shiftName || 'Ca làm').trim().slice(0, 80);
+    const safeTimeRange = (entry.timeRange || '').trim().slice(0, 60);
+    const safeNote = (entry.note || '').trim().slice(0, 200);
+    const safeSortOrder = Math.max(0, Math.min(1000, Math.floor(Number(entry.sortOrder) || 0)));
+
+    if (currentUser) {
+      try {
+        setIsSyncing(true);
+        const docRef = doc(db, 'schedules', schedId);
+        if (entry.id) {
+          await updateDoc(docRef, {
+            dayLabel: safeDayLabel,
+            dateStr: safeDateStr,
+            weekdayKey: safeWeekdayKey,
+            shiftName: safeShiftName,
+            shiftType: entry.shiftType,
+            timeRange: safeTimeRange,
+            note: safeNote,
+            sortOrder: safeSortOrder,
+            updatedAt: now
+          });
+          showToast('Đã cập nhật ca làm việc');
+        } else {
+          await setDoc(docRef, {
+            userId: currentUser.uid,
+            dayLabel: safeDayLabel,
+            dateStr: safeDateStr,
+            weekdayKey: safeWeekdayKey,
+            shiftName: safeShiftName,
+            shiftType: entry.shiftType,
+            timeRange: safeTimeRange,
+            note: safeNote,
+            sortOrder: safeSortOrder,
+            createdAt: now,
+            updatedAt: now
+          });
+          showToast('Đã thêm ca làm việc');
+        }
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          entry.id ? OperationType.UPDATE : OperationType.CREATE,
+          `schedules/${schedId}`
+        );
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      if (entry.id) {
+        setSchedules((prev) =>
+          prev.map((s) =>
+            s.id === entry.id
+              ? {
+                  ...s,
+                  dayLabel: safeDayLabel,
+                  dateStr: safeDateStr,
+                  weekdayKey: safeWeekdayKey,
+                  shiftName: safeShiftName,
+                  shiftType: entry.shiftType,
+                  timeRange: safeTimeRange,
+                  note: safeNote,
+                  sortOrder: safeSortOrder,
+                  updatedAt: now
+                }
+              : s
+          )
+        );
+        showToast('Đã cập nhật ca làm việc');
+      } else {
+        setSchedules((prev) => [
+          ...prev,
+          {
+            id: schedId,
+            dayLabel: safeDayLabel,
+            dateStr: safeDateStr,
+            weekdayKey: safeWeekdayKey,
+            shiftName: safeShiftName,
+            shiftType: entry.shiftType,
+            timeRange: safeTimeRange,
+            note: safeNote,
+            sortOrder: safeSortOrder,
+            createdAt: now,
+            updatedAt: now
+          }
+        ]);
+        showToast('Đã thêm ca làm việc');
+      }
+    }
+  };
+
+  const handleDeleteSchedule = async (id: string) => {
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'schedules', id));
+        showToast('Đã xóa ca khỏi lịch');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `schedules/${id}`);
+      }
+    } else {
+      setSchedules((prev) => prev.filter((s) => s.id !== id));
+      showToast('Đã xóa ca khỏi lịch');
+    }
+  };
+
+  const requestClearSchedule = () => {
+    setConfirmDialog({
+      title: 'Xóa toàn bộ lịch làm việc?',
+      description: `Bạn có chắc muốn xóa tất cả ${schedules.length} ngày trong lịch làm việc hiện tại?`,
+      confirmLabel: 'Xóa lịch',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            setIsSyncing(true);
+            const batch = writeBatch(db);
+            schedules.forEach((s) => batch.delete(doc(db, 'schedules', s.id)));
+            await batch.commit();
+            showToast('Đã xóa toàn bộ lịch làm việc');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, 'schedules');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          setSchedules([]);
+          showToast('Đã xóa toàn bộ lịch làm việc');
+        }
+      }
+    });
   };
 
   // Copy Quick Report (Hourly)
@@ -1003,6 +1497,7 @@ export default function App() {
 
   // Derived lists
   const pinnedTools = useMemo(() => tools.filter((t) => t.isPinned), [tools]);
+  const pendingTasksCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
 
   const filteredTools = useMemo(() => {
     const list = tools.filter((tool) => {
@@ -1123,6 +1618,7 @@ export default function App() {
         currentTab={activeTab}
         onSelectTab={setActiveTab}
         pinnedCount={pinnedTools.length}
+        pendingTasksCount={pendingTasksCount}
         hasActiveReminder={!!activeReminder}
       />
 
@@ -1343,6 +1839,28 @@ export default function App() {
           </>
         )}
 
+        {/* VIEW 1.5: TỔNG QUAN (DASHBOARD — VIỆC CẦN LÀM & LỊCH LÀM VIỆC) */}
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            tasks={tasks}
+            schedules={schedules}
+            completedSlotsToday={completedSlotsToday}
+            completedShiftsToday={completedShiftsToday}
+            onAddTask={handleAddTask}
+            onToggleTask={handleToggleTask}
+            onUpdateTask={handleUpdateTask}
+            onDeleteTask={handleDeleteTask}
+            onClearCompletedTasks={handleClearCompletedTasks}
+            onSavePastedSchedule={handleSavePastedSchedule}
+            onSaveSingleSchedule={handleSaveSingleSchedule}
+            onDeleteSchedule={handleDeleteSchedule}
+            onRequestClearSchedule={requestClearSchedule}
+            onOpenReports={() => setActiveTab('reports')}
+            onCopyText={handleCopyText}
+            onHaptic={triggerHaptic}
+          />
+        )}
+
         {/* VIEW 2: YÊU THÍCH (FAVORITES / PINNED) */}
         {activeTab === 'pinned' && (
           <div className="w-full max-w-4xl mx-auto flex flex-col gap-5">
@@ -1526,6 +2044,8 @@ export default function App() {
               setIsCategoryModalOpen(true);
             }}
             onOpenBackup={() => setActiveTab('backup')}
+            onOpenFavorites={() => setActiveTab('pinned')}
+            pinnedCount={pinnedTools.length}
             toolsCount={tools.length}
             onRequestClearAll={requestClearAllTools}
           />
@@ -1540,7 +2060,7 @@ export default function App() {
           setEditingTool(null);
           setIsAddModalOpen(true);
         }}
-        pinnedCount={pinnedTools.length}
+        pendingTasksCount={pendingTasksCount}
         hasActiveReminder={!!activeReminder}
       />
 

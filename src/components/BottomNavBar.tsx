@@ -5,7 +5,7 @@ interface BottomNavBarProps {
   currentTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   onOpenAddModal: () => void;
-  pinnedCount?: number;
+  pendingTasksCount?: number;
   hasActiveReminder?: boolean;
 }
 
@@ -13,7 +13,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentTab,
   onSelectTab,
   onOpenAddModal,
-  pinnedCount = 0,
+  pendingTasksCount = 0,
   hasActiveReminder = false
 }) => {
   return (
@@ -41,30 +41,30 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Tất cả</span>
         </button>
 
-        {/* Tab 2: Yêu thích */}
+        {/* Tab 2: Tổng quan (Việc cần làm & Lịch làm việc) */}
         <button
           type="button"
-          onClick={() => onSelectTab('pinned')}
+          onClick={() => onSelectTab('dashboard')}
           className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'pinned'
+            currentTab === 'dashboard'
               ? 'text-light-primary dark:text-dark-primary'
               : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
           }`}
         >
           <div className="relative">
             <span
-              className={`material-symbols-outlined text-[22px] ${currentTab === 'pinned' ? 'fill' : ''}`}
+              className={`material-symbols-outlined text-[22px] ${currentTab === 'dashboard' ? 'fill' : ''}`}
               aria-hidden="true"
             >
-              favorite
+              space_dashboard
             </span>
-            {pinnedCount > 0 && (
+            {pendingTasksCount > 0 && (
               <span className="absolute -top-1 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[10px] font-semibold tabular-nums flex items-center justify-center leading-none">
-                {pinnedCount}
+                {pendingTasksCount > 99 ? '99+' : pendingTasksCount}
               </span>
             )}
           </div>
-          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Yêu thích</span>
+          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Tổng quan</span>
         </button>
 
         {/* Center FAB: + */}
@@ -108,19 +108,21 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Báo cáo</span>
         </button>
 
-        {/* Tab 4: Cài đặt (includes Sao lưu link on mobile) */}
+        {/* Tab 4: Cài đặt (includes Yêu thích & Sao lưu shortcuts on mobile) */}
         <button
           type="button"
           onClick={() => onSelectTab('settings')}
           className={`flex flex-col items-center justify-center gap-0.5 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'settings' || currentTab === 'backup'
+            currentTab === 'settings' || currentTab === 'backup' || currentTab === 'pinned'
               ? 'text-light-primary dark:text-dark-primary'
               : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
           }`}
         >
           <span
             className={`material-symbols-outlined text-[22px] ${
-              currentTab === 'settings' || currentTab === 'backup' ? 'fill' : ''
+              currentTab === 'settings' || currentTab === 'backup' || currentTab === 'pinned'
+                ? 'fill'
+                : ''
             }`}
             aria-hidden="true"
           >

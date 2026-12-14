@@ -15,6 +15,8 @@ interface SettingsViewProps {
   categoryNamesPreview: string;
   onOpenCategoryManager: () => void;
   onOpenBackup: () => void;
+  onOpenFavorites: () => void;
+  pinnedCount: number;
   toolsCount: number;
   onRequestClearAll: () => void;
 }
@@ -32,6 +34,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   categoryNamesPreview,
   onOpenCategoryManager,
   onOpenBackup,
+  onOpenFavorites,
+  pinnedCount,
   toolsCount,
   onRequestClearAll
 }) => {
@@ -221,6 +225,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] divide-y divide-light-outline-variant dark:divide-dark-outline-variant overflow-hidden">
           <PWAInstallButton variant="settings" />
+
+          <button
+            type="button"
+            onClick={onOpenFavorites}
+            className="w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  favorite
+                </span>
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Liên kết yêu thích
+                </p>
+                <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
+                  {pinnedCount > 0 ? `${pinnedCount} liên kết đã ghim` : 'Chưa có liên kết nào được ghim'}
+                </p>
+              </div>
+            </div>
+            <span
+              className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
+              aria-hidden="true"
+            >
+              chevron_right
+            </span>
+          </button>
 
           <button
             type="button"

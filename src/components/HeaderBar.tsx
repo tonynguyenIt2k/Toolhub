@@ -2,7 +2,7 @@ import React from 'react';
 import { User } from 'firebase/auth';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type AppTab = 'tools' | 'pinned' | 'reports' | 'backup' | 'settings';
+export type AppTab = 'tools' | 'dashboard' | 'pinned' | 'reports' | 'backup' | 'settings';
 
 interface HeaderBarProps {
   onOpenAddModal: () => void;
@@ -14,6 +14,7 @@ interface HeaderBarProps {
   currentTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   pinnedCount?: number;
+  pendingTasksCount?: number;
   hasActiveReminder?: boolean;
 }
 
@@ -27,13 +28,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   currentTab,
   onSelectTab,
   pinnedCount = 0,
+  pendingTasksCount = 0,
   hasActiveReminder = false
 }) => {
   const navItems: { id: AppTab; label: string; icon: string; badge?: number; alert?: boolean }[] = [
     { id: 'tools', label: 'Tất cả', icon: 'apps' },
-    { id: 'pinned', label: 'Yêu thích', icon: 'favorite', badge: pinnedCount },
+    { id: 'dashboard', label: 'Tổng quan', icon: 'space_dashboard', badge: pendingTasksCount },
     { id: 'reports', label: 'Báo cáo', icon: 'assignment', alert: hasActiveReminder },
-    { id: 'backup', label: 'Sao lưu', icon: 'cloud_done' },
+    { id: 'pinned', label: 'Yêu thích', icon: 'favorite', badge: pinnedCount },
     { id: 'settings', label: 'Cài đặt', icon: 'settings' }
   ];
 
@@ -86,7 +88,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           className="hidden md:flex items-center gap-1"
         >
           {navItems.map((item) => {
-            const active = currentTab === item.id;
+            const active =
+              currentTab === item.id || (item.id === 'settings' && currentTab === 'backup');
             return (
               <button
                 key={item.id}

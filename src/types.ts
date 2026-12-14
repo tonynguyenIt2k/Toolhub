@@ -13,3 +13,34 @@ export interface ToolItem {
 }
 
 export type CategoryFilter = 'all' | 'pinned' | string;
+
+export type TaskPriority = 'low' | 'medium' | 'high';
+
+export interface TaskItem {
+  id: string;
+  userId?: string;
+  title: string;
+  completed: boolean;
+  priority: TaskPriority;
+  dueTime?: string;
+  note?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type ShiftCategory = 'morning' | 'afternoon' | 'full' | 'off' | 'other';
+
+export interface ScheduleEntry {
+  id: string;
+  userId?: string;
+  dayLabel: string;
+  dateStr?: string;
+  weekdayKey?: string;
+  shiftName: string;
+  shiftType: ShiftCategory;
+  timeRange?: string;
+  note?: string;
+  sortOrder?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}

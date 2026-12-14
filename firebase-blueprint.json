@@ -61,12 +61,145 @@
         "url",
         "category"
       ]
+    },
+    "task": {
+      "title": "Task",
+      "description": "A personal to-do task item on the user's dashboard",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Task title"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Completion state"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Task priority level"
+        },
+        "dueTime": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional due time or shift tag"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional extra notes"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Creation timestamp ISO string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "completed",
+        "priority"
+      ]
+    },
+    "schedule": {
+      "title": "ScheduleEntry",
+      "description": "A work shift entry parsed from pasted schedule or entered manually",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "dayLabel": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Display day label e.g. Thứ 2 (14/12)"
+        },
+        "dateStr": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Short date DD/MM for today matching"
+        },
+        "weekdayKey": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Normalized weekday key (T2..T7, CN)"
+        },
+        "shiftName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Shift label e.g. Ca sáng, Ca chiều, OFF"
+        },
+        "shiftType": {
+          "type": "string",
+          "enum": ["morning", "afternoon", "full", "off", "other"],
+          "description": "Normalized shift category"
+        },
+        "timeRange": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Shift hours e.g. 08:00 - 15:00"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional store code or note"
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Ordering index"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Creation timestamp ISO string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "dayLabel",
+        "shiftName",
+        "shiftType"
+      ]
     }
   },
   "firestore": {
     "/tools/{toolId}": {
       "schema": "tool",
       "description": "Collection of tools, readable and manageable by their owner"
+    },
+    "/tasks/{taskId}": {
+      "schema": "task",
+      "description": "Collection of user dashboard tasks, strictly private to their owner"
+    },
+    "/schedules/{scheduleId}": {
+      "schema": "schedule",
+      "description": "Collection of user work schedule shifts, strictly private to their owner"
     }
   }
 }
