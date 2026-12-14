@@ -37,8 +37,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   pendingTasksCount = 0,
   hasActiveReminder = false
 }) => {
-  const [hoveredTab, setHoveredTab] = React.useState<string | null>(null);
-
   const navItems: {
     id: Exclude<AppTab, 'backup'>;
     label: string;
@@ -61,8 +59,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           onClick={() => onSelectTab('tools')}
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer shrink-0 group"
         >
-          <div className="w-8 h-8 rounded-[9px] bg-white dark:bg-white/95 border border-light-outline-variant dark:border-dark-outline-variant shadow-2xs flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95">
-            <AnimatedBoltIcon size={22} />
+          <div className="w-8 h-8 rounded-[9px] bg-light-primary dark:bg-dark-primary flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95">
+            <AnimatedBoltIcon size={20} />
           </div>
           <div className="min-w-0">
             <div className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface leading-none whitespace-nowrap">
@@ -103,20 +101,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                onMouseEnter={() => setHoveredTab(item.id)}
-                onMouseLeave={() => setHoveredTab((prev) => (prev === item.id ? null : prev))}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-[13px] transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container font-semibold'
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant font-medium'
                 }`}
               >
-                <AnimatedNavIcon
-                  kind={item.id}
-                  active={active}
-                  hovered={hoveredTab === item.id}
-                  size={20}
-                />
+                <AnimatedNavIcon kind={item.id} active={active} size={20} />
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span className="text-[11px] tabular-nums opacity-80">
@@ -143,9 +134,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onToggleTheme}
             aria-label={isDark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
             title={isDark ? 'Chế độ sáng' : 'Chế độ tối'}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant hover:bg-light-outline-variant/40 dark:hover:bg-dark-outline-variant/60 transition-colors duration-150 cursor-pointer"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-150 cursor-pointer"
           >
-            <AnimatedThemeIcon isDark={isDark} size={21} />
+            <AnimatedThemeIcon isDark={isDark} size={18} />
           </button>
 
           {currentUser ? (
@@ -191,7 +182,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onOpenAddModal}
             className="hidden md:inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-medium hover:opacity-95 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <AnimatedPlusIcon size={16} />
+            <AnimatedPlusIcon size={18} />
             <span>Thêm liên kết</span>
           </button>
         </div>

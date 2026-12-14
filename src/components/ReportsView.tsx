@@ -276,7 +276,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 }}
                 className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-2 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
               >
-                <AnimatedCopyIcon size={16} copied={copiedHourlyBtn} />
+                <AnimatedCopyIcon size={19} copied={copiedHourlyBtn} />
                 <span>{copiedHourlyBtn ? `Đã sao chép khung ${hourlyData.slot}h` : `Sao chép báo cáo ${hourlyData.slot}h`}</span>
               </button>
             </section>
@@ -460,7 +460,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 }}
                 className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-2 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
               >
-                <AnimatedCopyIcon size={16} copied={copiedShiftBtn} />
+                <AnimatedCopyIcon size={19} copied={copiedShiftBtn} />
                 <span>{copiedShiftBtn ? 'Đã sao chép báo cáo ca' : 'Sao chép báo cáo ca'}</span>
               </button>
             </section>
