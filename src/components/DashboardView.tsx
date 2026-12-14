@@ -21,7 +21,7 @@ import {
   AnimatedChecklistIcon,
   AnimatedCopyIcon,
   AnimatedPasteIcon,
-  AnimatedArrowRightIcon,
+  AnimatedReportIcon,
   AnimatedPlusIcon
 } from './AnimatedIcons';
 
@@ -330,10 +330,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Ca hôm nay · {todayLabel}
             </span>
-            <AnimatedCalendarIcon
-              size={18}
-              className="text-light-primary dark:text-dark-primary shrink-0"
-            />
+            <AnimatedCalendarIcon size={26} className="shrink-0" />
           </div>
 
           {todaySchedule ? (
@@ -381,9 +378,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Tiến độ việc cần làm
             </span>
             <AnimatedCheckCircleIcon
-              size={18}
+              size={26}
               pulseKey={completedTasksCount}
-              className="text-light-primary dark:text-dark-primary shrink-0"
+              className="shrink-0"
             />
           </div>
 
@@ -419,9 +416,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Báo cáo hôm nay
             </span>
-            <AnimatedArrowRightIcon
-              size={18}
-              className="text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary dark:group-hover:text-dark-primary group-hover:translate-x-0.5 transition-all shrink-0"
+            <AnimatedReportIcon
+              size={26}
+              className="group-hover:scale-105 transition-transform shrink-0"
             />
           </div>
           <div className="w-full">
@@ -459,14 +456,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <AnimatedGaugeIcon
-                  size={19}
+                  size={25}
                   pulseKey={
                     hourlyData.htktCount +
                     hourlyData.consultExtraCount +
                     hourlyData.tradeInVisitCount +
                     hourlyData.tradeInSuccessCount
                   }
-                  className="text-light-primary dark:text-dark-primary shrink-0"
+                  className="shrink-0"
                 />
                 <h2
                   id="quick-hourly-heading"
@@ -485,7 +482,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all shrink-0 cursor-pointer"
               >
-                <AnimatedCopyIcon size={14} copied={copiedHourly} />
+                <AnimatedCopyIcon size={15} copied={copiedHourly} />
                 <span>{copiedHourly ? 'Đã chép' : 'Sao chép'}</span>
               </button>
             </div>
@@ -569,10 +566,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AnimatedChecklistIcon
-                size={19}
-                className="text-light-primary dark:text-dark-primary shrink-0"
-              />
+              <AnimatedChecklistIcon size={25} className="shrink-0" />
               <h2
                 id="tasks-section-heading"
                 className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
@@ -809,10 +803,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AnimatedCalendarIcon
-                size={19}
-                className="text-light-primary dark:text-dark-primary shrink-0"
-              />
+              <AnimatedCalendarIcon size={25} className="shrink-0" />
               <h2
                 id="schedule-section-heading"
                 className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"

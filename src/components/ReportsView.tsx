@@ -11,6 +11,14 @@ import {
   getTodayShortDate
 } from '../utils/reportHelpers';
 import { StepperControl } from './StepperControl';
+import {
+  AnimatedClockIcon,
+  AnimatedReportIcon,
+  AnimatedCalendarIcon,
+  AnimatedFilesIcon,
+  AnimatedBellIcon,
+  AnimatedCopyIcon
+} from './AnimatedIcons';
 
 interface ReportsViewProps {
   hourlyData: HourlyReportData;
@@ -88,6 +96,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onHaptic
 }) => {
   const [subTab, setSubTab] = useState<'hourly' | 'shift'>(initialSubTab);
+  const [copiedHourlyBtn, setCopiedHourlyBtn] = useState(false);
+  const [copiedShiftBtn, setCopiedShiftBtn] = useState(false);
 
   // Sync subTab if parent explicitly switches it via reminder "Sửa số"
   React.useEffect(() => {
@@ -159,9 +169,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             {/* Slot selector chips */}
             <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Chọn khung giờ báo cáo
-                </h2>
+                <div className="flex items-center gap-2">
+                  <AnimatedClockIcon size={22} className="shrink-0" />
+                  <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Chọn khung giờ báo cáo
+                  </h2>
+                </div>
                 <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                   Đã gửi {completedSlotsToday.length}/{HOURLY_SLOTS.length} khung
                 </span>
@@ -235,13 +248,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="lg:col-span-5 flex flex-col gap-3">
             <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary"
-                    aria-hidden="true"
-                  >
-                    description
-                  </span>
+                <div className="flex items-center gap-2">
+                  <AnimatedReportIcon size={22} className="shrink-0" />
                   <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
                     Mẫu tin nhắn khung {hourlyData.slot}h
                   </h2>
@@ -261,13 +269,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => onCopyHourly(hourlyData.slot)}
-                className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-1.5 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                onClick={() => {
+                  onCopyHourly(hourlyData.slot);
+                  setCopiedHourlyBtn(true);
+                  window.setTimeout(() => setCopiedHourlyBtn(false), 1400);
+                }}
+                className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-2 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  content_copy
-                </span>
-                <span>Sao chép báo cáo {hourlyData.slot}h</span>
+                <AnimatedCopyIcon size={16} copied={copiedHourlyBtn} />
+                <span>{copiedHourlyBtn ? `Đã sao chép khung ${hourlyData.slot}h` : `Sao chép báo cáo ${hourlyData.slot}h`}</span>
               </button>
             </section>
           </div>
@@ -282,9 +292,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             {/* Shift selector + date + store code */}
             <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Thông tin ca làm việc
-                </h2>
+                <div className="flex items-center gap-2">
+                  <AnimatedCalendarIcon size={22} className="shrink-0" />
+                  <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Thông tin ca làm việc
+                  </h2>
+                </div>
                 <div className="flex items-center gap-1.5">
                   {(['morning', 'afternoon'] as const).map((shift) => {
                     const active = shiftData.shift === shift;
@@ -419,13 +432,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="lg:col-span-5 flex flex-col gap-3">
             <section className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary"
-                    aria-hidden="true"
-                  >
-                    assignment_turned_in
-                  </span>
+                <div className="flex items-center gap-2">
+                  <AnimatedFilesIcon size={22} className="shrink-0" />
                   <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
                     Mẫu nhập cũ {shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'}
                   </h2>
@@ -445,13 +453,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
               <button
                 type="button"
-                onClick={onCopyShift}
-                className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-1.5 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                onClick={() => {
+                  onCopyShift();
+                  setCopiedShiftBtn(true);
+                  window.setTimeout(() => setCopiedShiftBtn(false), 1400);
+                }}
+                className="w-full py-2.5 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center gap-2 text-[13px] font-medium hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  content_copy
-                </span>
-                <span>Sao chép báo cáo ca</span>
+                <AnimatedCopyIcon size={16} copied={copiedShiftBtn} />
+                <span>{copiedShiftBtn ? 'Đã sao chép báo cáo ca' : 'Sao chép báo cáo ca'}</span>
               </button>
             </section>
           </div>
@@ -461,13 +471,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {/* REMINDER SCHEDULE SECTION */}
       <section aria-labelledby="reminder-schedule-heading" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <span
-              className="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary"
-              aria-hidden="true"
-            >
-              notifications_active
-            </span>
+          <div className="flex items-center gap-2">
+            <AnimatedBellIcon size={22} className="shrink-0" />
             <h2
               id="reminder-schedule-heading"
               className="text-[13px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"

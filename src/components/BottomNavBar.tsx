@@ -36,7 +36,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
           }`}
         >
-          <AnimatedNavIcon kind="tools" active={currentTab === 'tools'} size={21} />
+          <AnimatedNavIcon kind="tools" active={currentTab === 'tools'} size={24} />
           <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Tất cả</span>
         </button>
 
@@ -51,7 +51,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           }`}
         >
           <div className="relative">
-            <AnimatedNavIcon kind="dashboard" active={currentTab === 'dashboard'} size={21} />
+            <AnimatedNavIcon kind="dashboard" active={currentTab === 'dashboard'} size={24} />
             {pendingTasksCount > 0 && (
               <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[10px] font-semibold tabular-nums flex items-center justify-center leading-none">
                 {pendingTasksCount > 99 ? '99+' : pendingTasksCount}
@@ -84,7 +84,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           }`}
         >
           <div className="relative">
-            <AnimatedNavIcon kind="reports" active={currentTab === 'reports'} size={21} />
+            <AnimatedNavIcon kind="reports" active={currentTab === 'reports'} size={24} />
             {hasActiveReminder && (
               <span
                 className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-pin-amber ring-2 ring-light-surface dark:ring-dark-surface"
@@ -105,7 +105,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
               : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
           }`}
         >
-          <AnimatedNavIcon kind="settings" active={settingsActive} size={21} />
+          <AnimatedNavIcon kind="settings" active={settingsActive} size={24} />
           <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Cài đặt</span>
         </button>
       </div>
