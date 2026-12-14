@@ -640,6 +640,43 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             )}
           </div>
 
+          {/* Notification Chime Sound Toggle */}
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                Âm thanh thông báo
+              </p>
+              <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Phát tiếng chuông nhẹ khi hiện thông báo nhắc
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reminderConfig.soundEnabled}
+              aria-label="Bật âm thanh thông báo"
+              onClick={() =>
+                onChangeReminderConfig({
+                  ...reminderConfig,
+                  soundEnabled: !reminderConfig.soundEnabled
+                })
+              }
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center shrink-0 cursor-pointer ${
+                reminderConfig.soundEnabled
+                  ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                  : 'bg-light-outline dark:bg-dark-outline justify-start'
+              }`}
+            >
+              <span
+                className={`w-5 h-5 rounded-full shadow-sm ${
+                  reminderConfig.soundEnabled
+                    ? 'bg-light-on-primary dark:bg-dark-on-primary'
+                    : 'bg-light-surface dark:bg-dark-surface'
+                }`}
+              />
+            </button>
+          </div>
+
           {/* Browser Notification Permission Row */}
           {notificationPermission !== 'unsupported' && (
             <div className="p-3.5 flex items-center justify-between gap-3">

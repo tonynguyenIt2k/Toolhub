@@ -30,6 +30,7 @@ export interface ReportReminderConfig {
   morningShiftTime: string; // HH:MM, default "13:50"
   afternoonShiftTime: string; // HH:MM, default "21:50"
   browserNotifyEnabled: boolean;
+  soundEnabled: boolean;
 }
 
 export interface ActiveReminder {
@@ -96,7 +97,8 @@ export const DEFAULT_REMINDER_CONFIG: ReportReminderConfig = {
   shiftEnabled: true,
   morningShiftTime: '13:50',
   afternoonShiftTime: '21:50',
-  browserNotifyEnabled: false
+  browserNotifyEnabled: false,
+  soundEnabled: true
 };
 
 export function createDefaultHourlyData(date = new Date()): HourlyReportData {

@@ -34,7 +34,13 @@ import { ContextMenu } from './components/ContextMenu';
 import { BackupView, BackupRecord } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
 import { ReportsView } from './components/ReportsView';
+import { NotificationPopup } from './components/NotificationPopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  playNotificationChime,
+  sendNativeOSNotification,
+  updateAppBadge
+} from './utils/notificationSound';
 import {
   HourlySlot,
   HourlyReportData,
@@ -331,6 +337,21 @@ export default function App() {
     }
   }, [handledReminderIds]);
 
+  // Sync browser tab title & PWA icon badge when a reminder is active (like Zalo / Facebook unread badge)
+  useEffect(() => {
+    const baseTitle = 'ToolHub - Tra Cứu & Quản Lý Liên Kết';
+    if (activeReminder) {
+      document.title = `(1) ${activeReminder.title} — ToolHub`;
+      updateAppBadge(1);
+    } else {
+      document.title = baseTitle;
+      updateAppBadge(0);
+    }
+    return () => {
+      document.title = baseTitle;
+    };
+  }, [activeReminder]);
+
   // Scheduled Reminder Clock Checker (every 15s)
   useEffect(() => {
     const checkSchedule = () => {
@@ -348,29 +369,30 @@ export default function App() {
           return due;
         });
 
-        // Send browser Notification once per scheduled slot if enabled & granted
-        if (
-          reminderConfig.browserNotifyEnabled &&
-          typeof window !== 'undefined' &&
-          'Notification' in window &&
-          Notification.permission === 'granted' &&
-          !notifiedIdsRef.current.has(due.id)
-        ) {
+        if (!notifiedIdsRef.current.has(due.id)) {
           notifiedIdsRef.current.add(due.id);
-          try {
-            const notif = new Notification(due.title, {
-              body: `${due.subtitle}\nBấm để mở ToolHub và sao chép nhanh.`,
-              icon: '/pwa-192x192.png',
-              tag: due.id
-            });
-            notif.onclick = () => {
-              window.focus();
-              setReportSubTab(due.kind);
-              setActiveTab('reports');
-              notif.close();
-            };
-          } catch {
-            // ignore notification errors in restricted contexts
+
+          if (reminderConfig.soundEnabled) {
+            playNotificationChime();
+          }
+          if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+            try {
+              navigator.vibrate([120, 60, 120]);
+            } catch {
+              // ignore
+            }
+          }
+
+          if (reminderConfig.browserNotifyEnabled) {
+            sendNativeOSNotification(
+              due.title,
+              `${due.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
+              due.id,
+              () => {
+                setReportSubTab(due.kind);
+                setActiveTab('reports');
+              }
+            );
           }
         }
       } else {
@@ -381,7 +403,7 @@ export default function App() {
     checkSchedule();
     const timer = window.setInterval(checkSchedule, 15000);
     return () => window.clearInterval(timer);
-  }, [reminderConfig, hourlyData, shiftData, handledReminderIds]);
+  }, [reminderConfig, hourlyData, shiftData, handledReminderIds, hapticEnabled]);
 
   // Toast
   const [toastMessage, setToastMessage] = useState('');
@@ -800,27 +822,52 @@ export default function App() {
   };
 
   const handleTestReminder = (kind: 'hourly' | 'shift') => {
-    triggerHaptic();
+    if (reminderConfig.soundEnabled) {
+      playNotificationChime();
+    }
+    if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate([120, 60, 120]);
+      } catch {
+        // ignore
+      }
+    }
+
+    let nextReminder: ActiveReminder;
     if (kind === 'hourly') {
       const text = formatHourlyReport(hourlyData);
-      setActiveReminder({
+      nextReminder = {
         id: `test_hourly_${Date.now()}`,
         kind: 'hourly',
         title: `Đến giờ báo cáo khung ${hourlyData.slot}h`,
         subtitle: `HTKT: ${hourlyData.htktCount} • Nhập cũ: ${hourlyData.tradeInSuccessCount}/${hourlyData.tradeInVisitCount}`,
         slot: hourlyData.slot,
         reportText: text
-      });
+      };
     } else {
       const text = formatShiftReport(shiftData);
-      setActiveReminder({
+      nextReminder = {
         id: `test_shift_${Date.now()}`,
         kind: 'shift',
         title: `Nhắc báo cáo nhập cũ ${shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'}`,
         subtitle: `Ngày ${shiftData.dateStr || getTodayShortDate()} ${shiftData.storeCode} • Bấm sao chép gửi ngay`,
         shift: shiftData.shift,
         reportText: text
-      });
+      };
+    }
+
+    setActiveReminder(nextReminder);
+
+    if (reminderConfig.browserNotifyEnabled) {
+      sendNativeOSNotification(
+        nextReminder.title,
+        `${nextReminder.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
+        nextReminder.id,
+        () => {
+          setReportSubTab(nextReminder.kind);
+          setActiveTab('reports');
+        }
+      );
     }
   };
 
@@ -1079,71 +1126,27 @@ export default function App() {
         hasActiveReminder={!!activeReminder}
       />
 
+      {/* Floating Zalo / Facebook-Style Heads-Up Push Notification */}
+      <NotificationPopup
+        reminder={activeReminder}
+        onCopyNow={handleCopyFromActiveReminder}
+        onEditNumbers={() => {
+          if (!activeReminder) return;
+          if (activeReminder.slot) {
+            setHourlyData((prev) => ({ ...prev, slot: activeReminder.slot! }));
+          }
+          if (activeReminder.shift) {
+            setShiftData((prev) => ({ ...prev, shift: activeReminder.shift! }));
+          }
+          setReportSubTab(activeReminder.kind);
+          setActiveTab('reports');
+          setActiveReminder(null);
+        }}
+        onDismiss={handleDismissReminder}
+      />
+
       {/* Main Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[96px] md:pb-10 flex flex-col gap-5">
-        {/* Global Scheduled Report Reminder Banner (1-Tap Copy from Any Tab) */}
-        {activeReminder && (
-          <section
-            role="region"
-            aria-label="Nhắc nhở báo cáo"
-            className="bg-light-primary-container dark:bg-dark-primary-container/60 border border-light-primary/30 dark:border-dark-primary/40 rounded-[14px] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in"
-          >
-            <div className="flex items-start gap-3 min-w-0">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shrink-0 mt-0.5">
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  notifications_active
-                </span>
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-[13px] font-semibold text-light-on-primary-container dark:text-dark-on-primary-container">
-                  {activeReminder.title}
-                </h2>
-                <p className="text-[12px] text-light-on-primary-container/80 dark:text-dark-on-primary-container/80 mt-0.5">
-                  {activeReminder.subtitle}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeReminder.slot) {
-                    setHourlyData((prev) => ({ ...prev, slot: activeReminder.slot! }));
-                  }
-                  if (activeReminder.shift) {
-                    setShiftData((prev) => ({ ...prev, shift: activeReminder.shift! }));
-                  }
-                  setReportSubTab(activeReminder.kind);
-                  setActiveTab('reports');
-                }}
-                className="px-3 py-2 rounded-[10px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:opacity-90 cursor-pointer whitespace-nowrap"
-              >
-                Sửa số
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyFromActiveReminder}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  content_copy
-                </span>
-                <span>Sao chép ngay</span>
-              </button>
-
-              <button
-                type="button"
-                aria-label="Đóng nhắc nhở"
-                onClick={handleDismissReminder}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-light-on-primary-container/70 dark:text-dark-on-primary-container/70 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-          </section>
-        )}
         {/* VIEW 1: TẤT CẢ (HOME) */}
         {activeTab === 'tools' && (
           <>
