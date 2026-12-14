@@ -219,6 +219,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isPasteEventModalOpen, setIsPasteEventModalOpen] = useState(false);
   const [editingPersonalEvent, setEditingPersonalEvent] = useState<PersonalEvent | null>(null);
   const [eventPresetDateStr, setEventPresetDateStr] = useState('');
+  const [showAllDashboardEvents, setShowAllDashboardEvents] = useState(false);
 
   // Derived Task metrics & sorted list
   const completedTasksCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
@@ -1302,6 +1303,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {upcomingPersonalEvents.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onHaptic();
+                      setShowAllDashboardEvents((prev) => !prev);
+                    }}
+                    className="inline-flex items-center gap-0.5 h-7 px-2 rounded-[8px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    title={
+                      showAllDashboardEvents
+                        ? 'Thu gọn chỉ hiển thị 3 sự kiện gần nhất'
+                        : `Mở rộng xem tất cả ${upcomingPersonalEvents.length} sự kiện`
+                    }
+                  >
+                    <span>{showAllDashboardEvents ? 'Thu gọn 3 gần nhất' : '3 gần nhất'}</span>
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {showAllDashboardEvents ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsPasteEventModalOpen(true)}
@@ -1331,7 +1352,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             {upcomingPersonalEvents.length > 0 ? (
               <div className="flex flex-col gap-1.5">
-                {upcomingPersonalEvents.slice(0, 5).map((ev) => {
+                {(showAllDashboardEvents
+                  ? upcomingPersonalEvents
+                  : upcomingPersonalEvents.slice(0, 3)
+                ).map((ev) => {
                   const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
                   const eff = getEffectiveEventDate(ev);
                   const badge = getEventCountdownBadge(ev);
@@ -1415,13 +1439,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                   );
                 })}
-                {upcomingPersonalEvents.length > 5 && (
+                {upcomingPersonalEvents.length > 3 && (
                   <button
                     type="button"
-                    onClick={onOpenStudy}
-                    className="text-[11.5px] font-medium text-[#0B57D0] dark:text-[#8EC0FF] hover:underline self-start pt-0.5 cursor-pointer"
+                    onClick={() => {
+                      onHaptic();
+                      setShowAllDashboardEvents((prev) => !prev);
+                    }}
+                    className="w-full py-1.5 rounded-[9px] border border-dashed border-light-outline-variant dark:border-dark-outline-variant hover:border-light-primary/50 dark:hover:border-dark-primary/50 bg-light-surface/60 dark:bg-dark-surface/60 text-[12px] font-medium text-[#0B57D0] dark:text-[#8EC0FF] flex items-center justify-center gap-1 transition-colors cursor-pointer"
                   >
-                    Xem thêm {upcomingPersonalEvents.length - 5} sự kiện khác →
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      {showAllDashboardEvents ? 'expand_less' : 'expand_more'}
+                    </span>
+                    <span>
+                      {showAllDashboardEvents
+                        ? 'Thu gọn còn 3 sự kiện gần nhất'
+                        : `Xem thêm ${upcomingPersonalEvents.length - 3} sự kiện nữa`}
+                    </span>
                   </button>
                 )}
               </div>

@@ -61,6 +61,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'conflicts' | PersonalEventCategory>('all');
   const [copiedEvents, setCopiedEvents] = useState(false);
+  const [collapseToNearestThree, setCollapseToNearestThree] = useState(true);
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -86,6 +87,13 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
       return ev.category === categoryFilter;
     });
   }, [sortedEvents, categoryFilter, conflictMap]);
+
+  const displayedEvents = useMemo(() => {
+    if (collapseToNearestThree && filteredEvents.length > 3) {
+      return filteredEvents.slice(0, 3);
+    }
+    return filteredEvents;
+  }, [filteredEvents, collapseToNearestThree]);
 
   const unifiedAgenda = useMemo(
     () => buildUnifiedAgenda(events, studyEntries, workSchedules),
@@ -231,6 +239,30 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
               </button>
             );
           })}
+
+          {filteredEvents.length > 3 && (
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                setCollapseToNearestThree((prev) => !prev);
+              }}
+              className={`ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                collapseToNearestThree
+                  ? 'bg-[#EBF3FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                  : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                {collapseToNearestThree ? 'expand_more' : 'expand_less'}
+              </span>
+              <span>
+                {collapseToNearestThree
+                  ? `3 gần nhất (${filteredEvents.length})`
+                  : 'Thu gọn 3 gần nhất'}
+              </span>
+            </button>
+          )}
         </div>
       )}
 
@@ -288,7 +320,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-            {filteredEvents.map((ev) => {
+            {displayedEvents.map((ev) => {
               const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
               const eff = getEffectiveEventDate(ev);
               const badge = getEventCountdownBadge(ev);
@@ -444,6 +476,28 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                 </div>
               );
             })}
+
+            {filteredEvents.length > 3 && (
+              <div className="px-4 py-2.5 bg-light-background/40 dark:bg-dark-background/30 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onHaptic();
+                    setCollapseToNearestThree((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF] hover:underline cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    {collapseToNearestThree ? 'expand_more' : 'expand_less'}
+                  </span>
+                  <span>
+                    {collapseToNearestThree
+                      ? `Xem thêm ${filteredEvents.length - 3} sự kiện nữa`
+                      : 'Thu gọn còn 3 sự kiện gần nhất'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         )
       ) : (

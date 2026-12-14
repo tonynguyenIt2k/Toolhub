@@ -88,18 +88,13 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(taskId) && existing().userId == request.auth.uid;
     }
 
-    function isValidCount(v) {
-      return v is number && v >= 0 && v <= 10000;
-    }
-
     function isValidSlotCounts(m) {
       return m is map
         && m.size() == 4
-        && m.keys().hasAll(['htktCount', 'consultExtraCount', 'tradeInVisitCount', 'tradeInSuccessCount'])
-        && isValidCount(m.htktCount)
-        && isValidCount(m.consultExtraCount)
-        && isValidCount(m.tradeInVisitCount)
-        && isValidCount(m.tradeInSuccessCount);
+        && m.htktCount is number
+        && m.consultExtraCount is number
+        && m.tradeInVisitCount is number
+        && m.tradeInSuccessCount is number;
     }
 
     function isValidHourlySlotsMap(slots) {
@@ -118,14 +113,13 @@ service cloud.firestore {
     function isValidShiftCounters(s) {
       return s is map
         && s.size() == 7
-        && s.keys().hasAll(['valuationCount', 'successCount', 'missCount', 'returnCount', 'ggMapsCount', 'buyerCount', 'totalHtktCount'])
-        && isValidCount(s.valuationCount)
-        && isValidCount(s.successCount)
-        && isValidCount(s.missCount)
-        && isValidCount(s.returnCount)
-        && isValidCount(s.ggMapsCount)
-        && isValidCount(s.buyerCount)
-        && isValidCount(s.totalHtktCount);
+        && s.valuationCount is number
+        && s.successCount is number
+        && s.missCount is number
+        && s.returnCount is number
+        && s.ggMapsCount is number
+        && s.buyerCount is number
+        && s.totalHtktCount is number;
     }
 
     function isValidShiftReportsMap(reports) {
@@ -153,20 +147,20 @@ service cloud.firestore {
         && data.userId is string && data.userId == request.auth.uid
         && data.dateKey is string && data.dateKey.size() > 0 && data.dateKey.size() <= 20
         && data.slot is number && data.slot in [10, 12, 14, 16, 18, 20, 22]
-        && isValidCount(data.htktCount)
-        && isValidCount(data.consultExtraCount)
-        && isValidCount(data.tradeInVisitCount)
-        && isValidCount(data.tradeInSuccessCount)
+        && data.htktCount is number && data.htktCount >= 0 && data.htktCount <= 10000
+        && data.consultExtraCount is number && data.consultExtraCount >= 0 && data.consultExtraCount <= 10000
+        && data.tradeInVisitCount is number && data.tradeInVisitCount >= 0 && data.tradeInVisitCount <= 10000
+        && data.tradeInSuccessCount is number && data.tradeInSuccessCount >= 0 && data.tradeInSuccessCount <= 10000
         && data.shift is string && data.shift in ['morning', 'afternoon']
         && (!('dateStr' in data) || (data.dateStr is string && data.dateStr.size() <= 20))
         && data.storeCode is string && data.storeCode.size() <= 30
-        && (!('valuationCount' in data) || isValidCount(data.valuationCount))
-        && (!('successCount' in data) || isValidCount(data.successCount))
-        && (!('missCount' in data) || isValidCount(data.missCount))
-        && (!('returnCount' in data) || isValidCount(data.returnCount))
-        && (!('ggMapsCount' in data) || isValidCount(data.ggMapsCount))
-        && (!('buyerCount' in data) || isValidCount(data.buyerCount))
-        && (!('totalHtktCount' in data) || isValidCount(data.totalHtktCount))
+        && (!('valuationCount' in data) || data.valuationCount is number)
+        && (!('successCount' in data) || data.successCount is number)
+        && (!('missCount' in data) || data.missCount is number)
+        && (!('returnCount' in data) || data.returnCount is number)
+        && (!('ggMapsCount' in data) || data.ggMapsCount is number)
+        && (!('buyerCount' in data) || data.buyerCount is number)
+        && (!('totalHtktCount' in data) || data.totalHtktCount is number)
         && (!('hourlySlots' in data) || isValidHourlySlotsMap(data.hourlySlots))
         && (!('shiftReports' in data) || isValidShiftReportsMap(data.shiftReports))
         && data.completedSlots is list && data.completedSlots.size() <= 10

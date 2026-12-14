@@ -1109,8 +1109,8 @@ export default function App() {
     const normalizedHourlySlots = sanitizeHourlySlotsMap(hourlySlots);
     const normalizedShiftReports = sanitizeShiftReportsByShift(shiftReports);
     const normalizedShiftMeta = {
-      dateStr: (shiftMeta.dateStr || getTodayShortDate()).slice(0, 20),
-      storeCode: (shiftMeta.storeCode || '679VX').slice(0, 30)
+      dateStr: String(shiftMeta.dateStr || getTodayShortDate()).slice(0, 20),
+      storeCode: String(shiftMeta.storeCode || '679VX').slice(0, 30)
     };
     const activeSlotCounts = normalizedHourlySlots[validSlot];
     const activeShiftCounts = normalizedShiftReports[validShift];
@@ -1141,7 +1141,9 @@ export default function App() {
 
     const firestoreHourlySlots: Record<string, HourlySlotCounts> = {};
     for (const s of HOURLY_SLOTS) {
-      firestoreHourlySlots[String(s)] = normalizedHourlySlots[s];
+      if (s === validSlot || hasHourlySlotActivity(normalizedHourlySlots[s])) {
+        firestoreHourlySlots[String(s)] = normalizedHourlySlots[s];
+      }
     }
 
     const reportDocId = `${currentUser.uid}_${todayKey}`;
