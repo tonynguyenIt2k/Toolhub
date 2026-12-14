@@ -12,11 +12,14 @@ import {
   getWeekdayKeyFromDate,
   normalizeDateStr
 } from '../utils/scheduleParser';
-import { HOURLY_SLOTS } from '../utils/reportHelpers';
+import { HOURLY_SLOTS, HourlySlot, HourlyReportData } from '../utils/reportHelpers';
 
 interface DashboardViewProps {
   tasks: TaskItem[];
   schedules: ScheduleEntry[];
+  hourlyData: HourlyReportData;
+  onChangeHourly: (next: HourlyReportData) => void;
+  onCopyHourly: (slot?: HourlySlot) => void;
   completedSlotsToday: number[];
   completedShiftsToday: string[];
   onAddTask: (data: {
@@ -94,6 +97,9 @@ function getTodayLabelVi(now: Date): string {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   tasks,
   schedules,
+  hourlyData,
+  onChangeHourly,
+  onCopyHourly,
   completedSlotsToday,
   completedShiftsToday,
   onAddTask,
@@ -422,13 +428,155 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </section>
 
-      {/* Main 2-Column Workspace: Left Tasks, Right Work Schedule */}
+      {/* Main 2-Column Workspace: Left Quick Counter + Tasks, Right Work Schedule */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN: VIỆC CẦN LÀM */}
-        <section
-          aria-labelledby="tasks-section-heading"
-          className="lg:col-span-6 bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
-        >
+        <div className="lg:col-span-6 flex flex-col gap-5">
+          {/* QUICK HOURLY COUNTER WIDGET */}
+          <section
+            aria-labelledby="quick-hourly-heading"
+            className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+          >
+            <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="material-symbols-outlined text-[19px] text-light-primary dark:text-dark-primary shrink-0"
+                  aria-hidden="true"
+                >
+                  speed
+                </span>
+                <h2
+                  id="quick-hourly-heading"
+                  className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface truncate"
+                >
+                  Đếm nhanh khung {hourlyData.slot}h
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onCopyHourly(hourlyData.slot)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all shrink-0 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  content_copy
+                </span>
+                <span>Sao chép</span>
+              </button>
+            </div>
+
+            {/* Compact Slot Picker */}
+            <div className="px-3.5 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/50 dark:bg-dark-background/40 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {HOURLY_SLOTS.map((slot) => {
+                const isSelected = hourlyData.slot === slot;
+                const isDone = completedSlotsToday.includes(slot);
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => {
+                      onHaptic();
+                      onChangeHourly({ ...hourlyData, slot });
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] font-mono text-[12px] font-semibold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isSelected
+                        ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                        : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                    }`}
+                  >
+                    <span>{slot}h</span>
+                    {isDone && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isSelected ? 'bg-light-on-primary dark:bg-dark-on-primary' : 'bg-sync-green'
+                        }`}
+                        aria-label="Đã báo cáo"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 4-Row Stepper List (Synced with ReportsView) */}
+            <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+              {(
+                [
+                  { key: 'htktCount', label: 'SL khách vào HTKT' },
+                  { key: 'consultExtraCount', label: 'SL khách tư vấn thêm được' },
+                  { key: 'tradeInVisitCount', label: 'SL khách vào nhập cũ' },
+                  { key: 'tradeInSuccessCount', label: 'SL thành công nhập cũ' }
+                ] as const
+              ).map(({ key, label }) => {
+                const value = hourlyData[key];
+                const updateVal = (nextVal: number) => {
+                  const safe = Math.max(0, nextVal);
+                  onChangeHourly({ ...hourlyData, [key]: safe });
+                };
+                return (
+                  <div
+                    key={key}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface leading-snug">
+                      {label}
+                    </span>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Giảm ${label}`}
+                        disabled={value <= 0}
+                        onClick={() => {
+                          if (value > 0) {
+                            onHaptic();
+                            updateVal(value - 1);
+                          }
+                        }}
+                        className="w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface flex items-center justify-center hover:opacity-85 active:scale-95 disabled:opacity-35 transition-all cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          remove
+                        </span>
+                      </button>
+
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        aria-label={label}
+                        value={value}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          updateVal(Number.isNaN(parsed) || parsed < 0 ? 0 : parsed);
+                        }}
+                        className="w-12 h-8 text-center font-mono text-[14px] font-semibold tabular-nums bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
+                      />
+
+                      <button
+                        type="button"
+                        aria-label={`Tăng ${label}`}
+                        onClick={() => {
+                          onHaptic();
+                          updateVal(value + 1);
+                        }}
+                        className="w-8 h-8 rounded-[10px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          add
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* VIỆC CẦN LÀM */}
+          <section
+            aria-labelledby="tasks-section-heading"
+            className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[16px] overflow-hidden flex flex-col"
+          >
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -664,6 +812,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </section>
+        </div>
 
         {/* RIGHT COLUMN: LỊCH LÀM VIỆC */}
         <section

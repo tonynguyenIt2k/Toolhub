@@ -1844,6 +1844,9 @@ export default function App() {
           <DashboardView
             tasks={tasks}
             schedules={schedules}
+            hourlyData={hourlyData}
+            onChangeHourly={setHourlyData}
+            onCopyHourly={handleCopyHourlyReport}
             completedSlotsToday={completedSlotsToday}
             completedShiftsToday={completedShiftsToday}
             onAddTask={handleAddTask}
