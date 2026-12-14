@@ -21,8 +21,8 @@ export default defineConfig(() => {
           name: 'ToolHub - Tra Cứu & Quản Lý Liên Kết',
           short_name: 'ToolHub',
           description: 'Trung tâm công cụ tra cứu bảo hành Xiaomi, Samsung, Apple, bảng giá thu cũ đổi mới và quản lý liên kết nhanh.',
-          theme_color: '#faf8ff',
-          background_color: '#faf8ff',
+          theme_color: '#F8F9FB',
+          background_color: '#F8F9FB',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
@@ -50,6 +50,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

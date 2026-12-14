@@ -2,7 +2,7 @@ import React from 'react';
 import { User } from 'firebase/auth';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type AppTab = 'tools' | 'pinned' | 'backup' | 'settings';
+export type AppTab = 'tools' | 'pinned' | 'reports' | 'backup' | 'settings';
 
 interface HeaderBarProps {
   onOpenAddModal: () => void;
@@ -14,6 +14,7 @@ interface HeaderBarProps {
   currentTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   pinnedCount?: number;
+  hasActiveReminder?: boolean;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -25,11 +26,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   isSyncing = false,
   currentTab,
   onSelectTab,
-  pinnedCount = 0
+  pinnedCount = 0,
+  hasActiveReminder = false
 }) => {
-  const navItems: { id: AppTab; label: string; icon: string; badge?: number }[] = [
+  const navItems: { id: AppTab; label: string; icon: string; badge?: number; alert?: boolean }[] = [
     { id: 'tools', label: 'Tất cả', icon: 'apps' },
     { id: 'pinned', label: 'Yêu thích', icon: 'favorite', badge: pinnedCount },
+    { id: 'reports', label: 'Báo cáo', icon: 'assignment', alert: hasActiveReminder },
     { id: 'backup', label: 'Sao lưu', icon: 'cloud_done' },
     { id: 'settings', label: 'Cài đặt', icon: 'settings' }
   ];
@@ -106,6 +109,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   <span className="text-[11px] tabular-nums opacity-80">
                     ({item.badge})
                   </span>
+                )}
+                {item.alert && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-pin-amber shrink-0"
+                    aria-label="Đến giờ báo cáo"
+                  />
                 )}
               </button>
             );

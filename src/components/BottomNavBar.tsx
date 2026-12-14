@@ -6,13 +6,15 @@ interface BottomNavBarProps {
   onSelectTab: (tab: AppTab) => void;
   onOpenAddModal: () => void;
   pinnedCount?: number;
+  hasActiveReminder?: boolean;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentTab,
   onSelectTab,
   onOpenAddModal,
-  pinnedCount = 0
+  pinnedCount = 0,
+  hasActiveReminder = false
 }) => {
   return (
     <nav
@@ -79,37 +81,47 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           </button>
         </div>
 
-        {/* Tab 3: Sao lưu */}
+        {/* Tab 3: Báo cáo nhanh */}
         <button
           type="button"
-          onClick={() => onSelectTab('backup')}
-          className={`flex flex-col items-center justify-center gap-0.5 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'backup'
+          onClick={() => onSelectTab('reports')}
+          className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors duration-150 cursor-pointer ${
+            currentTab === 'reports'
               ? 'text-light-primary dark:text-dark-primary'
               : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
           }`}
         >
-          <span
-            className={`material-symbols-outlined text-[22px] ${currentTab === 'backup' ? 'fill' : ''}`}
-            aria-hidden="true"
-          >
-            cloud_done
-          </span>
-          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Sao lưu</span>
+          <div className="relative">
+            <span
+              className={`material-symbols-outlined text-[22px] ${currentTab === 'reports' ? 'fill' : ''}`}
+              aria-hidden="true"
+            >
+              assignment
+            </span>
+            {hasActiveReminder && (
+              <span
+                className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-pin-amber ring-2 ring-light-surface dark:ring-dark-surface"
+                aria-label="Đến giờ báo cáo"
+              />
+            )}
+          </div>
+          <span className="text-[11px] font-medium leading-[14px] whitespace-nowrap">Báo cáo</span>
         </button>
 
-        {/* Tab 4: Cài đặt */}
+        {/* Tab 4: Cài đặt (includes Sao lưu link on mobile) */}
         <button
           type="button"
           onClick={() => onSelectTab('settings')}
           className={`flex flex-col items-center justify-center gap-0.5 py-1 transition-colors duration-150 cursor-pointer ${
-            currentTab === 'settings'
+            currentTab === 'settings' || currentTab === 'backup'
               ? 'text-light-primary dark:text-dark-primary'
               : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
           }`}
         >
           <span
-            className={`material-symbols-outlined text-[22px] ${currentTab === 'settings' ? 'fill' : ''}`}
+            className={`material-symbols-outlined text-[22px] ${
+              currentTab === 'settings' || currentTab === 'backup' ? 'fill' : ''
+            }`}
             aria-hidden="true"
           >
             settings

@@ -33,7 +33,23 @@ import { BottomNavBar } from './components/BottomNavBar';
 import { ContextMenu } from './components/ContextMenu';
 import { BackupView, BackupRecord } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
+import { ReportsView } from './components/ReportsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  HourlySlot,
+  HourlyReportData,
+  ShiftReportData,
+  ReportReminderConfig,
+  ActiveReminder,
+  DEFAULT_REMINDER_CONFIG,
+  createDefaultHourlyData,
+  createDefaultShiftData,
+  formatHourlyReport,
+  formatShiftReport,
+  findDueReminder,
+  getTodayDateKey,
+  getTodayShortDate
+} from './utils/reportHelpers';
 
 interface ConfirmDialogState {
   title: string;
@@ -156,6 +172,216 @@ export default function App() {
     }
     return [];
   });
+
+  // Quick Report Templates & Scheduled Reminders State (auto-resets daily while preserving storeCode)
+  const [hourlyData, setHourlyData] = useState<HourlyReportData>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_hourly_report_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey() && parsed?.data) {
+          return parsed.data;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return createDefaultHourlyData();
+  });
+
+  const [shiftData, setShiftData] = useState<ShiftReportData>(() => {
+    const savedStore = localStorage.getItem('toolhub_store_code_v1') || '679VX';
+    try {
+      const saved = localStorage.getItem('toolhub_shift_report_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey() && parsed?.data) {
+          return parsed.data;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return createDefaultShiftData(savedStore);
+  });
+
+  const [reminderConfig, setReminderConfig] = useState<ReportReminderConfig>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_reminder_config_v1');
+      if (saved) {
+        return { ...DEFAULT_REMINDER_CONFIG, ...JSON.parse(saved) };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_REMINDER_CONFIG;
+  });
+
+  const [completedSlotsToday, setCompletedSlotsToday] = useState<number[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_completed_slots_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey() && Array.isArray(parsed?.slots)) {
+          return parsed.slots;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [completedShiftsToday, setCompletedShiftsToday] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_completed_shifts_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey() && Array.isArray(parsed?.shifts)) {
+          return parsed.shifts;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [handledReminderIds, setHandledReminderIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_handled_reminders_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.dateKey === getTodayDateKey() && Array.isArray(parsed?.ids)) {
+          return parsed.ids;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [activeReminder, setActiveReminder] = useState<ActiveReminder | null>(null);
+  const [reportSubTab, setReportSubTab] = useState<'hourly' | 'shift'>('hourly');
+  const notifiedIdsRef = useRef<Set<string>>(new Set());
+
+  // Persist report state
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'toolhub_hourly_report_v1',
+        JSON.stringify({ dateKey: getTodayDateKey(), data: hourlyData })
+      );
+    } catch {
+      // ignore
+    }
+  }, [hourlyData]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_store_code_v1', shiftData.storeCode || '679VX');
+      localStorage.setItem(
+        'toolhub_shift_report_v1',
+        JSON.stringify({ dateKey: getTodayDateKey(), data: shiftData })
+      );
+    } catch {
+      // ignore
+    }
+  }, [shiftData]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_reminder_config_v1', JSON.stringify(reminderConfig));
+    } catch {
+      // ignore
+    }
+  }, [reminderConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'toolhub_completed_slots_v1',
+        JSON.stringify({ dateKey: getTodayDateKey(), slots: completedSlotsToday })
+      );
+    } catch {
+      // ignore
+    }
+  }, [completedSlotsToday]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'toolhub_completed_shifts_v1',
+        JSON.stringify({ dateKey: getTodayDateKey(), shifts: completedShiftsToday })
+      );
+    } catch {
+      // ignore
+    }
+  }, [completedShiftsToday]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'toolhub_handled_reminders_v1',
+        JSON.stringify({ dateKey: getTodayDateKey(), ids: handledReminderIds })
+      );
+    } catch {
+      // ignore
+    }
+  }, [handledReminderIds]);
+
+  // Scheduled Reminder Clock Checker (every 15s)
+  useEffect(() => {
+    const checkSchedule = () => {
+      const due = findDueReminder(
+        new Date(),
+        reminderConfig,
+        hourlyData,
+        shiftData,
+        handledReminderIds
+      );
+
+      if (due) {
+        setActiveReminder((prev) => {
+          if (prev && prev.id.startsWith('test_')) return prev;
+          return due;
+        });
+
+        // Send browser Notification once per scheduled slot if enabled & granted
+        if (
+          reminderConfig.browserNotifyEnabled &&
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted' &&
+          !notifiedIdsRef.current.has(due.id)
+        ) {
+          notifiedIdsRef.current.add(due.id);
+          try {
+            const notif = new Notification(due.title, {
+              body: `${due.subtitle}\nBấm để mở ToolHub và sao chép nhanh.`,
+              icon: '/pwa-192x192.png',
+              tag: due.id
+            });
+            notif.onclick = () => {
+              window.focus();
+              setReportSubTab(due.kind);
+              setActiveTab('reports');
+              notif.close();
+            };
+          } catch {
+            // ignore notification errors in restricted contexts
+          }
+        }
+      } else {
+        setActiveReminder((prev) => (prev && prev.id.startsWith('test_') ? prev : null));
+      }
+    };
+
+    checkSchedule();
+    const timer = window.setInterval(checkSchedule, 15000);
+    return () => window.clearInterval(timer);
+  }, [reminderConfig, hourlyData, shiftData, handledReminderIds]);
 
   // Toast
   const [toastMessage, setToastMessage] = useState('');
@@ -507,6 +733,115 @@ export default function App() {
     showToast('Đã sao chép liên kết');
   };
 
+  // Copy Quick Report (Hourly)
+  const handleCopyHourlyReport = (slotOverride?: HourlySlot) => {
+    const slotToUse = slotOverride ?? hourlyData.slot;
+    const text = formatHourlyReport({ ...hourlyData, slot: slotToUse });
+    triggerHaptic();
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCompletedSlotsToday((prev) => (prev.includes(slotToUse) ? prev : [...prev, slotToUse]));
+    const reminderId = `${getTodayDateKey()}_hourly_${slotToUse}`;
+    setHandledReminderIds((prev) => (prev.includes(reminderId) ? prev : [...prev, reminderId]));
+    setActiveReminder((prev) =>
+      prev && (prev.id === reminderId || prev.kind === 'hourly') ? null : prev
+    );
+    showToast(`Đã sao chép báo cáo khung ${slotToUse}h`);
+  };
+
+  // Copy Quick Report (Shift)
+  const handleCopyShiftReport = () => {
+    const text = formatShiftReport(shiftData);
+    triggerHaptic();
+    navigator.clipboard?.writeText(text).catch(() => {});
+    const todayKey = getTodayDateKey();
+    const shiftKey = `${todayKey}_${shiftData.shift}`;
+    setCompletedShiftsToday((prev) => (prev.includes(shiftKey) ? prev : [...prev, shiftKey]));
+    const reminderId = `${todayKey}_shift_${shiftData.shift}`;
+    setHandledReminderIds((prev) => (prev.includes(reminderId) ? prev : [...prev, reminderId]));
+    setActiveReminder((prev) =>
+      prev && (prev.id === reminderId || prev.kind === 'shift') ? null : prev
+    );
+    showToast(
+      `Đã sao chép nhập cũ ${shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'}`
+    );
+  };
+
+  const handleCopyFromActiveReminder = () => {
+    if (!activeReminder) return;
+    triggerHaptic();
+    navigator.clipboard?.writeText(activeReminder.reportText).catch(() => {});
+
+    if (activeReminder.kind === 'hourly' && activeReminder.slot) {
+      const slot = activeReminder.slot;
+      setCompletedSlotsToday((prev) => (prev.includes(slot) ? prev : [...prev, slot]));
+    } else if (activeReminder.kind === 'shift' && activeReminder.shift) {
+      const shiftKey = `${getTodayDateKey()}_${activeReminder.shift}`;
+      setCompletedShiftsToday((prev) => (prev.includes(shiftKey) ? prev : [...prev, shiftKey]));
+    }
+
+    if (!activeReminder.id.startsWith('test_')) {
+      setHandledReminderIds((prev) =>
+        prev.includes(activeReminder.id) ? prev : [...prev, activeReminder.id]
+      );
+    }
+    const title = activeReminder.title;
+    setActiveReminder(null);
+    showToast(`Đã sao chép • ${title}`);
+  };
+
+  const handleDismissReminder = () => {
+    if (!activeReminder) return;
+    if (!activeReminder.id.startsWith('test_')) {
+      setHandledReminderIds((prev) =>
+        prev.includes(activeReminder.id) ? prev : [...prev, activeReminder.id]
+      );
+    }
+    setActiveReminder(null);
+  };
+
+  const handleTestReminder = (kind: 'hourly' | 'shift') => {
+    triggerHaptic();
+    if (kind === 'hourly') {
+      const text = formatHourlyReport(hourlyData);
+      setActiveReminder({
+        id: `test_hourly_${Date.now()}`,
+        kind: 'hourly',
+        title: `Đến giờ báo cáo khung ${hourlyData.slot}h`,
+        subtitle: `HTKT: ${hourlyData.htktCount} • Nhập cũ: ${hourlyData.tradeInSuccessCount}/${hourlyData.tradeInVisitCount}`,
+        slot: hourlyData.slot,
+        reportText: text
+      });
+    } else {
+      const text = formatShiftReport(shiftData);
+      setActiveReminder({
+        id: `test_shift_${Date.now()}`,
+        kind: 'shift',
+        title: `Nhắc báo cáo nhập cũ ${shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'}`,
+        subtitle: `Ngày ${shiftData.dateStr || getTodayShortDate()} ${shiftData.storeCode} • Bấm sao chép gửi ngay`,
+        shift: shiftData.shift,
+        reportText: text
+      });
+    }
+  };
+
+  const handleRequestBrowserNotify = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Trình duyệt không hỗ trợ thông báo hệ thống.');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        setReminderConfig((prev) => ({ ...prev, browserNotifyEnabled: true }));
+        showToast('Đã bật thông báo nhắc nhở trình duyệt');
+      } else {
+        showToast('Bạn chưa cấp quyền thông báo trình duyệt.');
+      }
+    } catch {
+      showToast('Không thể yêu cầu quyền thông báo.');
+    }
+  };
+
   // Share
   const handleShare = (tool: ToolItem) => {
     triggerHaptic();
@@ -741,10 +1076,74 @@ export default function App() {
         currentTab={activeTab}
         onSelectTab={setActiveTab}
         pinnedCount={pinnedTools.length}
+        hasActiveReminder={!!activeReminder}
       />
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-[96px] md:pb-10 flex flex-col gap-5">
+        {/* Global Scheduled Report Reminder Banner (1-Tap Copy from Any Tab) */}
+        {activeReminder && (
+          <section
+            role="region"
+            aria-label="Nhắc nhở báo cáo"
+            className="bg-light-primary-container dark:bg-dark-primary-container/60 border border-light-primary/30 dark:border-dark-primary/40 rounded-[14px] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary shrink-0 mt-0.5">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  notifications_active
+                </span>
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-[13px] font-semibold text-light-on-primary-container dark:text-dark-on-primary-container">
+                  {activeReminder.title}
+                </h2>
+                <p className="text-[12px] text-light-on-primary-container/80 dark:text-dark-on-primary-container/80 mt-0.5">
+                  {activeReminder.subtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeReminder.slot) {
+                    setHourlyData((prev) => ({ ...prev, slot: activeReminder.slot! }));
+                  }
+                  if (activeReminder.shift) {
+                    setShiftData((prev) => ({ ...prev, shift: activeReminder.shift! }));
+                  }
+                  setReportSubTab(activeReminder.kind);
+                  setActiveTab('reports');
+                }}
+                className="px-3 py-2 rounded-[10px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:opacity-90 cursor-pointer whitespace-nowrap"
+              >
+                Sửa số
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyFromActiveReminder}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  content_copy
+                </span>
+                <span>Sao chép ngay</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="Đóng nhắc nhở"
+                onClick={handleDismissReminder}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-light-on-primary-container/70 dark:text-dark-on-primary-container/70 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+          </section>
+        )}
         {/* VIEW 1: TẤT CẢ (HOME) */}
         {activeTab === 'tools' && (
           <>
@@ -1039,7 +1438,42 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 3: SAO LƯU (BACKUP & SYNC) */}
+        {/* VIEW 3: MẪU BÁO CÁO NHANH */}
+        {activeTab === 'reports' && (
+          <ReportsView
+            hourlyData={hourlyData}
+            onChangeHourly={setHourlyData}
+            shiftData={shiftData}
+            onChangeShift={setShiftData}
+            reminderConfig={reminderConfig}
+            onChangeReminderConfig={setReminderConfig}
+            completedSlotsToday={completedSlotsToday}
+            completedShiftsToday={completedShiftsToday}
+            onCopyHourly={handleCopyHourlyReport}
+            onCopyShift={handleCopyShiftReport}
+            onResetHourly={() => {
+              setHourlyData((prev) => ({
+                ...createDefaultHourlyData(),
+                slot: prev.slot
+              }));
+              showToast('Đã đặt lại số liệu khung giờ về 0');
+            }}
+            onResetShift={() => {
+              setShiftData((prev) => ({
+                ...createDefaultShiftData(prev.storeCode),
+                shift: prev.shift,
+                dateStr: prev.dateStr
+              }));
+              showToast('Đã đặt lại số liệu báo cáo ca về 0');
+            }}
+            onTestReminder={handleTestReminder}
+            onRequestBrowserNotify={handleRequestBrowserNotify}
+            initialSubTab={reportSubTab}
+            onHaptic={triggerHaptic}
+          />
+        )}
+
+        {/* VIEW 4: SAO LƯU (BACKUP & SYNC) */}
         {activeTab === 'backup' && (
           <BackupView
             currentUser={currentUser}
@@ -1057,7 +1491,7 @@ export default function App() {
           />
         )}
 
-        {/* VIEW 4: CÀI ĐẶT (SETTINGS) */}
+        {/* VIEW 5: CÀI ĐẶT (SETTINGS) */}
         {activeTab === 'settings' && (
           <SettingsView
             currentUser={currentUser}
@@ -1088,6 +1522,7 @@ export default function App() {
               setNewCategoryName('');
               setIsCategoryModalOpen(true);
             }}
+            onOpenBackup={() => setActiveTab('backup')}
             toolsCount={tools.length}
             onRequestClearAll={requestClearAllTools}
           />
@@ -1103,6 +1538,7 @@ export default function App() {
           setIsAddModalOpen(true);
         }}
         pinnedCount={pinnedTools.length}
+        hasActiveReminder={!!activeReminder}
       />
 
       {/* PC Right-Click Context Menu */}
