@@ -13,6 +13,17 @@ import {
   normalizeDateStr
 } from '../utils/scheduleParser';
 import { HOURLY_SLOTS, HourlySlot, HourlyReportData } from '../utils/reportHelpers';
+import { StepperControl } from './StepperControl';
+import {
+  AnimatedGaugeIcon,
+  AnimatedCheckCircleIcon,
+  AnimatedCalendarIcon,
+  AnimatedChecklistIcon,
+  AnimatedCopyIcon,
+  AnimatedPasteIcon,
+  AnimatedArrowRightIcon,
+  AnimatedPlusIcon
+} from './AnimatedIcons';
 
 interface DashboardViewProps {
   tasks: TaskItem[];
@@ -123,6 +134,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [newTaskDueTime, setNewTaskDueTime] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState<TaskPriority>('medium');
   const [taskFilter, setTaskFilter] = useState<'pending' | 'all' | 'done'>('pending');
+  const [copiedHourly, setCopiedHourly] = useState(false);
 
   // Edit Task modal state
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
@@ -316,14 +328,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[14px] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Ca hôm nay • {todayLabel}
+              Ca hôm nay · {todayLabel}
             </span>
-            <span
-              className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary shrink-0"
-              aria-hidden="true"
-            >
-              {todaySchedule ? SHIFT_ICONS[todaySchedule.shiftType] : 'calendar_today'}
-            </span>
+            <AnimatedCalendarIcon
+              size={18}
+              className="text-light-primary dark:text-dark-primary shrink-0"
+            />
           </div>
 
           {todaySchedule ? (
@@ -370,12 +380,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Tiến độ việc cần làm
             </span>
-            <span
-              className="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary shrink-0"
-              aria-hidden="true"
-            >
-              task_alt
-            </span>
+            <AnimatedCheckCircleIcon
+              size={18}
+              pulseKey={completedTasksCount}
+              className="text-light-primary dark:text-dark-primary shrink-0"
+            />
           </div>
 
           <div>
@@ -410,12 +419,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Báo cáo hôm nay
             </span>
-            <span
-              className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary dark:group-hover:text-dark-primary transition-colors shrink-0"
-              aria-hidden="true"
-            >
-              arrow_forward
-            </span>
+            <AnimatedArrowRightIcon
+              size={18}
+              className="text-light-on-surface-variant dark:text-dark-on-surface-variant group-hover:text-light-primary dark:group-hover:text-dark-primary group-hover:translate-x-0.5 transition-all shrink-0"
+            />
           </div>
           <div className="w-full">
             <div className="flex items-baseline justify-between gap-2 w-full">
@@ -451,12 +458,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="material-symbols-outlined text-[19px] text-light-primary dark:text-dark-primary shrink-0"
-                  aria-hidden="true"
-                >
-                  speed
-                </span>
+                <AnimatedGaugeIcon
+                  size={19}
+                  pulseKey={
+                    hourlyData.htktCount +
+                    hourlyData.consultExtraCount +
+                    hourlyData.tradeInVisitCount +
+                    hourlyData.tradeInSuccessCount
+                  }
+                  className="text-light-primary dark:text-dark-primary shrink-0"
+                />
                 <h2
                   id="quick-hourly-heading"
                   className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface truncate"
@@ -467,13 +478,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => onCopyHourly(hourlyData.slot)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all shrink-0 cursor-pointer"
+                onClick={() => {
+                  onCopyHourly(hourlyData.slot);
+                  setCopiedHourly(true);
+                  window.setTimeout(() => setCopiedHourly(false), 1400);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all shrink-0 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  content_copy
-                </span>
-                <span>Sao chép</span>
+                <AnimatedCopyIcon size={14} copied={copiedHourly} />
+                <span>{copiedHourly ? 'Đã chép' : 'Sao chép'}</span>
               </button>
             </div>
 
@@ -490,7 +503,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onHaptic();
                       onChangeHourly({ ...hourlyData, slot });
                     }}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] font-mono text-[12px] font-semibold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[12px] font-semibold tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isSelected
                         ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
                         : 'bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
@@ -510,8 +523,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })}
             </div>
 
-            {/* 4-Row Stepper List (Synced with ReportsView) */}
-            <div className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+            {/* 4-Row Modern Stepper List (Synced with ReportsView) */}
+            <div className="divide-y divide-light-outline-variant/80 dark:divide-dark-outline-variant/80">
               {(
                 [
                   { key: 'htktCount', label: 'SL khách vào HTKT' },
@@ -521,64 +534,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ] as const
               ).map(({ key, label }) => {
                 const value = hourlyData[key];
-                const updateVal = (nextVal: number) => {
-                  const safe = Math.max(0, nextVal);
-                  onChangeHourly({ ...hourlyData, [key]: safe });
-                };
                 return (
                   <div
                     key={key}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3"
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-light-background/50 dark:hover:bg-dark-background/40 transition-colors"
                   >
-                    <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface leading-snug">
+                    <span
+                      className={`text-[13.5px] leading-snug transition-colors ${
+                        value > 0
+                          ? 'font-semibold text-light-on-surface dark:text-dark-on-surface'
+                          : 'font-medium text-light-on-surface/90 dark:text-dark-on-surface/90'
+                      }`}
+                    >
                       {label}
                     </span>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`Giảm ${label}`}
-                        disabled={value <= 0}
-                        onClick={() => {
-                          if (value > 0) {
-                            onHaptic();
-                            updateVal(value - 1);
-                          }
-                        }}
-                        className="w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface flex items-center justify-center hover:opacity-85 active:scale-95 disabled:opacity-35 transition-all cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          remove
-                        </span>
-                      </button>
-
-                      <input
-                        type="number"
-                        min={0}
-                        inputMode="numeric"
-                        aria-label={label}
-                        value={value}
-                        onChange={(e) => {
-                          const parsed = parseInt(e.target.value, 10);
-                          updateVal(Number.isNaN(parsed) || parsed < 0 ? 0 : parsed);
-                        }}
-                        className="w-12 h-8 text-center font-mono text-[14px] font-semibold tabular-nums bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
-                      />
-
-                      <button
-                        type="button"
-                        aria-label={`Tăng ${label}`}
-                        onClick={() => {
-                          onHaptic();
-                          updateVal(value + 1);
-                        }}
-                        className="w-8 h-8 rounded-[10px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          add
-                        </span>
-                      </button>
-                    </div>
+                    <StepperControl
+                      label={label}
+                      value={value}
+                      onChange={(nextVal) => onChangeHourly({ ...hourlyData, [key]: nextVal })}
+                      onHaptic={onHaptic}
+                    />
                   </div>
                 );
               })}
@@ -593,12 +569,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span
-                className="material-symbols-outlined text-[19px] text-light-primary dark:text-dark-primary"
-                aria-hidden="true"
-              >
-                checklist
-              </span>
+              <AnimatedChecklistIcon
+                size={19}
+                className="text-light-primary dark:text-dark-primary shrink-0"
+              />
               <h2
                 id="tasks-section-heading"
                 className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
@@ -835,12 +809,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Card Header */}
           <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span
-                className="material-symbols-outlined text-[19px] text-light-primary dark:text-dark-primary"
-                aria-hidden="true"
-              >
-                calendar_month
-              </span>
+              <AnimatedCalendarIcon
+                size={19}
+                className="text-light-primary dark:text-dark-primary shrink-0"
+              />
               <h2
                 id="schedule-section-heading"
                 className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
@@ -861,11 +833,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   setClipboardError('');
                   setIsPasteModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  content_paste
-                </span>
+                <AnimatedPasteIcon size={15} />
                 <span>Dán lịch</span>
               </button>
 
@@ -876,9 +846,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 title="Thêm ca thủ công"
                 className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  add
-                </span>
+                <AnimatedPlusIcon size={16} />
               </button>
 
               {sortedSchedules.length > 0 && (

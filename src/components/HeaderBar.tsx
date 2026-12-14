@@ -1,6 +1,12 @@
 import React from 'react';
 import { User } from 'firebase/auth';
 import { PWAInstallButton } from './PWAInstallButton';
+import {
+  AnimatedBoltIcon,
+  AnimatedNavIcon,
+  AnimatedThemeIcon,
+  AnimatedPlusIcon
+} from './AnimatedIcons';
 
 export type AppTab = 'tools' | 'dashboard' | 'pinned' | 'reports' | 'backup' | 'settings';
 
@@ -31,12 +37,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   pendingTasksCount = 0,
   hasActiveReminder = false
 }) => {
-  const navItems: { id: AppTab; label: string; icon: string; badge?: number; alert?: boolean }[] = [
-    { id: 'tools', label: 'Tất cả', icon: 'apps' },
-    { id: 'dashboard', label: 'Tổng quan', icon: 'space_dashboard', badge: pendingTasksCount },
-    { id: 'reports', label: 'Báo cáo', icon: 'assignment', alert: hasActiveReminder },
-    { id: 'pinned', label: 'Yêu thích', icon: 'favorite', badge: pinnedCount },
-    { id: 'settings', label: 'Cài đặt', icon: 'settings' }
+  const navItems: {
+    id: Exclude<AppTab, 'backup'>;
+    label: string;
+    badge?: number;
+    alert?: boolean;
+  }[] = [
+    { id: 'tools', label: 'Tất cả' },
+    { id: 'dashboard', label: 'Tổng quan', badge: pendingTasksCount },
+    { id: 'reports', label: 'Báo cáo', alert: hasActiveReminder },
+    { id: 'pinned', label: 'Yêu thích', badge: pinnedCount },
+    { id: 'settings', label: 'Cài đặt' }
   ];
 
   return (
@@ -48,13 +59,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           onClick={() => onSelectTab('tools')}
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer shrink-0 group"
         >
-          <div className="w-8 h-8 rounded-[8px] bg-light-primary dark:bg-dark-primary flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95">
-            <span
-              className="material-symbols-outlined text-[18px] text-light-on-primary dark:text-dark-on-primary"
-              aria-hidden="true"
-            >
-              bolt
-            </span>
+          <div className="w-8 h-8 rounded-[9px] bg-light-primary dark:bg-dark-primary flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95">
+            <AnimatedBoltIcon
+              size={17}
+              className="text-light-on-primary dark:text-dark-on-primary"
+            />
           </div>
           <div className="min-w-0">
             <div className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface leading-none whitespace-nowrap">
@@ -101,12 +110,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant font-medium'
                 }`}
               >
-                <span
-                  className={`material-symbols-outlined text-[17px] ${active ? 'fill' : ''}`}
-                  aria-hidden="true"
-                >
-                  {item.icon}
-                </span>
+                <AnimatedNavIcon kind={item.id} active={active} size={16} />
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span className="text-[11px] tabular-nums opacity-80">
@@ -135,9 +139,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             title={isDark ? 'Chế độ sáng' : 'Chế độ tối'}
             className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors duration-150 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              {isDark ? 'light_mode' : 'dark_mode'}
-            </span>
+            <AnimatedThemeIcon isDark={isDark} size={17} />
           </button>
 
           {currentUser ? (
@@ -183,7 +185,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             onClick={onOpenAddModal}
             className="hidden md:inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-medium hover:opacity-95 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
+            <AnimatedPlusIcon size={16} />
             <span>Thêm liên kết</span>
           </button>
         </div>

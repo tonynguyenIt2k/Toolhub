@@ -10,6 +10,7 @@ import {
   getTodayDateKey,
   getTodayShortDate
 } from '../utils/reportHelpers';
+import { StepperControl } from './StepperControl';
 
 interface ReportsViewProps {
   hourlyData: HourlyReportData;
@@ -39,18 +40,16 @@ interface CounterRowProps {
 }
 
 const CounterRow: React.FC<CounterRowProps> = ({ label, hint, value, onChange, onHaptic }) => {
-  const handleStep = (delta: number) => {
-    const next = Math.max(0, value + delta);
-    if (next !== value) {
-      onHaptic?.();
-      onChange(next);
-    }
-  };
-
   return (
-    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+    <div className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-light-background/50 dark:hover:bg-dark-background/40 transition-colors">
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface leading-snug">
+        <p
+          className={`text-[13.5px] leading-snug transition-colors ${
+            value > 0
+              ? 'font-semibold text-light-on-surface dark:text-dark-on-surface'
+              : 'font-medium text-light-on-surface/90 dark:text-dark-on-surface/90'
+          }`}
+        >
           {label}
         </p>
         {hint && (
@@ -60,43 +59,12 @@ const CounterRow: React.FC<CounterRowProps> = ({ label, hint, value, onChange, o
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          aria-label={`Giảm ${label}`}
-          onClick={() => handleStep(-1)}
-          disabled={value <= 0}
-          className="w-8 h-8 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface flex items-center justify-center hover:opacity-85 active:scale-95 disabled:opacity-35 transition-all cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            remove
-          </span>
-        </button>
-
-        <input
-          type="number"
-          min={0}
-          inputMode="numeric"
-          aria-label={label}
-          value={value}
-          onChange={(e) => {
-            const parsed = parseInt(e.target.value, 10);
-            onChange(Number.isNaN(parsed) || parsed < 0 ? 0 : parsed);
-          }}
-          className="w-12 h-8 text-center font-mono text-[14px] font-semibold tabular-nums bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
-        />
-
-        <button
-          type="button"
-          aria-label={`Tăng ${label}`}
-          onClick={() => handleStep(1)}
-          className="w-8 h-8 rounded-[10px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            add
-          </span>
-        </button>
-      </div>
+      <StepperControl
+        label={label}
+        value={value}
+        onChange={onChange}
+        onHaptic={onHaptic}
+      />
     </div>
   );
 };
