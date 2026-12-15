@@ -38,7 +38,17 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund --legacy-peer-deps
+        run: |
+          for attempt in 1 2 3; do
+            echo "npm install attempt $attempt..."
+            if npm install --no-audit --no-fund --legacy-peer-deps --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=60000; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed, retrying in 10s..."
+            rm -rf node_modules
+            sleep 10
+          done
+          exit 1
 
       - name: Extract app version & repo metadata
         id: meta
