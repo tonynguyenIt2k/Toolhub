@@ -24,24 +24,24 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     currentTab === 'study';
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-30 md:hidden pointer-events-none px-3 pt-1 pb-[max(12px,env(safe-area-inset-bottom))] select-none">
+    <div className="fixed bottom-0 inset-x-0 z-30 md:hidden pointer-events-none px-2.5 pt-1 pb-[max(12px,env(safe-area-inset-bottom))] select-none">
       <nav
         aria-label="Điều hướng chính"
-        className="soft-glass-dock pointer-events-auto relative max-w-[420px] mx-auto rounded-full px-1.5 py-1.5"
+        className="soft-glass-dock pointer-events-auto relative max-w-[440px] mx-auto rounded-[28px] p-1.5"
       >
         {/* Specular liquid top sheen overlay */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-b from-white/45 via-transparent to-transparent dark:from-white/[0.08] dark:via-transparent dark:to-transparent"
+          className="pointer-events-none absolute inset-0 rounded-[28px] bg-gradient-to-b from-white/45 via-transparent to-transparent dark:from-white/[0.08] dark:via-transparent dark:to-transparent"
         />
 
-        <div className="relative z-10 grid grid-cols-5 items-center gap-0.5">
+        <div className="relative z-10 grid grid-cols-[1.08fr_0.92fr_auto_1fr_1fr] items-center gap-1">
           {/* Tab 1: Tổng quan */}
           <button
             type="button"
             onClick={() => onSelectTab('dashboard')}
             aria-current={currentTab === 'dashboard' ? 'page' : undefined}
-            className={`relative min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`relative min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'dashboard'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -63,7 +63,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('tools')}
             aria-current={currentTab === 'tools' ? 'page' : undefined}
-            className={`min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'tools'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -74,7 +74,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           </button>
 
           {/* Center Soft-Glass Quick-Add Button */}
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center px-0.5">
             <button
               type="button"
               aria-label="Thêm nhanh"
@@ -90,7 +90,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('reports')}
             aria-current={currentTab === 'reports' ? 'page' : undefined}
-            className={`relative min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`relative min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'reports'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -113,7 +113,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('settings')}
             aria-current={settingsActive ? 'page' : undefined}
-            className={`min-h-[46px] rounded-full flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               settingsActive
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'

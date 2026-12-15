@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ToolItem } from '../types';
 
 interface AddToolModalProps {
@@ -63,8 +63,19 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [availableCategories]);
 
+  const initSessionRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initSessionRef.current = null;
+      return;
+    }
+
+    const sessionKey = editingTool ? `edit:${editingTool.id}` : 'new';
+    if (initSessionRef.current === sessionKey) {
+      return;
+    }
+    initSessionRef.current = sessionKey;
 
     if (editingTool) {
       setName(editingTool.name);

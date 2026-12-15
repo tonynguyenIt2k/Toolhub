@@ -274,7 +274,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   }, [pasteParseResult, selectedEmployeeFilter]);
 
   // Modal helpers
-  const openAddModal = (defaultDay?: string, existing?: StudyEntry) => {
+  const openAddModal = (defaultDay?: string, existing?: StudyEntry, presetDate?: string) => {
     if (existing) {
       setEditingId(existing.id);
       setSubject(existing.subject);
@@ -300,7 +300,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       setRoom('Online');
       setInstructor('');
       setMode('online');
-      setDateStr('');
+      setDateStr(presetDate || '');
       setNote('');
       setColor('cobalt');
     }
@@ -1159,7 +1159,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => openAddModal(wk)}
+                        onClick={() => {
+                          onHaptic();
+                          openAddModal(wk, undefined, day.fullDate);
+                        }}
                         aria-label={`Thêm lịch học vào ${WEEKDAY_DISPLAY[wk]} (${day.shortDate})`}
                         title={`Thêm lịch vào ${WEEKDAY_DISPLAY[wk]} (${day.shortDate})`}
                         className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-[#0B57D0] dark:hover:text-[#8EC0FF] hover:bg-[#E8F1FF] dark:hover:bg-[#1B2E4E] transition-colors shrink-0 cursor-pointer"

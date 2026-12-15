@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PersonalEvent,
   PersonalEventCategory,
@@ -62,8 +62,22 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
   const [repeatYearly, setRepeatYearly] = useState(false);
   const [note, setNote] = useState('');
 
+  const initSessionRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initSessionRef.current = null;
+      return;
+    }
+
+    const sessionKey = editingEvent
+      ? `edit:${editingEvent.id}`
+      : `new:${presetCategory}:${presetDateStr}`;
+    if (initSessionRef.current === sessionKey) {
+      return;
+    }
+    initSessionRef.current = sessionKey;
+
     if (editingEvent) {
       setTitle(editingEvent.title);
       setCategory(editingEvent.category);

@@ -78,6 +78,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
   const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<PersonalEvent | null>(null);
   const [presetCategory, setPresetCategory] = useState<PersonalEventCategory>('wedding');
+  const [presetDateStr, setPresetDateStr] = useState<string>('');
 
   const sortedEvents = useMemo(() => sortPersonalEvents(events), [events]);
 
@@ -164,15 +165,17 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
     }
   };
 
-  const openAddModal = (cat: PersonalEventCategory = 'wedding') => {
+  const openAddModal = (cat: PersonalEventCategory = 'wedding', targetDateStr = '') => {
     setEditingEvent(null);
     setPresetCategory(cat);
+    setPresetDateStr(targetDateStr);
     setIsModalOpen(true);
   };
 
   const openEditModal = (ev: PersonalEvent) => {
     setEditingEvent(ev);
     setPresetCategory(ev.category);
+    setPresetDateStr('');
     setIsModalOpen(true);
   };
 
@@ -467,9 +470,27 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
-                        {dayEvents.length > 0 ? dayEvents.length : ''}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {dayEvents.length > 0 && (
+                          <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                            {dayEvents.length}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onHaptic();
+                            openAddModal('wedding', day.fullDate);
+                          }}
+                          aria-label={`Thêm sự kiện vào ${WEEKDAY_DISPLAY[day.weekdayKey]} (${day.shortDate})`}
+                          title={`Thêm sự kiện vào ${WEEKDAY_DISPLAY[day.weekdayKey]} (${day.shortDate})`}
+                          className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-[#0B57D0] dark:hover:text-[#8EC0FF] hover:bg-[#E8F1FF] dark:hover:bg-[#1B2E4E] transition-colors shrink-0 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            add
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="p-2.5 flex-1 flex flex-col gap-2">
@@ -850,15 +871,31 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                         </span>
                       )}
                     </div>
-                    {day.hasConflict && (
-                      <span
-                        className="material-symbols-outlined text-[15px] text-delete-red shrink-0"
-                        title="Có lịch bị trùng"
-                        aria-label="Có lịch bị trùng"
+                    <div className="flex items-center gap-1 shrink-0">
+                      {day.hasConflict && (
+                        <span
+                          className="material-symbols-outlined text-[15px] text-delete-red shrink-0"
+                          title="Có lịch bị trùng"
+                          aria-label="Có lịch bị trùng"
+                        >
+                          warning
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onHaptic();
+                          openAddModal('wedding', day.fullDate);
+                        }}
+                        aria-label={`Thêm sự kiện vào ${WEEKDAY_DISPLAY[day.weekdayKey]} (${day.shortDate})`}
+                        title={`Thêm sự kiện vào ${WEEKDAY_DISPLAY[day.weekdayKey]} (${day.shortDate})`}
+                        className="w-6 h-6 rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-[#0B57D0] dark:hover:text-[#8EC0FF] hover:bg-[#E8F1FF] dark:hover:bg-[#1B2E4E] transition-colors shrink-0 cursor-pointer"
                       >
-                        warning
-                      </span>
-                    )}
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          add
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="p-2.5 flex-1 flex flex-col gap-2">
@@ -1094,6 +1131,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
         isOpen={isModalOpen}
         editingEvent={editingEvent}
         presetCategory={presetCategory}
+        presetDateStr={presetDateStr}
         workSchedules={workSchedules}
         studyEntries={studyEntries}
         onClose={() => setIsModalOpen(false)}

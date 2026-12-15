@@ -3046,6 +3046,15 @@ export default function App() {
     return ['all', ...keys];
   }, [categoryCounts]);
 
+  const availableCategoryOptions = useMemo(
+    () =>
+      availableCategories.map((cat) => ({
+        id: cat,
+        name: CATEGORY_NAMES[cat] || cat
+      })),
+    [availableCategories]
+  );
+
   const categoryNamesPreview = useMemo(() => {
     return availableCategories
       .filter((k) => k !== 'all')
@@ -3763,10 +3772,7 @@ export default function App() {
         onSave={handleSaveTool}
         onDelete={requestDeleteTool}
         editingTool={editingTool}
-        availableCategories={availableCategories.map((cat) => ({
-          id: cat,
-          name: CATEGORY_NAMES[cat] || cat
-        }))}
+        availableCategories={availableCategoryOptions}
         defaultCategory={selectedCategory}
         isSignedIn={!!currentUser}
       />
