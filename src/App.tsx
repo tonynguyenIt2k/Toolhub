@@ -665,6 +665,79 @@ export default function App() {
     };
   }, []);
 
+  // Automatic daily checklist reset: any task marked completed on a previous calendar day
+  // is automatically unchecked (completed: false) when a new day starts, across both local & Firestore.
+  const taskResetInFlightRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
+    if (taskResetInFlightRef.current || tasks.length === 0) return;
+
+    let lastMarkerDate = '';
+    try {
+      lastMarkerDate = localStorage.getItem('toolhub_tasks_reset_date_v1') || '';
+    } catch {
+      // ignore
+    }
+
+    const staleCompletedTasks = tasks.filter((t) => {
+      if (!t.completed) return false;
+      const ts = t.updatedAt || t.createdAt;
+      if (ts) {
+        const parsed = new Date(ts);
+        if (!Number.isNaN(parsed.getTime())) {
+          return getTodayDateKey(parsed) < currentDateKey;
+        }
+      }
+      return lastMarkerDate !== currentDateKey;
+    });
+
+    if (staleCompletedTasks.length === 0) {
+      if (lastMarkerDate !== currentDateKey) {
+        try {
+          localStorage.setItem('toolhub_tasks_reset_date_v1', currentDateKey);
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const staleIdSet = new Set(staleCompletedTasks.map((t) => t.id));
+
+    try {
+      localStorage.setItem('toolhub_tasks_reset_date_v1', currentDateKey);
+    } catch {
+      // ignore
+    }
+
+    if (currentUser) {
+      taskResetInFlightRef.current = true;
+      (async () => {
+        try {
+          const batch = writeBatch(db);
+          staleCompletedTasks.slice(0, 450).forEach((t) => {
+            batch.update(doc(db, 'tasks', t.id), {
+              completed: false,
+              updatedAt: nowIso
+            });
+          });
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, 'tasks');
+        } finally {
+          taskResetInFlightRef.current = false;
+        }
+      })();
+    } else {
+      setTasks((prev) =>
+        prev.map((t) =>
+          staleIdSet.has(t.id) ? { ...t, completed: false, updatedAt: nowIso } : t
+        )
+      );
+    }
+  }, [tasks, currentDateKey, currentUser]);
+
   // Persist report state (strictly bound to currentDateKey so yesterday's data never poisons today)
   useEffect(() => {
     if (currentDateKey !== getTodayDateKey()) return;
@@ -1428,6 +1501,60 @@ export default function App() {
         if (currentDateKeyRef.current !== todayKey) return;
         if (docSnap.exists()) {
           const data = docSnap.data();
+
+          // Auto-heal if an older app version accidentally carried yesterday's report into today's doc
+          const expectedShortDate = getTodayShortDate();
+          const hasStaleDateStr =
+            typeof data.dateStr === 'string' &&
+            /^\d{1,2}\/\d{1,2}$/.test(data.dateStr.trim()) &&
+            data.dateStr.trim() !== expectedShortDate;
+          const hasStaleShiftPrefix =
+            Array.isArray(data.completedShifts) &&
+            data.completedShifts.some(
+              (s: unknown) =>
+                typeof s === 'string' &&
+                /^\d{4}-\d{2}-\d{2}_/.test(s) &&
+                !s.startsWith(`${todayKey}_`)
+            );
+          const hasStaleReminderPrefix =
+            Array.isArray(data.handledReminderIds) &&
+            data.handledReminderIds.some(
+              (s: unknown) =>
+                typeof s === 'string' &&
+                /^\d{4}-\d{2}-\d{2}_/.test(s) &&
+                !s.startsWith(`${todayKey}_`)
+            );
+
+          if (hasStaleDateStr || hasStaleShiftPrefix || hasStaleReminderPrefix) {
+            const activeScope = todayReportScopeRef.current;
+            const freshSlot: HourlySlot =
+              activeScope.hasScheduleToday &&
+              !activeScope.isOffToday &&
+              activeScope.slots.length > 0
+                ? getSuggestedSlotFromList(activeScope.slots)
+                : getSuggestedHourlySlot();
+            const freshShift: ShiftType =
+              activeScope.hasScheduleToday &&
+              !activeScope.isOffToday &&
+              activeScope.shifts.length === 1
+                ? activeScope.shifts[0]
+                : getSuggestedShift();
+            const freshStoreCode =
+              typeof data.storeCode === 'string' && data.storeCode ? data.storeCode : '679VX';
+
+            lastSyncedReportSigRef.current = '__auto_heal_stale_doc__';
+            setActiveHourlySlot(freshSlot);
+            setHourlySlots(createDefaultHourlySlots());
+            setActiveShift(freshShift);
+            setShiftMeta({ dateStr: expectedShortDate, storeCode: freshStoreCode });
+            setShiftReports(createDefaultShiftReportsByShift());
+            setCompletedSlotsToday([]);
+            setCompletedShiftsToday([]);
+            setHandledReminderIds([]);
+            setReportSyncReady(true);
+            return;
+          }
+
           const rawValidSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(
             Number(data.slot)
           )

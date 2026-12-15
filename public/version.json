@@ -1,5 +1,5 @@
 {
-  "version": "1.5.9",
-  "releasedAt": "2026-12-15T09:12:00.000Z",
-  "notes": "Cân bằng 4 ô thống kê và kích thước kính lỏng, chuyển toàn bộ modal điện thoại sang bottom sheet gạt xuống để thoát, tự đẩy giao diện lên trên bàn phím, và tự động đặt lại báo cáo ngày khi qua 0h."
+  "version": "1.5.10",
+  "releasedAt": "2026-12-15T09:42:00.000Z",
+  "notes": "Tự động bỏ tích các việc cần làm đã xong từ hôm trước khi qua ngày mới (0h) và tự dọn dữ liệu báo cáo cũ còn sót từ phiên bản trước."
 }
