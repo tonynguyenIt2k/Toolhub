@@ -1,6 +1,7 @@
 import React from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AppUpdateInfo } from '../utils/appUpdater';
+import { MinimalDownloadIcon } from './AnimatedControls';
 
 interface AppUpdateBannerProps {
   updateInfo: AppUpdateInfo | null;
@@ -92,11 +93,9 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
                     type="button"
                     disabled={isDownloadingApk}
                     onClick={() => onInstallApkUpdate(updateInfo.downloadUrl!)}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 disabled:opacity-70 active:scale-[0.98] transition-all cursor-pointer"
+                    className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 disabled:opacity-70 active:scale-[0.98] transition-all cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      {isDownloadingApk ? 'downloading' : 'system_update'}
-                    </span>
+                    <MinimalDownloadIcon size={15} downloading={isDownloadingApk} />
                     <span>
                       {isDownloadingApk
                         ? `Đang tải... ${downloadProgress}%`
@@ -108,11 +107,9 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
                     href={updateInfo.downloadUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
+                    className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      download
-                    </span>
+                    <MinimalDownloadIcon size={15} />
                     <span>Tải APK mới</span>
                   </a>
                 )

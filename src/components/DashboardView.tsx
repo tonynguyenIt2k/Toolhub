@@ -947,23 +947,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
           >
           {/* Card Header */}
-          <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AnimatedChecklistIcon size={25} className="shrink-0" />
+          <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <AnimatedChecklistIcon size={23} className="shrink-0" />
               <h2
                 id="tasks-section-heading"
-                className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+                className="text-[13.5px] sm:text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface whitespace-nowrap"
               >
                 Việc cần làm
               </h2>
               {pendingTasksCount > 0 && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[11px] font-semibold tabular-nums">
+                <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[10.5px] sm:text-[11px] font-semibold tabular-nums shrink-0">
                   {pendingTasksCount}
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
               {(['pending', 'all', 'done'] as const).map((f) => {
                 const labels = { pending: 'Chưa xong', all: 'Tất cả', done: 'Đã xong' };
                 const active = taskFilter === f;
@@ -972,7 +972,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     key={f}
                     type="button"
                     onClick={() => setTaskFilter(f)}
-                    className={`px-2.5 py-1 rounded-[8px] text-[12px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 sm:px-2.5 py-1 rounded-[8px] text-[11px] sm:text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                       active
                         ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container font-semibold'
                         : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant'
@@ -1275,32 +1275,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="lg:col-span-6 2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
         >
           {/* Card Header */}
-          <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AnimatedCalendarIcon size={25} className="shrink-0" />
+          <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <AnimatedCalendarIcon size={23} className="shrink-0" />
               <h2
                 id="schedule-section-heading"
-                className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+                className="text-[13.5px] sm:text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface whitespace-nowrap"
               >
                 Lịch làm việc
               </h2>
               {sortedSchedules.length > 0 && (
-                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums whitespace-nowrap shrink-0">
                   {sortedSchedules.length} ngày
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setClipboardError('');
                   setIsPasteModalOpen(true);
                 }}
-                className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all cursor-pointer"
+                className="group inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[11.5px] sm:text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
               >
-                <AnimatedPasteIcon size={17} onSolidBg={false} />
+                <AnimatedPasteIcon size={16} onSolidBg={false} />
                 <span>Dán lịch</span>
               </button>
 
@@ -1595,38 +1595,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {/* Integrated Personal Events Section inside Lịch làm việc Card */}
-          <div className="border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-4 py-3 flex flex-col gap-2.5">
+          <div className="border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-3.5 sm:px-4 py-3 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <span
                   className="material-symbols-outlined text-[18px] text-rose-500 dark:text-rose-400 shrink-0"
                   aria-hidden="true"
                 >
                   celebration
                 </span>
-                <span className="text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
+                <span className="text-[13.5px] sm:text-[14px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
                   Sự kiện cá nhân
                 </span>
                 {personalEvents.length > 0 && (
-                  <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
                     {personalEvents.length}
                   </span>
                 )}
                 {personalEventConflictCount > 0 && (
-                  <span className="text-[11px] font-semibold text-delete-red tabular-nums whitespace-nowrap">
-                    · {personalEventConflictCount} trùng lịch
+                  <span className="text-[11px] font-semibold text-delete-red tabular-nums whitespace-nowrap shrink-0">
+                    · {personalEventConflictCount} trùng
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsPasteEventModalOpen(true)}
-                  className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+                  className="group inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[11.5px] sm:text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
                 >
-                  <AnimatedPasteIcon size={17} onSolidBg={false} />
-                  <span>Dán sự kiện</span>
+                  <AnimatedPasteIcon size={16} onSolidBg={false} />
+                  <span className="sm:hidden">Dán</span>
+                  <span className="hidden sm:inline">Dán sự kiện</span>
                 </button>
                 <button
                   type="button"

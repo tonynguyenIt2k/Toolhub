@@ -1,6 +1,7 @@
 import React from 'react';
 import { User } from 'firebase/auth';
 import { ToolItem } from '../types';
+import { MinimalDownloadIcon } from './AnimatedControls';
 
 export interface BackupRecord {
   id: string;
@@ -136,13 +137,11 @@ export const BackupView: React.FC<BackupViewProps> = ({
           <button
             type="button"
             onClick={onExportBackup}
-            className="w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer"
+            className="group w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
               <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  download
-                </span>
+                <MinimalDownloadIcon size={17} />
               </span>
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">

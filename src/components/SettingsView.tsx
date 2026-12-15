@@ -9,6 +9,7 @@ import {
 } from '../utils/backgroundPresets';
 import { APP_VERSION, AppUpdateInfo } from '../utils/appUpdater';
 import { getAppRuntimeLabel } from '../utils/nativeNotifications';
+import { ThemeSkySwitch, FullscreenSwitch, MinimalDownloadIcon } from './AnimatedControls';
 
 interface SettingsViewProps {
   currentUser: User | null;
@@ -16,6 +17,8 @@ interface SettingsViewProps {
   onLogout: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   backgroundConfig: BackgroundConfig;
   onChangeBackground: (next: BackgroundConfig) => void;
   onShowToast?: (msg: string) => void;
@@ -54,6 +57,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLogout,
   isDark,
   onToggleTheme,
+  isFullscreen = false,
+  onToggleFullscreen,
   backgroundConfig,
   onChangeBackground,
   onShowToast,
@@ -489,12 +494,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </h2>
 
         <div className="soft-glass-card rounded-[18px] overflow-hidden divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
-          {/* Dark Mode Toggle */}
+          {/* Dark Mode Toggle (Vibrant Day-Sky ↔ Starry-Night Lever Switch) */}
           <div className="p-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  dark_mode
+                  {isDark ? 'dark_mode' : 'light_mode'}
                 </span>
               </span>
               <div className="min-w-0">
@@ -502,31 +507,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Chế độ tối (Dark Mode)
                 </p>
                 <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Giảm chói khi làm việc buổi tối
+                  {isDark ? 'Đang bật giao diện đêm dịu mắt' : 'Đang bật giao diện sáng ban ngày'}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isDark}
-              aria-label="Bật chế độ tối"
-              onClick={onToggleTheme}
-              className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center shrink-0 cursor-pointer ${
-                isDark
-                  ? 'bg-light-primary dark:bg-dark-primary justify-end'
-                  : 'bg-light-outline dark:bg-dark-outline justify-start'
-              }`}
-            >
-              <span
-                className={`w-5 h-5 rounded-full shadow-sm ${
-                  isDark
-                    ? 'bg-light-on-primary dark:bg-dark-on-primary'
-                    : 'bg-light-surface dark:bg-dark-surface'
-                }`}
-              />
-            </button>
+            <ThemeSkySwitch isDark={isDark} onToggle={onToggleTheme} />
           </div>
+
+          {/* Fullscreen Mode Toggle (shown on web browsers supporting Fullscreen API) */}
+          {onToggleFullscreen &&
+            runtimeLabel !== 'Android APK' &&
+            typeof document !== 'undefined' &&
+            Boolean(
+              document.fullscreenEnabled ||
+                (document as Document & { webkitFullscreenEnabled?: boolean })
+                  .webkitFullscreenEnabled
+            ) && (
+              <div className="p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      {isFullscreen ? 'fullscreen_exit' : 'fullscreen'}
+                    </span>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                      Hiển thị toàn màn hình
+                    </p>
+                    <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {isFullscreen ? 'Đang mở rộng tối đa không gian làm việc' : 'Mở rộng hết màn hình trình duyệt'}
+                    </p>
+                  </div>
+                </div>
+                <FullscreenSwitch isFullscreen={isFullscreen} onToggle={onToggleFullscreen} />
+              </div>
+            )}
 
           {/* Open in New Tab Toggle */}
           <div className="p-3 flex items-center justify-between gap-3">
@@ -784,11 +799,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     disabled={isDownloadingApk}
                     onClick={() => onInstallApkUpdate(appUpdateInfo.downloadUrl!)}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 disabled:opacity-70 transition-opacity cursor-pointer"
+                    className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 disabled:opacity-70 transition-opacity cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      {isDownloadingApk ? 'downloading' : 'system_update'}
-                    </span>
+                    <MinimalDownloadIcon size={15} downloading={isDownloadingApk} />
                     <span>
                       {isDownloadingApk
                         ? `Đang tải ${downloadProgress}%`
@@ -800,11 +813,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     href={appUpdateInfo.downloadUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                    className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 transition-opacity cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      download
-                    </span>
+                    <MinimalDownloadIcon size={15} />
                     <span>Tải APK v{appUpdateInfo.latestVersion}</span>
                   </a>
                 )

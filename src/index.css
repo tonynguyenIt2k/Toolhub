@@ -473,6 +473,109 @@
   --color-dark-surface-variant: rgba(32, 40, 58, 0.58);
 }
 
+/* Animated Sky Switch & Minimal Download Icon (GPU compositor-only) */
+@keyframes skyCloudDrift {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(-2.5px, 0px, 0);
+  }
+}
+
+@keyframes skyStarTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes minimalDownloadHover {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  42% {
+    transform: translate3d(0, 2.4px, 0);
+  }
+  70% {
+    transform: translate3d(0, -0.8px, 0);
+  }
+}
+
+@keyframes minimalDownloadTrayCatch {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  45% {
+    transform: translate3d(0, 0.9px, 0);
+  }
+}
+
+@keyframes minimalDownloadLoop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -4.5px, 0);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 2.6px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 4.5px, 0);
+  }
+}
+
+.sky-cloud-drift {
+  animation: skyCloudDrift 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.sky-cloud-drift-slow {
+  animation: skyCloudDrift 6.2s ease-in-out infinite reverse;
+  will-change: transform;
+}
+
+.sky-star-twinkle-1 {
+  animation: skyStarTwinkle 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.sky-star-twinkle-2 {
+  animation: skyStarTwinkle 2.9s ease-in-out 0.7s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.sky-star-twinkle-3 {
+  animation: skyStarTwinkle 2.2s ease-in-out 1.3s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.group:hover .dl-minimal-arrow,
+.dl-minimal-icon:hover .dl-minimal-arrow {
+  animation: minimalDownloadHover 0.75s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.group:hover .dl-minimal-tray,
+.dl-minimal-icon:hover .dl-minimal-tray {
+  animation: minimalDownloadTrayCatch 0.75s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.dl-minimal-downloading .dl-minimal-arrow {
+  animation: minimalDownloadLoop 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

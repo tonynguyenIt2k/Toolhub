@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { BottomSheetModal } from './BottomSheetModal';
+import { MinimalDownloadIcon } from './AnimatedControls';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'settings';
@@ -56,12 +57,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           onClick={handleAction}
           title="Cài đặt ToolHub về máy"
-          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[12px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 ${className}`}
+          className={`group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[12px] font-medium hover:opacity-90 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 ${className}`}
           type="button"
         >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            install_mobile
-          </span>
+          <MinimalDownloadIcon size={15} />
           <span className="hidden lg:inline">Cài ứng dụng</span>
         </button>
       )}
@@ -69,12 +68,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {variant === 'banner' && (
         <button
           onClick={handleAction}
-          className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-95 transition-all cursor-pointer ${className}`}
+          className={`group inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-95 transition-all cursor-pointer ${className}`}
           type="button"
         >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            install_mobile
-          </span>
+          <MinimalDownloadIcon size={15} />
           <span>Cài ứng dụng về máy</span>
         </button>
       )}
@@ -82,14 +79,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {variant === 'settings' && (
         <button
           onClick={handleAction}
-          className={`w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer ${className}`}
+          className={`group w-full p-3 flex items-center justify-between gap-3 hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors duration-150 text-left cursor-pointer ${className}`}
           type="button"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                install_mobile
-              </span>
+              <MinimalDownloadIcon size={17} />
             </span>
             <div className="min-w-0">
               <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">

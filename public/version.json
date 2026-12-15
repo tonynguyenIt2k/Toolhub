@@ -1,5 +1,5 @@
 {
-  "version": "1.5.10",
-  "releasedAt": "2026-12-15T09:42:00.000Z",
-  "notes": "Tự động bỏ tích các việc cần làm đã xong từ hôm trước khi qua ngày mới (0h) và tự dọn dữ liệu báo cáo cũ còn sót từ phiên bản trước."
+  "version": "1.5.14",
+  "releasedAt": "2026-12-15T18:25:00.000Z",
+  "notes": "Tối ưu nút thu gọn/ghim thanh Sidebar đưa gọn vào bên phải logo ToolHub với biểu tượng panel tối giản, giữ trọn viền kính liền mạch."
 }

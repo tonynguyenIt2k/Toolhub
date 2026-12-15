@@ -5,9 +5,9 @@ import { PWAInstallButton } from './PWAInstallButton';
 import {
   AnimatedBoltIcon,
   AnimatedNavIcon,
-  AnimatedThemeIcon,
   AnimatedPlusIcon
 } from './AnimatedIcons';
+import { ThemeSkySwitch, FullscreenSwitch } from './AnimatedControls';
 
 interface SidebarNavProps {
   collapsed: boolean;
@@ -223,83 +223,101 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           className="pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-b from-white/45 via-transparent to-transparent dark:from-white/[0.08] dark:via-transparent dark:to-transparent"
         />
 
-        {/* Edge Pin / Collapse Toggle Pill */}
-        <button
-          type="button"
-          onClick={() => {
-            collapseHoverImmediately();
-            onToggleCollapse();
-          }}
-          aria-label={collapsed ? 'Ghim mở rộng dock' : 'Thu gọn thành dock di chuột'}
-          title={collapsed ? 'Ghim mở rộng dock' : 'Thu gọn thành dock di chuột'}
-          className={`soft-glass-tooltip absolute top-5 -right-3 w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-[#93C5FD] hover:scale-105 active:scale-95 flex items-center justify-center transition-all duration-150 cursor-pointer z-50 ${
-            isExpanded ? 'opacity-100' : 'opacity-80 hover:opacity-100'
-          }`}
-        >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 16 16"
-            fill="none"
-            className={`transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`}
-            aria-hidden="true"
-          >
-            <path
-              d="M9.75 3.75L5.5 8L9.75 12.25"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
-
-        {/* TOP CAP: Brand & Global Search */}
+        {/* TOP CAP: Brand & Integrated Collapse/Pin Toggle + Global Search */}
         <div className="relative z-10 w-full flex flex-col gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onSelectTab('dashboard')}
-            aria-label="ToolHub"
-            className={`group w-full h-[44px] flex items-center overflow-hidden cursor-pointer transition-all duration-150 active:scale-[0.98] ${
-              isExpanded
-                ? 'rounded-[14px] pr-2 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.05]'
-                : 'rounded-full'
-            }`}
-          >
-            <div className="w-[44px] h-full shrink-0 flex items-center justify-center">
-              <div className="w-9 h-9 rounded-full bg-light-primary dark:bg-dark-primary flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(29,78,216,0.45),inset_0_1px_1px_rgba(255,255,255,0.45)]">
-                <AnimatedBoltIcon size={19} />
-              </div>
-            </div>
-            <div
-              className={`min-w-0 flex-1 text-left transition-opacity duration-150 ${
-                isExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          <div className="w-full h-[44px] flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onSelectTab('dashboard')}
+              aria-label="ToolHub"
+              className={`group flex-1 min-w-0 h-full flex items-center overflow-hidden cursor-pointer transition-all duration-150 active:scale-[0.98] ${
+                isExpanded
+                  ? 'rounded-[14px] pr-1.5 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.05]'
+                  : 'rounded-full'
               }`}
             >
-              <div className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface leading-none truncate">
-                ToolHub
+              <div className="w-[44px] h-full shrink-0 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-light-primary dark:bg-dark-primary flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(29,78,216,0.45),inset_0_1px_1px_rgba(255,255,255,0.45)]">
+                  <AnimatedBoltIcon size={19} />
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    !currentUser
-                      ? 'bg-light-outline dark:bg-dark-outline'
+              <div
+                className={`min-w-0 flex-1 text-left transition-opacity duration-150 ${
+                  isExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              >
+                <div className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface leading-none truncate">
+                  ToolHub
+                </div>
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      !currentUser
+                        ? 'bg-light-outline dark:bg-dark-outline'
+                        : isSyncing
+                        ? 'bg-pin-amber'
+                        : 'bg-sync-green'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate leading-none">
+                    {!currentUser
+                      ? 'Chế độ cục bộ'
                       : isSyncing
-                      ? 'bg-pin-amber'
-                      : 'bg-sync-green'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate leading-none">
-                  {!currentUser
-                    ? 'Chế độ cục bộ'
-                    : isSyncing
-                    ? 'Đang đồng bộ'
-                    : 'Đã đồng bộ'}
-                </span>
+                      ? 'Đang đồng bộ'
+                      : 'Đã đồng bộ'}
+                  </span>
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+
+            {isExpanded && (
+              <button
+                type="button"
+                onClick={() => {
+                  collapseHoverImmediately();
+                  onToggleCollapse();
+                }}
+                aria-label={collapsed ? 'Ghim mở rộng thanh bên' : 'Thu gọn thanh bên'}
+                title={collapsed ? 'Ghim mở rộng thanh bên' : 'Thu gọn thanh bên'}
+                className={`group/toggle w-8 h-8 rounded-[10px] shrink-0 flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary ${
+                  collapsed
+                    ? 'bg-light-primary/12 dark:bg-dark-primary/18 text-light-primary dark:text-[#93C5FD] hover:bg-light-primary/18 dark:hover:bg-dark-primary/25'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08]'
+                }`}
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="3.5" />
+                  <path
+                    d="M9.5 4v16"
+                    className={`transition-transform duration-200 ${
+                      collapsed
+                        ? '-translate-x-[1px] group-hover/toggle:translate-x-[0.5px]'
+                        : 'translate-x-0 group-hover/toggle:-translate-x-[1px]'
+                    }`}
+                  />
+                  <path
+                    d={collapsed ? 'M14 9.5L16.5 12L14 14.5' : 'M16 9.5L13.5 12L16 14.5'}
+                    className={`transition-transform duration-200 ${
+                      collapsed
+                        ? 'group-hover/toggle:translate-x-[1px]'
+                        : 'group-hover/toggle:-translate-x-[1px]'
+                    }`}
+                  />
+                </svg>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
@@ -388,66 +406,48 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         <div className="relative z-10 w-full flex flex-col gap-2 shrink-0">
           {isExpanded && <PWAInstallButton variant="header" className="w-full justify-center" />}
 
-          {/* Fullscreen Toggle */}
-          {onToggleFullscreen && (
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Hiển thị toàn màn hình'}
-              title={isFullscreen ? 'Thoát toàn màn hình' : 'Hiển thị toàn màn hình'}
-              className={`w-full h-[40px] rounded-full flex items-center overflow-hidden transition-all duration-150 cursor-pointer active:scale-[0.98] ${
-                isExpanded ? 'pr-3' : ''
-              } ${
-                isFullscreen
-                  ? 'soft-glass-active text-light-primary dark:text-[#93C5FD]'
-                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface bg-slate-900/[0.04] hover:bg-slate-900/[0.08] dark:bg-white/[0.05] dark:hover:bg-white/[0.10] border border-slate-900/[0.05] dark:border-white/[0.07]'
-              }`}
-            >
-              <div className="w-[42px] h-full shrink-0 flex items-center justify-center">
-                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                  {isFullscreen ? 'fullscreen_exit' : 'fullscreen'}
+          {/* Fullscreen Lever Switch (Compact morphing icon when collapsed ↔ Sliding lever switch when expanded) */}
+          {onToggleFullscreen &&
+            (isExpanded ? (
+              <div className="w-full h-[42px] pl-3.5 pr-2 rounded-full flex items-center justify-between gap-2 bg-slate-900/[0.04] hover:bg-slate-900/[0.065] dark:bg-white/[0.05] dark:hover:bg-white/[0.08] border border-slate-900/[0.05] dark:border-white/[0.07] transition-colors duration-150">
+                <span
+                  onClick={onToggleFullscreen}
+                  className="flex-1 min-w-0 text-[12.5px] font-medium text-light-on-surface dark:text-dark-on-surface truncate whitespace-nowrap cursor-pointer select-none"
+                >
+                  Toàn màn hình
                 </span>
+                <FullscreenSwitch
+                  isFullscreen={isFullscreen}
+                  onToggle={onToggleFullscreen}
+                  size="sm"
+                />
               </div>
-              <div
-                className={`flex-1 min-w-0 flex items-center justify-between gap-2 transition-opacity duration-150 ${
-                  isExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                }`}
-              >
-                <span className="text-[12.5px] font-medium truncate whitespace-nowrap">
-                  {isFullscreen ? 'Thoát full màn' : 'Toàn màn hình'}
-                </span>
-                <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-                  {isFullscreen ? 'Bật' : 'Full'}
-                </span>
+            ) : (
+              <div className="w-full h-[40px] flex items-center justify-center">
+                <FullscreenSwitch
+                  isFullscreen={isFullscreen}
+                  onToggle={onToggleFullscreen}
+                  compact
+                />
               </div>
-            </button>
-          )}
+            ))}
 
-          {/* Theme Switcher */}
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
-            className={`w-full h-[40px] rounded-full flex items-center overflow-hidden text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface bg-slate-900/[0.04] hover:bg-slate-900/[0.08] dark:bg-white/[0.05] dark:hover:bg-white/[0.10] border border-slate-900/[0.05] dark:border-white/[0.07] transition-all duration-150 cursor-pointer active:scale-[0.98] ${
-              isExpanded ? 'pr-3' : ''
-            }`}
-          >
-            <div className="w-[42px] h-full shrink-0 flex items-center justify-center">
-              <AnimatedThemeIcon isDark={isDark} size={17} />
-            </div>
-            <div
-              className={`flex-1 min-w-0 flex items-center justify-between gap-2 transition-opacity duration-150 ${
-                isExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'
-              }`}
-            >
-              <span className="text-[12.5px] font-medium truncate whitespace-nowrap">
-                {isDark ? 'Chế độ sáng' : 'Chế độ tối'}
+          {/* Theme Sky Lever Switch (Compact sky orb when collapsed ↔ Day-Clouds / Night-Stars lever switch when expanded) */}
+          {isExpanded ? (
+            <div className="w-full h-[42px] pl-3.5 pr-2 rounded-full flex items-center justify-between gap-2 bg-slate-900/[0.04] hover:bg-slate-900/[0.065] dark:bg-white/[0.05] dark:hover:bg-white/[0.08] border border-slate-900/[0.05] dark:border-white/[0.07] transition-colors duration-150">
+              <span
+                onClick={onToggleTheme}
+                className="flex-1 min-w-0 text-[12.5px] font-medium text-light-on-surface dark:text-dark-on-surface truncate whitespace-nowrap cursor-pointer select-none"
+              >
+                {isDark ? 'Chế độ tối' : 'Chế độ sáng'}
               </span>
-              <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-                {isDark ? 'Tối' : 'Sáng'}
-              </span>
+              <ThemeSkySwitch isDark={isDark} onToggle={onToggleTheme} size="sm" />
             </div>
-          </button>
+          ) : (
+            <div className="w-full h-[40px] flex items-center justify-center">
+              <ThemeSkySwitch isDark={isDark} onToggle={onToggleTheme} compact />
+            </div>
+          )}
 
           {/* User Account / Google Sign-in */}
           {currentUser ? (

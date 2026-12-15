@@ -4203,6 +4203,8 @@ export default function App() {
             onLogout={handleLogout}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
             backgroundConfig={backgroundConfig}
             onChangeBackground={handleChangeBackground}
             onShowToast={showToast}

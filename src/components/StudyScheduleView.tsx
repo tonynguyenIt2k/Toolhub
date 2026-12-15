@@ -771,20 +771,20 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         className="soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
       >
         {/* Header Toolbar */}
-        <div className="px-4 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <AnimatedStudyIcon size={24} className="shrink-0" />
+        <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AnimatedStudyIcon size={23} className="shrink-0" />
             <div className="min-w-0">
               <h1
                 id="study-schedule-heading"
-                className="text-[15px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface leading-tight"
+                className="text-[14px] sm:text-[15px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface leading-tight truncate"
               >
                 Lịch học &amp; Đào tạo
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
             {/* Smart Paste Button */}
             <button
               type="button"
@@ -793,10 +793,11 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 setSelectedEmployeeFilter('ALL');
                 setIsPasteModalOpen(true);
               }}
-              className="group inline-flex items-center gap-1.5 h-8 px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+              className="group inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-[9px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:hover:bg-[#233B63] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[11.5px] sm:text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
             >
-              <AnimatedPasteIcon size={17} onSolidBg={false} />
-              <span>Dán lịch học</span>
+              <AnimatedPasteIcon size={16} onSolidBg={false} />
+              <span className="sm:hidden">Dán</span>
+              <span className="hidden sm:inline">Dán lịch học</span>
             </button>
 
             {/* Manual Add Button */}

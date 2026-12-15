@@ -948,7 +948,7 @@ async function generateAndroidIcons() {
 
 async function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
-  const versionStr = pkg.version || '1.5.10';
+  const versionStr = pkg.version || '1.5.12';
   patchManifest();
   installNativeVoiceAlertPlugin();
   patchGradleVersion(versionStr);
