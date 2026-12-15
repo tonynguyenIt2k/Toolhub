@@ -37,8 +37,11 @@ interface SettingsViewProps {
   onSaveGithubRepo?: (repo: string) => void;
   appUpdateInfo?: AppUpdateInfo | null;
   isCheckingUpdate?: boolean;
+  isDownloadingApk?: boolean;
+  downloadProgress?: number;
   pwaNeedRefresh?: boolean;
   onCheckUpdate?: (overrideRepo?: string) => void;
+  onInstallApkUpdate?: (url: string) => void;
   onApplyPwaUpdate?: () => void;
   browserNotifyEnabled?: boolean;
   onRequestNotificationPermission?: () => void;
@@ -72,8 +75,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSaveGithubRepo,
   appUpdateInfo = null,
   isCheckingUpdate = false,
+  isDownloadingApk = false,
+  downloadProgress = 0,
   pwaNeedRefresh = false,
   onCheckUpdate,
+  onInstallApkUpdate,
   onApplyPwaUpdate,
   browserNotifyEnabled = false,
   onRequestNotificationPermission,
@@ -773,17 +779,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="flex items-center gap-2 shrink-0">
               {appUpdateInfo?.hasUpdate && appUpdateInfo.downloadUrl ? (
-                <a
-                  href={appUpdateInfo.downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 transition-opacity cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    download
-                  </span>
-                  <span>Tải APK v{appUpdateInfo.latestVersion}</span>
-                </a>
+                onInstallApkUpdate && runtimeLabel === 'Android APK' ? (
+                  <button
+                    type="button"
+                    disabled={isDownloadingApk}
+                    onClick={() => onInstallApkUpdate(appUpdateInfo.downloadUrl!)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 disabled:opacity-70 transition-opacity cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      {isDownloadingApk ? 'downloading' : 'system_update'}
+                    </span>
+                    <span>
+                      {isDownloadingApk
+                        ? `Đang tải ${downloadProgress}%`
+                        : `Cập nhật v${appUpdateInfo.latestVersion}`}
+                    </span>
+                  </button>
+                ) : (
+                  <a
+                    href={appUpdateInfo.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      download
+                    </span>
+                    <span>Tải APK v{appUpdateInfo.latestVersion}</span>
+                  </a>
+                )
               ) : pwaNeedRefresh && onApplyPwaUpdate ? (
                 <button
                   type="button"

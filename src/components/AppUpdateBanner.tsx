@@ -5,6 +5,9 @@ import { AppUpdateInfo } from '../utils/appUpdater';
 interface AppUpdateBannerProps {
   updateInfo: AppUpdateInfo | null;
   pwaNeedRefresh: boolean;
+  isDownloadingApk?: boolean;
+  downloadProgress?: number;
+  onInstallApkUpdate?: (url: string) => void;
   onApplyPwaUpdate: () => void;
   onDismiss: () => void;
 }
@@ -12,6 +15,9 @@ interface AppUpdateBannerProps {
 export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
   updateInfo,
   pwaNeedRefresh,
+  isDownloadingApk = false,
+  downloadProgress = 0,
+  onInstallApkUpdate,
   onApplyPwaUpdate,
   onDismiss
 }) => {
@@ -32,7 +38,9 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
   const targetVersion = hasNewerVersionNumber ? `v${updateInfo!.latestVersion}` : '';
 
   const summaryText = showGithubUpdate
-    ? `Đã có ToolHub ${targetVersion} trên GitHub! Tải file .APK để cập nhật ngay.`
+    ? isNative
+      ? `Đã có ToolHub ${targetVersion}! Nhấn cập nhật để tự tải và cài đè ngay trong app.`
+      : `Đã có ToolHub ${targetVersion} trên GitHub! Tải file .APK để cập nhật ngay.`
     : 'ToolHub vừa có bản cập nhật mới! Nhấn cập nhật để áp dụng ngay.';
 
   return (
@@ -68,19 +76,46 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
               {summaryText}
             </p>
 
+            {isDownloadingApk && (
+              <div className="mt-2 h-1.5 w-full rounded-full bg-light-surface-variant dark:bg-dark-surface-variant overflow-hidden">
+                <div
+                  className="h-full bg-light-primary dark:bg-dark-primary transition-all duration-200"
+                  style={{ width: `${Math.max(8, downloadProgress)}%` }}
+                />
+              </div>
+            )}
+
             <div className="mt-2.5 flex items-center gap-2">
               {showGithubUpdate && updateInfo?.downloadUrl ? (
-                <a
-                  href={updateInfo.downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    download
-                  </span>
-                  <span>Tải APK mới</span>
-                </a>
+                isNative && onInstallApkUpdate ? (
+                  <button
+                    type="button"
+                    disabled={isDownloadingApk}
+                    onClick={() => onInstallApkUpdate(updateInfo.downloadUrl!)}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 disabled:opacity-70 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {isDownloadingApk ? 'downloading' : 'system_update'}
+                    </span>
+                    <span>
+                      {isDownloadingApk
+                        ? `Đang tải... ${downloadProgress}%`
+                        : 'Cập nhật ngay'}
+                    </span>
+                  </button>
+                ) : (
+                  <a
+                    href={updateInfo.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      download
+                    </span>
+                    <span>Tải APK mới</span>
+                  </a>
+                )
               ) : (
                 <button
                   type="button"
@@ -96,8 +131,9 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
 
               <button
                 type="button"
+                disabled={isDownloadingApk}
                 onClick={onDismiss}
-                className="h-8 px-2.5 rounded-[10px] text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant/80 dark:hover:bg-dark-surface-variant/80 transition-colors cursor-pointer"
+                className="h-8 px-2.5 rounded-[10px] text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant/80 dark:hover:bg-dark-surface-variant/80 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 Để sau
               </button>

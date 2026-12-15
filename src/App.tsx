@@ -94,7 +94,8 @@ import {
   getConfiguredGithubRepo,
   saveConfiguredGithubRepo,
   getDismissedUpdateVersion,
-  setDismissedUpdateVersion
+  setDismissedUpdateVersion,
+  installNativeApkUpdate
 } from './utils/appUpdater';
 import {
   HOURLY_SLOTS,
@@ -869,6 +870,8 @@ export default function App() {
   const [githubRepo, setGithubRepo] = useState<string>(() => getConfiguredGithubRepo());
   const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isDownloadingApk, setIsDownloadingApk] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState(0);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [pwaNeedRefresh, setPwaNeedRefresh] = useState(false);
   const updateSwFnRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
@@ -3093,6 +3096,29 @@ export default function App() {
     }
   };
 
+  const handleInstallApkUpdate = async (downloadUrl: string) => {
+    if (isDownloadingApk) return;
+    setIsDownloadingApk(true);
+    setDownloadProgress(0);
+    try {
+      const outcome = await installNativeApkUpdate(downloadUrl, (pct) => {
+        setDownloadProgress(pct);
+      });
+      if (outcome === 'needs_permission') {
+        showToast(
+          'Hãy bật "Cho phép từ nguồn này" cho ToolHub rồi bấm Cập nhật ngay một lần nữa.'
+        );
+      } else if (outcome === 'installing') {
+        showToast('Đang mở trình cài đặt cập nhật ToolHub...');
+      } else {
+        window.location.href = downloadUrl;
+      }
+    } finally {
+      setIsDownloadingApk(false);
+      setDownloadProgress(0);
+    }
+  };
+
   // Share
   const handleShare = (tool: ToolItem) => {
     triggerHaptic();
@@ -3463,6 +3489,9 @@ export default function App() {
           <AppUpdateBanner
             updateInfo={appUpdateInfo}
             pwaNeedRefresh={pwaNeedRefresh}
+            isDownloadingApk={isDownloadingApk}
+            downloadProgress={downloadProgress}
+            onInstallApkUpdate={handleInstallApkUpdate}
             onApplyPwaUpdate={handleApplyPwaUpdate}
             onDismiss={() => {
               setUpdateBannerDismissed(true);
@@ -3977,8 +4006,11 @@ export default function App() {
             onSaveGithubRepo={handleSaveGithubRepo}
             appUpdateInfo={appUpdateInfo}
             isCheckingUpdate={isCheckingUpdate}
+            isDownloadingApk={isDownloadingApk}
+            downloadProgress={downloadProgress}
             pwaNeedRefresh={pwaNeedRefresh}
             onCheckUpdate={handleManualCheckUpdate}
+            onInstallApkUpdate={handleInstallApkUpdate}
             onApplyPwaUpdate={handleApplyPwaUpdate}
             browserNotifyEnabled={reminderConfig.browserNotifyEnabled}
             onRequestNotificationPermission={handleRequestBrowserNotify}

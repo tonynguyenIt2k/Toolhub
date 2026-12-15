@@ -1,7 +1,58 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+interface AppUpdateNativePlugin {
+  downloadAndInstallApk(options: {
+    url: string;
+  }): Promise<{ startedInstall?: boolean; needsPermission?: boolean }>;
+  addListener(
+    eventName: 'downloadProgress',
+    listenerFunc: (data: { progress: number }) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+const NativeAppUpdate = registerPlugin<AppUpdateNativePlugin>('AppUpdate');
 
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.2';
+
+export async function installNativeApkUpdate(
+  downloadUrl: string,
+  onProgress?: (percent: number) => void
+): Promise<'installing' | 'needs_permission' | 'fallback_browser'> {
+  if (
+    !Capacitor.isNativePlatform() ||
+    Capacitor.getPlatform() !== 'android' ||
+    !downloadUrl.toLowerCase().endsWith('.apk')
+  ) {
+    return 'fallback_browser';
+  }
+
+  let listenerHandle: PluginListenerHandle | null = null;
+  try {
+    if (onProgress) {
+      listenerHandle = await NativeAppUpdate.addListener('downloadProgress', (evt) => {
+        if (typeof evt?.progress === 'number') {
+          onProgress(evt.progress);
+        }
+      });
+    }
+
+    const res = await NativeAppUpdate.downloadAndInstallApk({ url: downloadUrl });
+    if (res?.needsPermission) {
+      return 'needs_permission';
+    }
+    if (res?.startedInstall) {
+      return 'installing';
+    }
+    return 'fallback_browser';
+  } catch {
+    return 'fallback_browser';
+  } finally {
+    if (listenerHandle) {
+      await listenerHandle.remove().catch(() => {});
+    }
+  }
+}
 
 const GITHUB_REPO_STORAGE_KEY = 'toolhub_github_repo_v1';
 const DISMISSED_UPDATE_KEY = 'toolhub_dismissed_update_version_v1';

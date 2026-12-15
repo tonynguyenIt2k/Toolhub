@@ -1,5 +1,5 @@
 {
-  "version": "1.5.1",
-  "releasedAt": "2026-12-15T02:05:00.000Z",
-  "notes": "Hỗ trợ đăng nhập Google trực tiếp trên ứng dụng Android (.APK) qua Chrome và tự động đọc to nội dung thông báo bằng giọng nói tiếng Việt (báo cáo khung giờ, giao ca, việc cần làm)."
+  "version": "1.5.2",
+  "releasedAt": "2026-12-15T02:20:00.000Z",
+  "notes": "Cập nhật trực tiếp 1 chạm ngay trong ứng dụng Android (tự tải & mở cài đè không cần mở trình duyệt), đăng nhập Google qua Chrome, đọc to giọng nói tiếng Việt và sửa đệm thanh trạng thái."
 }

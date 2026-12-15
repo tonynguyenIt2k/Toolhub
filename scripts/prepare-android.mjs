@@ -34,7 +34,8 @@ function patchManifest() {
     'android.permission.USE_EXACT_ALARM',
     'android.permission.VIBRATE',
     'android.permission.WAKE_LOCK',
-    'android.permission.RECEIVE_BOOT_COMPLETED'
+    'android.permission.RECEIVE_BOOT_COMPLETED',
+    'android.permission.REQUEST_INSTALL_PACKAGES'
   ];
 
   const missingLines = requiredPermissions
@@ -407,8 +408,158 @@ public class VoiceAlertPlugin extends Plugin {
 }
 `;
 
+  const appUpdatePluginCode = `package ${pkgName};
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@CapacitorPlugin(name = "AppUpdate")
+public class AppUpdatePlugin extends Plugin {
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    @PluginMethod
+    public void downloadAndInstallApk(PluginCall call) {
+        final String downloadUrl = call.getString("url", "");
+        if (downloadUrl == null || !downloadUrl.startsWith("https://")) {
+            call.reject("Invalid HTTPS APK URL");
+            return;
+        }
+
+        final Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            try {
+                Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + ctx.getPackageName())
+                );
+                settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(settingsIntent);
+            } catch (Exception ignored) {
+            }
+            JSObject res = new JSObject();
+            res.put("needsPermission", true);
+            call.resolve(res);
+            return;
+        }
+
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = downloadUrl;
+                for (int hops = 0; hops < 6; hops++) {
+                    URL url = new URL(currentUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("Accept", "application/octet-stream");
+                    int status = conn.getResponseCode();
+                    if (status == HttpURLConnection.HTTP_MOVED_TEMP
+                            || status == HttpURLConnection.HTTP_MOVED_PERM
+                            || status == HttpURLConnection.HTTP_SEE_OTHER
+                            || status == 307
+                            || status == 308) {
+                        String nextLocation = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (nextLocation == null || nextLocation.isEmpty()) {
+                            throw new Exception("Redirect missing Location header");
+                        }
+                        currentUrl = nextLocation;
+                    } else {
+                        break;
+                    }
+                }
+
+                if (conn == null || conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
+                    int code = conn != null ? conn.getResponseCode() : 0;
+                    throw new Exception("HTTP " + code);
+                }
+
+                long totalLength = conn.getContentLengthLong();
+                File apkFile = new File(ctx.getCacheDir(), "ToolHub-update.apk");
+                if (apkFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    apkFile.delete();
+                }
+
+                try (InputStream input = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream output = new FileOutputStream(apkFile)) {
+                    byte[] buffer = new byte[16384];
+                    long downloaded = 0;
+                    int lastPercent = -1;
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, count);
+                        downloaded += count;
+                        if (totalLength > 0) {
+                            int percent = (int) Math.min(100, (downloaded * 100L) / totalLength);
+                            if (percent != lastPercent && (percent % 2 == 0 || percent == 100)) {
+                                lastPercent = percent;
+                                JSObject prog = new JSObject();
+                                prog.put("progress", percent);
+                                notifyListeners("downloadProgress", prog);
+                            }
+                        }
+                    }
+                    output.flush();
+                }
+
+                Uri apkUri = FileProvider.getUriForFile(
+                        ctx,
+                        ctx.getPackageName() + ".fileprovider",
+                        apkFile
+                );
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(installIntent);
+
+                JSObject res = new JSObject();
+                res.put("startedInstall", true);
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject("Download failed: " + e.getMessage());
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        executor.shutdownNow();
+        super.handleOnDestroy();
+    }
+}
+`;
+
   fs.writeFileSync(path.join(pkgDir, 'VoiceAlarmReceiver.java'), receiverCode, 'utf-8');
   fs.writeFileSync(path.join(pkgDir, 'VoiceAlertPlugin.java'), pluginCode, 'utf-8');
+  fs.writeFileSync(path.join(pkgDir, 'AppUpdatePlugin.java'), appUpdatePluginCode, 'utf-8');
 
   const mainActivityCode = `package ${pkgName};
 
@@ -426,6 +577,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(VoiceAlertPlugin.class);
+        registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(
                 this,
@@ -448,7 +600,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, mainActivityCode, 'utf-8');
-  console.log(`Updated ${mainActivityPath} with VoiceAlertPlugin & native status bar insets (package ${pkgName}).`);
+  console.log(`Updated ${mainActivityPath} with VoiceAlertPlugin, AppUpdatePlugin & native status bar insets (package ${pkgName}).`);
 }
 
 function patchGradleVersion(versionStr) {
@@ -508,7 +660,7 @@ async function generateAndroidIcons() {
 
 async function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
-  const versionStr = pkg.version || '1.5.1';
+  const versionStr = pkg.version || '1.5.2';
   patchManifest();
   installNativeVoiceAlertPlugin();
   patchGradleVersion(versionStr);
