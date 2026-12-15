@@ -1833,7 +1833,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="paste-schedule-title"
-            className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
+            className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -2039,7 +2039,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="shift-modal-title"
-            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
+            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
@@ -2240,7 +2240,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-task-title"
-            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
+            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4 animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">

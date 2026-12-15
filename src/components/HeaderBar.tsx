@@ -59,28 +59,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </button>
 
-        {/* Zone 2: Fullscreen & App-Wide Global Search Icon Triggers */}
+        {/* Zone 2: App-Wide Global Search Icon Trigger */}
         <div className="flex items-center gap-2 shrink-0">
-          {onToggleFullscreen && (
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Hiển thị toàn màn hình'}
-              title={isFullscreen ? 'Thoát toàn màn hình' : 'Hiển thị toàn màn hình'}
-              className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-[0.95] transition-all duration-150 shrink-0 cursor-pointer ${
-                isFullscreen
-                  ? 'soft-glass-active text-light-primary dark:text-[#93C5FD]'
-                  : 'soft-glass-pill text-light-on-surface dark:text-dark-on-surface hover:text-light-primary dark:hover:text-dark-primary'
-              }`}
-            >
-              <span
-                className="material-symbols-outlined text-[20px]"
-                aria-hidden="true"
-              >
-                {isFullscreen ? 'fullscreen_exit' : 'fullscreen'}
-              </span>
-            </button>
-          )}
           <button
             type="button"
             onClick={onOpenGlobalSearch}

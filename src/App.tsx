@@ -3354,7 +3354,7 @@ export default function App() {
 
   return (
     <div
-      className={`relative min-h-screen w-full text-light-on-background dark:text-dark-on-background flex flex-col md:flex-row transition-colors duration-150 ${
+      className={`relative min-h-screen w-full max-w-full overflow-x-clip text-light-on-background dark:text-dark-on-background flex flex-col md:flex-row transition-colors duration-150 ${
         hasCustomWallpaper ? 'has-custom-wallpaper bg-transparent' : 'soft-glass-canvas'
       }`}
     >
@@ -3442,7 +3442,7 @@ export default function App() {
       />
 
       {/* Right Workspace Column (Full Fluid Width) */}
-      <div className="relative z-10 flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="relative flex-1 min-w-0 max-w-full flex flex-col min-h-screen">
         {/* Offline Banner */}
         <OfflineIndicator />
 
@@ -3503,7 +3503,7 @@ export default function App() {
         )}
 
         {/* Main Content — Full Widescreen Canvas */}
-        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 md:pt-6 pb-[96px] md:pb-10 flex flex-col gap-5">
+        <main className="flex-1 w-full min-w-0 max-w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 md:pt-6 pb-[96px] md:pb-10 flex flex-col gap-5">
         {/* VIEW 1: TẤT CẢ (HOME) */}
         {activeTab === 'tools' && (
           <>

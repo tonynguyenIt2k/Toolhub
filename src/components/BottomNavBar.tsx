@@ -27,7 +27,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     <div className="fixed bottom-0 inset-x-0 z-30 md:hidden pointer-events-none px-2.5 pt-1 pb-[max(12px,env(safe-area-inset-bottom))] select-none">
       <nav
         aria-label="Điều hướng chính"
-        className="soft-glass-dock pointer-events-auto relative max-w-[440px] mx-auto rounded-[28px] p-1.5"
+        className="soft-glass-dock pointer-events-auto relative w-full max-w-[440px] mx-auto rounded-[28px] p-1.5"
       >
         {/* Specular liquid top sheen overlay */}
         <div
@@ -41,7 +41,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('dashboard')}
             aria-current={currentTab === 'dashboard' ? 'page' : undefined}
-            className={`relative min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`relative min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'dashboard'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -63,7 +63,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('tools')}
             aria-current={currentTab === 'tools' ? 'page' : undefined}
-            className={`min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'tools'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -90,7 +90,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('reports')}
             aria-current={currentTab === 'reports' ? 'page' : undefined}
-            className={`relative min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`relative min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'reports'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -113,7 +113,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('settings')}
             aria-current={settingsActive ? 'page' : undefined}
-            className={`min-h-[48px] rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               settingsActive
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'

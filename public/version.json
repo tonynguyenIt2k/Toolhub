@@ -1,5 +1,5 @@
 {
-  "version": "1.5.6",
-  "releasedAt": "2026-12-15T08:06:00.000Z",
-  "notes": "Dùng chuẩn Android Chrome intent:// khi quay lại app ToolHub sau đăng nhập Google và tự động làm mới bộ nhớ đệm trình duyệt."
+  "version": "1.5.8",
+  "releasedAt": "2026-12-15T08:55:00.000Z",
+  "notes": "Sửa lỗi thanh điều hướng dưới che mất nút Lưu trong cửa sổ chỉnh sửa, sửa tràn khung giờ báo cáo trên Android và tối ưu bộ lọc lịch thành 2 ô chọn gọn đẹp trên điện thoại."
 }

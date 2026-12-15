@@ -180,7 +180,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               onHaptic?.();
               setSubTab('hourly');
             }}
-            className={`px-3 py-2 rounded-[9px] text-[13px] font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+            className={`px-2 sm:px-3 py-2 rounded-[9px] text-[12px] sm:text-[13px] font-medium transition-colors duration-150 truncate cursor-pointer ${
               subTab === 'hourly'
                 ? 'bg-light-surface dark:bg-dark-surface text-light-primary dark:text-dark-primary font-semibold shadow-2xs'
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
@@ -197,7 +197,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               onHaptic?.();
               setSubTab('shift');
             }}
-            className={`px-3 py-2 rounded-[9px] text-[13px] font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+            className={`px-2 sm:px-3 py-2 rounded-[9px] text-[12px] sm:text-[13px] font-medium transition-colors duration-150 truncate cursor-pointer ${
               subTab === 'shift'
                 ? 'bg-light-surface dark:bg-dark-surface text-light-primary dark:text-dark-primary font-semibold shadow-2xs'
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
@@ -216,9 +216,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {subTab === 'hourly' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left Column: Slot Picker & Counters */}
-          <div className="lg:col-span-7 flex flex-col gap-4">
+          <div className="lg:col-span-7 min-w-0 flex flex-col gap-4">
             {/* Slot selector chips */}
-            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-2.5">
+            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-2.5 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <AnimatedClockIcon size={22} className="shrink-0" />
@@ -282,7 +282,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   className={
                     visibleSlots.length >= 6
                       ? 'grid grid-cols-7 gap-1 sm:flex sm:items-center sm:gap-2'
-                      : 'flex items-center gap-2'
+                      : visibleSlots.length === 4
+                      ? 'grid grid-cols-4 gap-1.5 sm:flex sm:items-center sm:gap-2'
+                      : visibleSlots.length === 3
+                      ? 'grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:gap-2'
+                      : 'flex flex-wrap items-center gap-1.5 sm:gap-2'
                   }
                 >
                   {visibleSlots.map((slot) => {
@@ -298,10 +302,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           onHaptic?.();
                           onChangeHourly({ slot, ...hourlySlots[slot] });
                         }}
-                        className={`relative inline-flex items-center justify-center tabular-nums transition-colors duration-150 whitespace-nowrap cursor-pointer ${
+                        className={`relative inline-flex items-center justify-center min-w-0 tabular-nums transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                           isCompactGrid
                             ? 'sm:gap-1 h-8 sm:h-auto px-0.5 sm:px-3 sm:py-1.5 rounded-[10px] sm:rounded-full text-[12px] sm:text-[13px] font-semibold sm:font-medium'
-                            : 'gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-medium'
+                            : 'gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] font-medium'
                         } ${
                           active
                             ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
@@ -311,14 +315,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <span>{slot}h</span>
                         {done ? (
                           <span
-                            className={`material-symbols-outlined leading-none ${
+                            className={`material-symbols-outlined leading-none shrink-0 ${
                               isCompactGrid
                                 ? `text-[13px] sm:text-[14px] absolute -top-1 -right-1 sm:static rounded-full sm:rounded-none ${
                                     active
                                       ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary sm:bg-transparent'
                                       : 'bg-light-surface dark:bg-dark-surface text-sync-green sm:bg-transparent'
                                   }`
-                                : `text-[15px] ${
+                                : `text-[14px] sm:text-[15px] ${
                                     active
                                       ? 'text-light-on-primary dark:text-dark-on-primary'
                                       : 'text-sync-green'
@@ -434,25 +438,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
 
           {/* Right Column: Live Preview & Copy CTA */}
-          <div className="lg:col-span-5 flex flex-col gap-3">
-            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3">
+          <div className="lg:col-span-5 min-w-0 flex flex-col gap-3">
+            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3 min-w-0">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <AnimatedReportIcon size={22} className="shrink-0" />
-                  <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                     Mẫu tin nhắn khung {effectiveHourlyData.slot}h
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={onResetHourly}
-                  className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
+                  className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors shrink-0 cursor-pointer"
                 >
                   Đặt lại 0
                 </button>
               </div>
 
-              <pre className="w-full rounded-[12px] bg-light-background/70 dark:bg-dark-background/60 border border-light-outline-variant dark:border-dark-outline-variant p-3.5 font-mono text-[12.5px] leading-[20px] text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap select-all">
+              <pre className="w-full rounded-[12px] bg-light-background/70 dark:bg-dark-background/60 border border-light-outline-variant dark:border-dark-outline-variant p-3.5 font-mono text-[12.5px] leading-[20px] text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap break-words overflow-x-auto select-all">
                 {hourlyPreview}
               </pre>
 
@@ -477,9 +481,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       {subTab === 'shift' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left Column: Shift Meta & Counters */}
-          <div className="lg:col-span-7 flex flex-col gap-4">
+          <div className="lg:col-span-7 min-w-0 flex flex-col gap-4">
             {/* Shift selector + date + store code */}
-            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3">
+            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <AnimatedCalendarIcon size={22} className="shrink-0" />
@@ -672,25 +676,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
 
           {/* Right Column: Live Preview & Copy CTA */}
-          <div className="lg:col-span-5 flex flex-col gap-3">
-            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3">
+          <div className="lg:col-span-5 min-w-0 flex flex-col gap-3">
+            <section className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3 min-w-0">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <AnimatedFilesIcon size={22} className="shrink-0" />
-                  <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  <h2 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
                     Mẫu nhập cũ {shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'}
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={onResetShift}
-                  className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors cursor-pointer"
+                  className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors shrink-0 cursor-pointer"
                 >
                   Đặt lại 0
                 </button>
               </div>
 
-              <pre className="w-full rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant p-3.5 font-mono text-[12.5px] leading-[20px] text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap select-all">
+              <pre className="w-full rounded-[12px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant p-3.5 font-mono text-[12.5px] leading-[20px] text-light-on-surface dark:text-dark-on-surface whitespace-pre-wrap break-words overflow-x-auto select-all">
                 {shiftPreview}
               </pre>
 

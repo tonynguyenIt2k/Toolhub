@@ -203,7 +203,7 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
               id="personal-events-heading"
               className="text-[15px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface leading-tight"
             >
-              {mode === 'events' ? 'Sự kiện cá nhân' : 'Lịch tổng hợp (Làm việc · Học · Sự kiện)'}
+              {mode === 'events' ? 'Sự kiện cá nhân' : 'Lịch tổng hợp'}
             </h2>
           </div>
         </div>

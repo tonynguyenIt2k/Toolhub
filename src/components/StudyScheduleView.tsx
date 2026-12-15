@@ -533,27 +533,112 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         </button>
       </section>
 
-      {/* Top Segmented Section Switcher + Shared Danh sách / Theo tuần Switcher */}
+      {/* Top Segmented Section Switcher + Shared Danh sách / Theo tuần / Theo tháng Switcher */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 min-w-0">
+        {/* Mobile: 2 compact side-by-side select dropdowns */}
+        <div className="grid grid-cols-2 gap-2 w-full sm:hidden">
+          <div className="soft-glass-pill relative flex items-center rounded-[13px] min-w-0">
+            <span
+              className="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary pl-2.5 shrink-0 pointer-events-none"
+              aria-hidden="true"
+            >
+              {activeSection === 'study'
+                ? 'school'
+                : activeSection === 'events'
+                ? 'celebration'
+                : 'calendar_month'}
+            </span>
+            <select
+              aria-label="Chọn mục lịch"
+              value={activeSection}
+              onChange={(e) => {
+                onHaptic();
+                setActiveSection(e.target.value as 'study' | 'events' | 'unified');
+              }}
+              className="w-full min-w-0 appearance-none bg-transparent border-0 py-2.5 pl-1.5 pr-7 text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface focus:outline-none truncate cursor-pointer"
+            >
+              <option value="study" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                {sortedEntries.length > 0 ? `Lịch học (${sortedEntries.length})` : 'Lịch học'}
+              </option>
+              <option value="events" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                {personalEvents.length > 0 ? `Sự kiện (${personalEvents.length})` : 'Sự kiện'}
+              </option>
+              <option value="unified" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                Lịch tổng hợp
+              </option>
+            </select>
+            {((activeSection === 'events' && personalEventConflictsCount > 0) ||
+              (activeSection === 'unified' && totalAllConflicts > 0)) && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-delete-red absolute right-6 pointer-events-none"
+                aria-hidden="true"
+              />
+            )}
+            <span
+              className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute right-2 pointer-events-none"
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </div>
+
+          <div className="soft-glass-pill relative flex items-center rounded-[13px] min-w-0">
+            <span
+              className="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary pl-2.5 shrink-0 pointer-events-none"
+              aria-hidden="true"
+            >
+              {viewMode === 'list'
+                ? 'view_agenda'
+                : viewMode === 'week'
+                ? 'view_week'
+                : 'calendar_view_month'}
+            </span>
+            <select
+              aria-label="Chế độ hiển thị lịch"
+              value={viewMode}
+              onChange={(e) => {
+                onHaptic();
+                setViewMode(e.target.value as 'list' | 'week' | 'month');
+              }}
+              className="w-full min-w-0 appearance-none bg-transparent border-0 py-2.5 pl-1.5 pr-7 text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface focus:outline-none truncate cursor-pointer"
+            >
+              <option value="list" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                Danh sách
+              </option>
+              <option value="week" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                Theo tuần
+              </option>
+              <option value="month" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                Theo tháng
+              </option>
+            </select>
+            <span
+              className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute right-2 pointer-events-none"
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </div>
+        </div>
+
+        {/* Tablet & Desktop: Segmented pill bars */}
+        <div className="hidden sm:flex sm:flex-row sm:flex-wrap sm:items-center gap-2 min-w-0">
           <div
             role="tablist"
             aria-label="Chuyển mục lịch học và sự kiện"
-            className="soft-glass-pill grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-[14px] gap-1"
+            className="soft-glass-pill inline-flex items-center p-1 rounded-[14px] gap-1"
           >
             {(
               [
                 {
                   id: 'study',
                   label: 'Lịch học',
-                  mobileLabel: 'Lịch học',
                   count: sortedEntries.length,
                   icon: 'school'
                 },
                 {
                   id: 'events',
                   label: 'Sự kiện cá nhân',
-                  mobileLabel: 'Sự kiện',
                   count: personalEvents.length,
                   icon: 'celebration',
                   alert: personalEventConflictsCount > 0
@@ -561,7 +646,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 {
                   id: 'unified',
                   label: 'Lịch tổng hợp',
-                  mobileLabel: 'Tổng hợp',
                   icon: 'calendar_month',
                   alert: totalAllConflicts > 0
                 }
@@ -575,17 +659,16 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveSection(tab.id)}
-                  className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap min-w-0 cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap min-w-0 cursor-pointer ${
                     active
                       ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                     {tab.icon}
                   </span>
-                  <span className="truncate sm:hidden">{tab.mobileLabel}</span>
-                  <span className="hidden sm:inline">{tab.label}</span>
+                  <span>{tab.label}</span>
                   {'count' in tab && tab.count > 0 && (
                     <span className="text-[11px] tabular-nums opacity-80 shrink-0">({tab.count})</span>
                   )}
@@ -601,7 +684,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           <div
             role="group"
             aria-label="Chế độ hiển thị lịch"
-            className="soft-glass-pill grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center p-1 rounded-[14px] gap-1 shrink-0"
+            className="soft-glass-pill inline-flex items-center p-1 rounded-[14px] gap-1 shrink-0"
           >
             <button
               type="button"
@@ -610,13 +693,13 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 setViewMode('list');
               }}
               aria-pressed={viewMode === 'list'}
-              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'list'
                   ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                 view_agenda
               </span>
               <span>Danh sách</span>
@@ -628,13 +711,13 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 setViewMode('week');
               }}
               aria-pressed={viewMode === 'week'}
-              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'week'
                   ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                 view_week
               </span>
               <span>Theo tuần</span>
@@ -646,13 +729,13 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 setViewMode('month');
               }}
               aria-pressed={viewMode === 'month'}
-              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-[9px] text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'month'
                   ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px] sm:text-[16px] shrink-0" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                 calendar_view_month
               </span>
               <span>Theo tháng</span>
