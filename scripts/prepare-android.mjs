@@ -829,6 +829,33 @@ function patchGradleVersion(versionStr) {
   let gradle = fs.readFileSync(GRADLE_PATH, 'utf-8');
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${versionStr}"`);
+
+  // Copy fixed signing keystore so every GitHub Actions build has the EXACT same signature
+  // and Android allows 1-tap in-place APK updates without "gói xung đột" errors.
+  const srcKeystore = path.join(ROOT, 'scripts/toolhub-debug.keystore');
+  const destKeystore = path.join(ANDROID_DIR, 'app/toolhub-debug.keystore');
+  if (fs.existsSync(srcKeystore)) {
+    fs.copyFileSync(srcKeystore, destKeystore);
+    if (!gradle.includes('toolhub-debug.keystore')) {
+      gradle = gradle.replace(
+        /buildTypes\s*\{/,
+        `signingConfigs {
+        debug {
+            storeFile file('toolhub-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }`
+      );
+    }
+    console.log('Configured fixed signing keystore (toolhub-debug.keystore) for seamless in-place APK updates.');
+  }
+
   fs.writeFileSync(GRADLE_PATH, gradle, 'utf-8');
   console.log(`Updated build.gradle -> versionName "${versionStr}", versionCode ${versionCode}`);
 }
@@ -876,7 +903,7 @@ async function generateAndroidIcons() {
 
 async function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
-  const versionStr = pkg.version || '1.5.3';
+  const versionStr = pkg.version || '1.5.4';
   patchManifest();
   installNativeVoiceAlertPlugin();
   patchGradleVersion(versionStr);

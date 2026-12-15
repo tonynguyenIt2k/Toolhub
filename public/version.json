@@ -1,5 +1,5 @@
 {
-  "version": "1.5.3",
-  "releasedAt": "2026-12-15T02:38:00.000Z",
-  "notes": "Khắc phục triệt để lỗi 404 khi đăng nhập Google trên Android APK bằng máy chủ xác thực cục bộ tích hợp sẵn trong ứng dụng."
+  "version": "1.5.4",
+  "releasedAt": "2026-12-15T02:48:00.000Z",
+  "notes": "Cố định chữ ký APK giúp cập nhật trực tiếp 1 chạm ngay trong ứng dụng không còn lỗi xung đột gói, đồng thời sửa triệt để đăng nhập Google qua máy chủ cục bộ tích hợp sẵn."
 }
