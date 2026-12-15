@@ -57,6 +57,7 @@ import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { QuickAddModal } from './components/QuickAddModal';
+import { BottomSheetModal } from './components/BottomSheetModal';
 import { registerSW } from 'virtual:pwa-register';
 import { ParsedScheduleItem } from './utils/scheduleParser';
 import { ParsedStudyItem, STUDY_WEEKDAYS } from './utils/studyParser';
@@ -580,6 +581,10 @@ export default function App() {
     return [];
   });
 
+  const [currentDateKey, setCurrentDateKey] = useState<string>(() => getTodayDateKey());
+  const currentDateKeyRef = useRef<string>(currentDateKey);
+  currentDateKeyRef.current = currentDateKey;
+
   const [activeReminder, setActiveReminder] = useState<ActiveReminder | null>(null);
   const [inProgressTaskKeys, setInProgressTaskKeys] = useState<string[]>(() =>
     loadTodayInProgressTaskKeys()
@@ -611,13 +616,63 @@ export default function App() {
     });
   }, []);
 
-  // Persist report state
+  // Automatic midnight / new-day rollover: immediately reset yesterday's report & task progress
+  // when the calendar date changes while the app stays open or wakes from background.
   useEffect(() => {
+    const checkDayRollover = () => {
+      const nextKey = getTodayDateKey();
+      if (nextKey === currentDateKeyRef.current) return;
+
+      currentDateKeyRef.current = nextKey;
+      lastSyncedReportSigRef.current = '';
+      setReportSyncReady(false);
+      userExplicitSlotOverrideRef.current = false;
+      lastAppliedScheduleScopeRef.current = '';
+      notifiedIdsRef.current.clear();
+
+      setHourlySlots(createDefaultHourlySlots());
+      setShiftReports(createDefaultShiftReportsByShift());
+      setShiftMeta((prev) => ({
+        ...prev,
+        dateStr: getTodayShortDate()
+      }));
+      setActiveHourlySlot(getSuggestedHourlySlot());
+      setActiveShift(getSuggestedShift());
+      setCompletedSlotsToday([]);
+      setCompletedShiftsToday([]);
+      setHandledReminderIds([]);
+      setActiveReminder(null);
+      setInProgressTaskKeys([]);
+      setCurrentDateKey(nextKey);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDayRollover();
+      }
+    };
+
+    const timer = window.setInterval(checkDayRollover, 15000);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', checkDayRollover);
+    window.addEventListener('pageshow', checkDayRollover);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', checkDayRollover);
+      window.removeEventListener('pageshow', checkDayRollover);
+    };
+  }, []);
+
+  // Persist report state (strictly bound to currentDateKey so yesterday's data never poisons today)
+  useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
     try {
       localStorage.setItem(
         'toolhub_hourly_report_v1',
         JSON.stringify({
-          dateKey: getTodayDateKey(),
+          dateKey: currentDateKey,
           activeSlot: activeHourlySlot,
           slots: hourlySlots,
           data: hourlyData
@@ -626,15 +681,16 @@ export default function App() {
     } catch {
       // ignore
     }
-  }, [activeHourlySlot, hourlySlots, hourlyData]);
+  }, [currentDateKey, activeHourlySlot, hourlySlots, hourlyData]);
 
   useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
     try {
       localStorage.setItem('toolhub_store_code_v1', shiftMeta.storeCode || '679VX');
       localStorage.setItem(
         'toolhub_shift_report_v1',
         JSON.stringify({
-          dateKey: getTodayDateKey(),
+          dateKey: currentDateKey,
           activeShift,
           meta: shiftMeta,
           byShift: shiftReports,
@@ -644,7 +700,7 @@ export default function App() {
     } catch {
       // ignore
     }
-  }, [activeShift, shiftMeta, shiftReports, shiftData]);
+  }, [currentDateKey, activeShift, shiftMeta, shiftReports, shiftData]);
 
   useEffect(() => {
     try {
@@ -655,41 +711,45 @@ export default function App() {
   }, [reminderConfig]);
 
   useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
     try {
       localStorage.setItem(
         'toolhub_completed_slots_v1',
-        JSON.stringify({ dateKey: getTodayDateKey(), slots: completedSlotsToday })
+        JSON.stringify({ dateKey: currentDateKey, slots: completedSlotsToday })
       );
     } catch {
       // ignore
     }
-  }, [completedSlotsToday]);
+  }, [currentDateKey, completedSlotsToday]);
 
   useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
     try {
       localStorage.setItem(
         'toolhub_completed_shifts_v1',
-        JSON.stringify({ dateKey: getTodayDateKey(), shifts: completedShiftsToday })
+        JSON.stringify({ dateKey: currentDateKey, shifts: completedShiftsToday })
       );
     } catch {
       // ignore
     }
-  }, [completedShiftsToday]);
+  }, [currentDateKey, completedShiftsToday]);
 
   useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
     try {
       localStorage.setItem(
         'toolhub_handled_reminders_v1',
-        JSON.stringify({ dateKey: getTodayDateKey(), ids: handledReminderIds })
+        JSON.stringify({ dateKey: currentDateKey, ids: handledReminderIds })
       );
     } catch {
       // ignore
     }
-  }, [handledReminderIds]);
+  }, [currentDateKey, handledReminderIds]);
 
   useEffect(() => {
+    if (currentDateKey !== getTodayDateKey()) return;
     saveTodayInProgressTaskKeys(inProgressTaskKeys);
-  }, [inProgressTaskKeys]);
+  }, [currentDateKey, inProgressTaskKeys]);
 
   // Persistent 2-minute advance Task Reminder Checker (every 5s, re-chimes every 30s until confirmed "Đang làm")
   useEffect(() => {
@@ -764,7 +824,10 @@ export default function App() {
     };
   }, [activeReminder, activeTaskReminders]);
 
-  const todayReportScope = useMemo(() => getTodayReportScope(schedules), [schedules]);
+  const todayReportScope = useMemo(
+    () => getTodayReportScope(schedules, new Date()),
+    [schedules, currentDateKey]
+  );
   const todayReportScopeRef = useRef(todayReportScope);
   todayReportScopeRef.current = todayReportScope;
   const lastAppliedScheduleScopeRef = useRef<string>('');
@@ -1094,7 +1157,6 @@ export default function App() {
     let unsubSchedules: (() => void) | null = null;
     let unsubStudySchedules: (() => void) | null = null;
     let unsubPersonalEvents: (() => void) | null = null;
-    let unsubDailyReport: (() => void) | null = null;
 
     const cleanupListeners = () => {
       if (unsubTools) {
@@ -1116,10 +1178,6 @@ export default function App() {
       if (unsubPersonalEvents) {
         unsubPersonalEvents();
         unsubPersonalEvents = null;
-      }
-      if (unsubDailyReport) {
-        unsubDailyReport();
-        unsubDailyReport = null;
       }
     };
 
@@ -1339,96 +1397,6 @@ export default function App() {
           }
         );
 
-        const todayKey = getTodayDateKey();
-        const reportDocId = `${user.uid}_${todayKey}`;
-        unsubDailyReport = onSnapshot(
-          doc(db, 'dailyReports', reportDocId),
-          (docSnap) => {
-            if (docSnap.exists()) {
-              const data = docSnap.data();
-              const rawValidSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(
-                Number(data.slot)
-              )
-                ? (Number(data.slot) as HourlySlot)
-                : getSuggestedHourlySlot();
-              const rawValidShift: ShiftType = data.shift === 'morning' ? 'morning' : 'afternoon';
-              const activeScope = todayReportScopeRef.current;
-              const validSlot: HourlySlot =
-                activeScope.hasScheduleToday &&
-                !activeScope.isOffToday &&
-                activeScope.slots.length > 0 &&
-                !activeScope.slots.includes(rawValidSlot)
-                  ? getSuggestedSlotFromList(activeScope.slots)
-                  : rawValidSlot;
-              const validShift: ShiftType =
-                activeScope.hasScheduleToday &&
-                !activeScope.isOffToday &&
-                activeScope.shifts.length === 1
-                  ? activeScope.shifts[0]
-                  : rawValidShift;
-
-              const nextHourlySlots = sanitizeHourlySlotsMap(data.hourlySlots, validSlot, {
-                htktCount: clampReportCount(data.htktCount),
-                consultExtraCount: clampReportCount(data.consultExtraCount),
-                tradeInVisitCount: clampReportCount(data.tradeInVisitCount),
-                tradeInSuccessCount: clampReportCount(data.tradeInSuccessCount)
-              });
-              const nextShiftReports = sanitizeShiftReportsByShift(data.shiftReports, validShift, {
-                valuationCount: clampReportCount(data.valuationCount),
-                successCount: clampReportCount(data.successCount),
-                missCount: clampReportCount(data.missCount),
-                returnCount: clampReportCount(data.returnCount),
-                ggMapsCount: clampReportCount(data.ggMapsCount),
-                buyerCount: clampReportCount(data.buyerCount),
-                totalHtktCount: clampReportCount(data.totalHtktCount)
-              });
-              const nextShiftMeta = {
-                dateStr:
-                  typeof data.dateStr === 'string' && data.dateStr
-                    ? data.dateStr
-                    : getTodayShortDate(),
-                storeCode: typeof data.storeCode === 'string' ? data.storeCode : '679VX'
-              };
-              const nextCompletedSlots = Array.isArray(data.completedSlots)
-                ? data.completedSlots.map((n: unknown) => Number(n)).filter((n: number) => !Number.isNaN(n))
-                : [];
-              const nextCompletedShifts = Array.isArray(data.completedShifts)
-                ? data.completedShifts.filter((s: unknown): s is string => typeof s === 'string')
-                : [];
-              const nextHandledIds = Array.isArray(data.handledReminderIds)
-                ? data.handledReminderIds.filter((s: unknown): s is string => typeof s === 'string')
-                : [];
-
-              lastSyncedReportSigRef.current = JSON.stringify({
-                dateKey: todayKey,
-                activeSlot: validSlot,
-                hourlySlots: nextHourlySlots,
-                activeShift: validShift,
-                shiftMeta: nextShiftMeta,
-                shiftReports: nextShiftReports,
-                completedSlots: nextCompletedSlots,
-                completedShifts: nextCompletedShifts,
-                handledReminderIds: nextHandledIds
-              });
-              setReportSyncReady(true);
-
-              setActiveHourlySlot(validSlot);
-              setHourlySlots(nextHourlySlots);
-              setActiveShift(validShift);
-              setShiftMeta(nextShiftMeta);
-              setShiftReports(nextShiftReports);
-              setCompletedSlotsToday(nextCompletedSlots);
-              setCompletedShiftsToday(nextCompletedShifts);
-              setHandledReminderIds(nextHandledIds);
-            } else {
-              setReportSyncReady(true);
-            }
-          },
-          (error) => {
-            setReportSyncReady(true);
-            handleFirestoreError(error, OperationType.GET, `dailyReports/${reportDocId}`);
-          }
-        );
       } else {
         setIsSyncing(false);
       }
@@ -1440,11 +1408,121 @@ export default function App() {
     };
   }, []);
 
+  // Realtime Firestore sync for today's dailyReports doc (re-subscribes automatically at midnight)
+  useEffect(() => {
+    if (!currentUser) {
+      setReportSyncReady(false);
+      lastSyncedReportSigRef.current = '';
+      return;
+    }
+    if (currentDateKey !== getTodayDateKey()) return;
+
+    setReportSyncReady(false);
+    lastSyncedReportSigRef.current = '';
+
+    const todayKey = currentDateKey;
+    const reportDocId = `${currentUser.uid}_${todayKey}`;
+    const unsubDailyReport = onSnapshot(
+      doc(db, 'dailyReports', reportDocId),
+      (docSnap) => {
+        if (currentDateKeyRef.current !== todayKey) return;
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          const rawValidSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(
+            Number(data.slot)
+          )
+            ? (Number(data.slot) as HourlySlot)
+            : getSuggestedHourlySlot();
+          const rawValidShift: ShiftType = data.shift === 'morning' ? 'morning' : 'afternoon';
+          const activeScope = todayReportScopeRef.current;
+          const validSlot: HourlySlot =
+            activeScope.hasScheduleToday &&
+            !activeScope.isOffToday &&
+            activeScope.slots.length > 0 &&
+            !activeScope.slots.includes(rawValidSlot)
+              ? getSuggestedSlotFromList(activeScope.slots)
+              : rawValidSlot;
+          const validShift: ShiftType =
+            activeScope.hasScheduleToday &&
+            !activeScope.isOffToday &&
+            activeScope.shifts.length === 1
+              ? activeScope.shifts[0]
+              : rawValidShift;
+
+          const nextHourlySlots = sanitizeHourlySlotsMap(data.hourlySlots, validSlot, {
+            htktCount: clampReportCount(data.htktCount),
+            consultExtraCount: clampReportCount(data.consultExtraCount),
+            tradeInVisitCount: clampReportCount(data.tradeInVisitCount),
+            tradeInSuccessCount: clampReportCount(data.tradeInSuccessCount)
+          });
+          const nextShiftReports = sanitizeShiftReportsByShift(data.shiftReports, validShift, {
+            valuationCount: clampReportCount(data.valuationCount),
+            successCount: clampReportCount(data.successCount),
+            missCount: clampReportCount(data.missCount),
+            returnCount: clampReportCount(data.returnCount),
+            ggMapsCount: clampReportCount(data.ggMapsCount),
+            buyerCount: clampReportCount(data.buyerCount),
+            totalHtktCount: clampReportCount(data.totalHtktCount)
+          });
+          const nextShiftMeta = {
+            dateStr:
+              typeof data.dateStr === 'string' && data.dateStr
+                ? data.dateStr
+                : getTodayShortDate(),
+            storeCode: typeof data.storeCode === 'string' ? data.storeCode : '679VX'
+          };
+          const nextCompletedSlots = Array.isArray(data.completedSlots)
+            ? data.completedSlots.map((n: unknown) => Number(n)).filter((n: number) => !Number.isNaN(n))
+            : [];
+          const nextCompletedShifts = Array.isArray(data.completedShifts)
+            ? data.completedShifts.filter((s: unknown): s is string => typeof s === 'string')
+            : [];
+          const nextHandledIds = Array.isArray(data.handledReminderIds)
+            ? data.handledReminderIds.filter((s: unknown): s is string => typeof s === 'string')
+            : [];
+
+          lastSyncedReportSigRef.current = JSON.stringify({
+            dateKey: todayKey,
+            activeSlot: validSlot,
+            hourlySlots: nextHourlySlots,
+            activeShift: validShift,
+            shiftMeta: nextShiftMeta,
+            shiftReports: nextShiftReports,
+            completedSlots: nextCompletedSlots,
+            completedShifts: nextCompletedShifts,
+            handledReminderIds: nextHandledIds
+          });
+          setReportSyncReady(true);
+
+          setActiveHourlySlot(validSlot);
+          setHourlySlots(nextHourlySlots);
+          setActiveShift(validShift);
+          setShiftMeta(nextShiftMeta);
+          setShiftReports(nextShiftReports);
+          setCompletedSlotsToday(nextCompletedSlots);
+          setCompletedShiftsToday(nextCompletedShifts);
+          setHandledReminderIds(nextHandledIds);
+        } else {
+          setReportSyncReady(true);
+        }
+      },
+      (error) => {
+        setReportSyncReady(true);
+        handleFirestoreError(error, OperationType.GET, `dailyReports/${reportDocId}`);
+      }
+    );
+
+    return () => {
+      unsubDailyReport();
+    };
+  }, [currentUser, currentDateKey]);
+
   // Debounced cross-device sync for today's report counters & completion progress
   useEffect(() => {
     if (!currentUser || !reportSyncReady) return;
+    if (currentDateKey !== getTodayDateKey()) return;
 
-    const todayKey = getTodayDateKey();
+    const todayKey = currentDateKey;
     const validSlot: HourlySlot = (HOURLY_SLOTS as readonly number[]).includes(activeHourlySlot)
       ? activeHourlySlot
       : 18;
@@ -1495,6 +1573,7 @@ export default function App() {
 
     const reportDocId = `${currentUser.uid}_${todayKey}`;
     const timer = window.setTimeout(async () => {
+      if (getTodayDateKey() !== todayKey || currentDateKeyRef.current !== todayKey) return;
       try {
         lastSyncedReportSigRef.current = sig;
         await setDoc(doc(db, 'dailyReports', reportDocId), {
@@ -1534,6 +1613,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [
     currentUser,
+    currentDateKey,
     reportSyncReady,
     activeHourlySlot,
     hourlySlots,
@@ -3935,6 +4015,34 @@ export default function App() {
                 }
               });
             }}
+            onResetAllToday={() => {
+              setConfirmDialog({
+                title: 'Đặt lại toàn bộ báo cáo hôm nay?',
+                description:
+                  'Tất cả 7 khung giờ, số liệu ca sáng/chiều và dấu tích đã gửi hôm nay sẽ được đặt về 0.',
+                confirmLabel: 'Đặt lại tất cả',
+                destructive: true,
+                onConfirm: () => {
+                  setConfirmDialog(null);
+                  const freshHourly = createDefaultHourlySlots();
+                  const freshShifts = createDefaultShiftReportsByShift();
+                  const freshDateStr = getTodayShortDate();
+                  notifiedIdsRef.current.clear();
+                  setHourlySlots(freshHourly);
+                  setShiftReports(freshShifts);
+                  setShiftMeta((prev) => ({ ...prev, dateStr: freshDateStr }));
+                  setCompletedSlotsToday([]);
+                  setCompletedShiftsToday([]);
+                  setHandledReminderIds([]);
+                  setActiveReminder(null);
+                  // Ensure Firestore receives the reset even if local sig was empty
+                  if (currentUser && !lastSyncedReportSigRef.current) {
+                    lastSyncedReportSigRef.current = '__force_reset__';
+                  }
+                  showToast('Đã đặt lại toàn bộ báo cáo hôm nay về 0');
+                }
+              });
+            }}
             onTestReminder={handleTestReminder}
             onRequestBrowserNotify={handleRequestBrowserNotify}
             initialSubTab={reportSubTab}
@@ -4114,20 +4222,12 @@ export default function App() {
       />
 
       {/* Category Manager Modal */}
-      {isCategoryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setIsCategoryModalOpen(false)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cat-modal-title"
-            className="soft-glass-modal relative z-10 w-full max-w-md md:max-w-[520px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        ariaLabelledBy="cat-modal-title"
+        panelClassName="sm:max-w-md md:max-w-[520px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-light-primary dark:text-dark-primary text-[20px]">
@@ -4144,7 +4244,7 @@ export default function App() {
                 type="button"
                 aria-label="Đóng"
                 onClick={() => setIsCategoryModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -4201,25 +4301,18 @@ export default function App() {
                   );
                 })}
             </div>
-          </div>
-        </div>
-      )}
+      </BottomSheetModal>
 
       {/* Custom Confirmation Dialog (replaces native confirm()) */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setConfirmDialog(null)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-dialog-title"
-            className="soft-glass-modal relative z-10 w-full max-w-md md:max-w-[480px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-3.5 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <BottomSheetModal
+          isOpen
+          onClose={() => setConfirmDialog(null)}
+          role="alertdialog"
+          zIndexClass="z-[60]"
+          ariaLabelledBy="confirm-dialog-title"
+          panelClassName="sm:max-w-md md:max-w-[480px] max-h-[85vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-3.5"
+        >
             <h3
               id="confirm-dialog-title"
               className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface"
@@ -4249,8 +4342,7 @@ export default function App() {
                 {confirmDialog.confirmLabel}
               </button>
             </div>
-          </div>
-        </div>
+        </BottomSheetModal>
       )}
 
       {/* Minimalist Soft-Glass Pill Toast Feedback */}

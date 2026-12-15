@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { BottomSheetModal } from './BottomSheetModal';
 import {
   PersonalEvent,
   ScheduleEntry,
@@ -340,27 +341,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   return (
     <>
-      {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div
-            aria-hidden="true"
-            onClick={onClose}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="quick-add-modal-title"
-            onClick={(e) => e.stopPropagation()}
-            className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[680px] max-h-[88vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] flex flex-col pb-[max(16px,env(safe-area-inset-bottom))] sm:pb-2 animate-fade-in"
-          >
-            {/* Mobile Drag Handle */}
-            <div className="sm:hidden flex justify-center pt-2.5 pb-1">
-              <span className="w-9 h-1 rounded-full bg-light-outline-variant dark:bg-dark-outline-variant" />
-            </div>
-
+      <BottomSheetModal
+        isOpen={isOpen}
+        onClose={onClose}
+        ariaLabelledBy="quick-add-modal-title"
+        panelClassName="sm:max-w-xl md:max-w-[680px] max-h-[88vh] overflow-y-auto soft-glass-scroll flex flex-col pb-[max(16px,env(safe-area-inset-bottom))] sm:pb-2"
+      >
             {/* Header */}
-            <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white/35 dark:bg-white/[0.03] border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 bg-white/35 dark:bg-white/[0.03] border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 {section !== 'menu' && (
                   <button
@@ -395,7 +383,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Đóng"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
+                className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   close
@@ -887,9 +875,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 </button>
               </form>
             )}
-          </div>
-        </div>
-      )}
+      </BottomSheetModal>
 
       {/* Delegated Full Personal Event Modals (work seamlessly from any tab) */}
       <PersonalEventModal

@@ -41,6 +41,7 @@ interface ReportsViewProps {
   onCopyShift: () => void;
   onResetHourly: () => void;
   onResetShift: () => void;
+  onResetAllToday?: () => void;
   onTestReminder: (kind: 'hourly' | 'shift') => void;
   onRequestBrowserNotify: () => void;
   initialSubTab?: 'hourly' | 'shift';
@@ -101,6 +102,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onCopyShift,
   onResetHourly,
   onResetShift,
+  onResetAllToday,
   onTestReminder,
   onRequestBrowserNotify,
   initialSubTab = 'hourly',
@@ -151,6 +153,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const morningAgg = aggregateShiftFromHourlySlots(hourlySlots, 'morning');
   const afternoonAgg = aggregateShiftFromHourlySlots(hourlySlots, 'afternoon');
+  const hasAnyTodayProgress =
+    completedSlotsToday.length > 0 ||
+    completedShiftsToday.length > 0 ||
+    HOURLY_SLOTS.some((s) => hasHourlySlotActivity(hourlySlots[s])) ||
+    morningAgg.totalHtktCount > 0 ||
+    afternoonAgg.totalHtktCount > 0;
   const currentShiftAgg = shiftData.shift === 'morning' ? morningAgg : afternoonAgg;
   const isShiftSyncedWithHourly =
     shiftData.valuationCount === currentShiftAgg.valuationCount &&
@@ -236,8 +244,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   {visibleSlots.length > 0 && (
                     <span className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                      Đã gửi {completedInVisibleCount}/{visibleSlots.length} khung
+                      {completedInVisibleCount}/{visibleSlots.length} khung
                     </span>
+                  )}
+                  {onResetAllToday && hasAnyTodayProgress && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onHaptic?.();
+                        onResetAllToday();
+                      }}
+                      className="text-[11px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Đặt lại ngày
+                    </button>
                   )}
                   {canFilterBySchedule && (
                     <button
@@ -304,7 +324,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         }}
                         className={`relative inline-flex items-center justify-center min-w-0 tabular-nums transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                           isCompactGrid
-                            ? 'sm:gap-1 h-8 sm:h-auto px-0.5 sm:px-3 sm:py-1.5 rounded-[10px] sm:rounded-full text-[12px] sm:text-[13px] font-semibold sm:font-medium'
+                            ? 'sm:gap-1 h-9 sm:h-auto px-0.5 sm:px-3 sm:py-1.5 rounded-[10px] sm:rounded-full text-[11.5px] sm:text-[13px] font-semibold sm:font-medium'
                             : 'gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] font-medium'
                         } ${
                           active
@@ -317,7 +337,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           <span
                             className={`material-symbols-outlined leading-none shrink-0 ${
                               isCompactGrid
-                                ? `text-[13px] sm:text-[14px] absolute -top-1 -right-1 sm:static rounded-full sm:rounded-none ${
+                                ? `text-[11px] sm:text-[14px] absolute -top-1.5 -right-1 sm:static rounded-full sm:rounded-none ${
                                     active
                                       ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary sm:bg-transparent'
                                       : 'bg-light-surface dark:bg-dark-surface text-sync-green sm:bg-transparent'

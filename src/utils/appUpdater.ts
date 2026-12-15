@@ -13,7 +13,7 @@ interface AppUpdateNativePlugin {
 const NativeAppUpdate = registerPlugin<AppUpdateNativePlugin>('AppUpdate');
 
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.8';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.9';
 
 export async function installNativeApkUpdate(
   downloadUrl: string,

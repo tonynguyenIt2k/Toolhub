@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { BottomSheetModal } from './BottomSheetModal';
 import {
   TaskItem,
   TaskPriority,
@@ -571,7 +572,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="w-full flex flex-col gap-5">
       {/* Top 4-Card Daily Overview Strip */}
-      <section aria-label="Tổng quan hôm nay" className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-2.5 md:gap-3">
+      <section aria-label="Tổng quan hôm nay" className="grid grid-cols-2 xl:grid-cols-4 auto-rows-fr gap-2 sm:gap-2.5 md:gap-3">
         {/* KPI 1: Ca hôm nay */}
         <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
@@ -1822,20 +1823,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* SMART PASTE WORK SCHEDULE MODAL */}
-      {isPasteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setIsPasteModalOpen(false)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="paste-schedule-title"
-            className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={isPasteModalOpen}
+        onClose={() => setIsPasteModalOpen(false)}
+        ariaLabelledBy="paste-schedule-title"
+        panelClassName="sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-light-primary dark:text-dark-primary text-[20px]">
@@ -1852,7 +1845,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 aria-label="Đóng"
                 onClick={() => setIsPasteModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2022,26 +2015,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Lưu {activeParsedEntries.length > 0 ? `${activeParsedEntries.length} ngày` : 'lịch'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </BottomSheetModal>
 
       {/* MANUAL ADD / EDIT SHIFT MODAL */}
-      {isShiftModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setIsShiftModalOpen(false)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <form
-            onSubmit={handleSubmitManualShift}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="shift-modal-title"
-            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={isShiftModalOpen}
+        onClose={() => setIsShiftModalOpen(false)}
+        asForm
+        onSubmit={handleSubmitManualShift}
+        ariaLabelledBy="shift-modal-title"
+        panelClassName="sm:max-w-lg md:max-w-[600px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <h3
                 id="shift-modal-title"
@@ -2053,7 +2037,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 aria-label="Đóng"
                 onClick={() => setIsShiftModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2223,26 +2207,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Lưu ca
               </button>
             </div>
-          </form>
-        </div>
-      )}
+      </BottomSheetModal>
 
       {/* EDIT TASK MODAL */}
-      {editingTask && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setEditingTask(null)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <form
-            onSubmit={handleSaveEditTask}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-task-title"
-            className="soft-glass-modal relative z-10 w-full sm:max-w-lg md:max-w-[600px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={Boolean(editingTask)}
+        onClose={() => setEditingTask(null)}
+        asForm
+        onSubmit={handleSaveEditTask}
+        ariaLabelledBy="edit-task-title"
+        panelClassName="sm:max-w-lg md:max-w-[600px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <h3
                 id="edit-task-title"
@@ -2254,7 +2229,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 aria-label="Đóng"
                 onClick={() => setEditingTask(null)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -2335,9 +2310,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Lưu thay đổi
               </button>
             </div>
-          </form>
-        </div>
-      )}
+      </BottomSheetModal>
 
       {/* PERSONAL EVENT ADD / EDIT MODAL (EMBEDDED IN LỊCH LÀM VIỆC) */}
       <PersonalEventModal

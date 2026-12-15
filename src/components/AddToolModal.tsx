@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ToolItem } from '../types';
+import { BottomSheetModal } from './BottomSheetModal';
 
 interface AddToolModalProps {
   isOpen: boolean;
@@ -184,32 +185,15 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="soft-glass-scrim fixed inset-0"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-tool-modal-title"
-        className="soft-glass-modal relative z-10 w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-xl md:max-w-[640px] sm:rounded-[26px] flex flex-col overflow-hidden animate-fade-in"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Contextual Sticky Header (52px) */}
-        <header className="h-[54px] sm:h-[60px] px-4 sm:px-6 bg-white/35 dark:bg-white/[0.04] border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="add-tool-modal-title"
+      panelClassName="max-h-[92vh] sm:max-h-[90vh] sm:max-w-xl md:max-w-[640px] flex flex-col overflow-hidden"
+    >
+        {/* Contextual Sticky Header */}
+        <header className="h-[48px] sm:h-[60px] px-4 sm:px-6 bg-white/35 dark:bg-white/[0.04] border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Quay lại"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface hover:opacity-80 transition-opacity cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                arrow_back
-              </span>
-            </button>
             <h2
               id="add-tool-modal-title"
               className="text-[15.5px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate"
@@ -506,7 +490,6 @@ export const AddToolModal: React.FC<AddToolModalProps> = ({
             <span>{editingTool ? 'Cập nhật liên kết' : 'Lưu liên kết'}</span>
           </button>
         </footer>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

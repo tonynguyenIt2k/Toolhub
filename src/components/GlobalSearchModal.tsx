@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BottomSheetModal } from './BottomSheetModal';
 import {
   PersonalEvent,
   ScheduleEntry,
@@ -308,21 +309,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-3 sm:pt-14 px-3 sm:px-4 pb-6">
-      {/* Sibling frosted scrim: blurs underlying page independently so .soft-glass-modal backdrop-filter works at full strength */}
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="soft-glass-scrim fixed inset-0"
-      />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Tìm kiếm toàn ứng dụng"
-        onClick={(e) => e.stopPropagation()}
-        className="soft-glass-modal relative z-10 w-full max-w-xl md:max-w-2xl lg:max-w-[780px] max-h-[85vh] rounded-[26px] flex flex-col overflow-hidden animate-fade-in"
-      >
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      desktopAlign="top"
+      ariaLabel="Tìm kiếm toàn ứng dụng"
+      panelClassName="sm:max-w-xl md:max-w-2xl lg:max-w-[780px] max-h-[88vh] sm:max-h-[85vh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
+    >
         {/* Top Search Input Row */}
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-white/40 dark:bg-white/[0.04] border-b border-white/65 dark:border-white/10 flex items-center gap-3">
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full soft-glass-active text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
@@ -360,7 +353,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-full bg-white/58 dark:bg-white/[0.08] border border-white/80 dark:border-white/12 text-[12px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/80 dark:hover:bg-white/[0.14] hover:text-light-on-surface dark:hover:text-dark-on-surface transition-all shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-white/58 dark:bg-white/[0.08] border border-white/80 dark:border-white/12 text-[12px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/80 dark:hover:bg-white/[0.14] hover:text-light-on-surface dark:hover:text-dark-on-surface transition-all shrink-0 cursor-pointer"
           >
             Đóng
           </button>
@@ -730,7 +723,6 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             <span>để đóng</span>
           </span>
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

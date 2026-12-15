@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { BottomSheetModal } from './BottomSheetModal';
 import {
   PersonalEvent,
   PersonalEventCategory,
@@ -173,21 +173,14 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
     onClose();
   };
 
-  const modalContent = (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="soft-glass-scrim fixed inset-0"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="event-modal-title"
-        className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[660px] rounded-t-[26px] sm:rounded-[26px] overflow-hidden max-h-[92vh] flex flex-col animate-fade-in"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 sm:px-6 py-4 bg-white/35 dark:bg-white/[0.03] border-b border-white/60 dark:border-white/10 flex items-center justify-between">
+  return (
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="event-modal-title"
+      panelClassName="sm:max-w-xl md:max-w-[660px] overflow-hidden max-h-[92vh] flex flex-col"
+    >
+        <div className="px-5 sm:px-6 py-3 sm:py-4 bg-white/35 dark:bg-white/[0.03] border-b border-white/60 dark:border-white/10 flex items-center justify-between shrink-0">
           <h2
             id="event-modal-title"
             className="text-[16px] sm:text-[17.5px] font-semibold text-light-on-surface dark:text-dark-on-surface"
@@ -198,13 +191,13 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
+            className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[19px]">close</span>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 overflow-y-auto soft-glass-scroll flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 overflow-y-auto soft-glass-scroll flex flex-col gap-4">
           {/* Category Selector */}
           <div>
             <label className="block text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1.5">
@@ -441,9 +434,6 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

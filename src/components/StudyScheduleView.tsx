@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { BottomSheetModal } from './BottomSheetModal';
 import {
   PersonalEvent,
   ScheduleEntry,
@@ -399,10 +400,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       {/* Top 4-Card Summary Strip */}
       <section
         aria-label="Tóm tắt lịch học"
-        className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-2.5 md:gap-3"
+        className="grid grid-cols-2 xl:grid-cols-4 auto-rows-fr gap-2 sm:gap-2.5 md:gap-3"
       >
         {/* KPI 1: Hôm nay / Buổi gần nhất */}
-        <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+        <div className="soft-glass-card h-full rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               {todayEntries.length > 0 ? `Học hôm nay · ${todayLabel}` : `Buổi sắp tới · ${todayLabel}`}
@@ -446,7 +447,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         </div>
 
         {/* KPI 2: Tổng buổi */}
-        <div className="soft-glass-card rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+        <div className="soft-glass-card h-full rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               Tổng lịch học
@@ -472,7 +473,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection('events')}
-          className="soft-glass-card hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all cursor-pointer min-w-0"
+          className="soft-glass-card h-full hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all cursor-pointer min-w-0"
         >
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
             <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
@@ -501,7 +502,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection('unified')}
-          className="soft-glass-card hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all cursor-pointer min-w-0"
+          className="soft-glass-card h-full hover:border-light-primary/60 dark:hover:border-dark-primary/50 rounded-[18px] p-2.5 sm:p-3.5 flex flex-col justify-between gap-1.5 sm:gap-2 text-left transition-all cursor-pointer min-w-0"
         >
           <div className="flex items-center justify-between gap-1.5 w-full min-w-0">
             <span className="text-[11px] sm:text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
@@ -1397,20 +1398,12 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
       )}
 
       {/* MODAL 1: ADD / EDIT STUDY ENTRY */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setIsModalOpen(false)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="study-modal-title"
-            className="soft-glass-modal relative z-10 w-full max-w-xl md:max-w-[680px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        ariaLabelledBy="study-modal-title"
+        panelClassName="sm:max-w-xl md:max-w-[680px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
                 <AnimatedStudyIcon size={22} />
@@ -1425,7 +1418,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 aria-label="Đóng"
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -1665,25 +1658,15 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </BottomSheetModal>
 
       {/* MODAL 2: SMART PASTE TRAINING / STUDY SCHEDULE */}
-      {isPasteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setIsPasteModalOpen(false)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="paste-study-modal-title"
-            className="soft-glass-modal relative z-10 w-full max-w-2xl md:max-w-[760px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={isPasteModalOpen}
+        onClose={() => setIsPasteModalOpen(false)}
+        ariaLabelledBy="paste-study-modal-title"
+        panelClassName="sm:max-w-2xl md:max-w-[760px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
                 <AnimatedPasteIcon size={20} onSolidBg={false} />
@@ -1698,7 +1681,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 type="button"
                 onClick={() => setIsPasteModalOpen(false)}
                 aria-label="Đóng"
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
@@ -1862,9 +1845,7 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 Lưu {activeParsedItems.length > 0 ? `${activeParsedItems.length} buổi học` : 'lịch học'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </BottomSheetModal>
     </div>
   );
 };

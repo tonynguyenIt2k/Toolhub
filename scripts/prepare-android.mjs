@@ -80,6 +80,25 @@ function patchManifest() {
     console.log('AndroidManifest.xml already contains VoiceAlarmReceiver.');
   }
 
+  if (xml.includes('android:windowSoftInputMode=')) {
+    const updatedXml = xml.replace(
+      /android:windowSoftInputMode="[^"]*"/,
+      'android:windowSoftInputMode="adjustResize"'
+    );
+    if (updatedXml !== xml) {
+      xml = updatedXml;
+      modified = true;
+      console.log('Updated AndroidManifest.xml activity windowSoftInputMode to adjustResize.');
+    }
+  } else if (xml.includes('<activity')) {
+    xml = xml.replace(
+      /<activity\b/,
+      '<activity\n            android:windowSoftInputMode="adjustResize"'
+    );
+    modified = true;
+    console.log('Patched AndroidManifest.xml with android:windowSoftInputMode="adjustResize".');
+  }
+
   if (modified) {
     fs.writeFileSync(MANIFEST_PATH, xml, 'utf-8');
   }
@@ -827,10 +846,12 @@ public class MainActivity extends BridgeActivity {
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
             ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
-                Insets insets = windowInsets.getInsets(
+                Insets systemInsets = windowInsets.getInsets(
                         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                 );
-                v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                int bottomInset = Math.max(systemInsets.bottom, imeInsets.bottom);
+                v.setPadding(systemInsets.left, systemInsets.top, systemInsets.right, bottomInset);
                 return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(contentView);
@@ -927,7 +948,7 @@ async function generateAndroidIcons() {
 
 async function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
-  const versionStr = pkg.version || '1.5.8';
+  const versionStr = pkg.version || '1.5.9';
   patchManifest();
   installNativeVoiceAlertPlugin();
   patchGradleVersion(versionStr);

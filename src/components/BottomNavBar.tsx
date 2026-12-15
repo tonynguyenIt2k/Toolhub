@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppTab } from './HeaderBar';
 import { AnimatedNavIcon, AnimatedPlusIcon } from './AnimatedIcons';
 
@@ -17,11 +17,63 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   pendingTasksCount = 0,
   hasActiveReminder = false
 }) => {
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const maxHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 800);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const isTextField = (el: Element | null) => {
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(type);
+      }
+      return (el as HTMLElement).isContentEditable;
+    };
+
+    const checkKeyboard = () => {
+      if (window.innerWidth >= 768) {
+        setKeyboardVisible(false);
+        return;
+      }
+      const vv = window.visualViewport;
+      const h = vv ? Math.round(vv.height) : window.innerHeight;
+      if (h > maxHeightRef.current) {
+        maxHeightRef.current = h;
+      }
+      const shrunk = maxHeightRef.current - h > 130 || window.innerHeight - h > 80;
+      const inputFocused = isTextField(document.activeElement);
+      setKeyboardVisible(shrunk && inputFocused);
+    };
+
+    const handleFocusChange = () => {
+      window.setTimeout(checkKeyboard, 120);
+    };
+
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', checkKeyboard);
+    window.addEventListener('resize', checkKeyboard);
+    document.addEventListener('focusin', handleFocusChange);
+    document.addEventListener('focusout', handleFocusChange);
+
+    return () => {
+      vv?.removeEventListener('resize', checkKeyboard);
+      window.removeEventListener('resize', checkKeyboard);
+      document.removeEventListener('focusin', handleFocusChange);
+      document.removeEventListener('focusout', handleFocusChange);
+    };
+  }, []);
+
   const settingsActive =
     currentTab === 'settings' ||
     currentTab === 'backup' ||
     currentTab === 'pinned' ||
     currentTab === 'study';
+
+  if (keyboardVisible) return null;
 
   return (
     <div className="fixed bottom-0 inset-x-0 z-30 md:hidden pointer-events-none px-2.5 pt-1 pb-[max(12px,env(safe-area-inset-bottom))] select-none">
@@ -35,13 +87,13 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           className="pointer-events-none absolute inset-0 rounded-[28px] bg-gradient-to-b from-white/45 via-transparent to-transparent dark:from-white/[0.08] dark:via-transparent dark:to-transparent"
         />
 
-        <div className="relative z-10 grid grid-cols-[1.08fr_0.92fr_auto_1fr_1fr] items-center gap-1">
+        <div className="relative z-10 grid grid-cols-[1fr_1fr_auto_1fr_1fr] items-center gap-1">
           {/* Tab 1: Tổng quan */}
           <button
             type="button"
             onClick={() => onSelectTab('dashboard')}
             aria-current={currentTab === 'dashboard' ? 'page' : undefined}
-            className={`relative min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`relative h-[50px] w-full min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'dashboard'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -55,7 +107,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 </span>
               )}
             </div>
-            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Tổng quan</span>
+            <span className="text-[10px] sm:text-[10.5px] leading-[13px] whitespace-nowrap">Tổng quan</span>
           </button>
 
           {/* Tab 2: Tất cả */}
@@ -63,14 +115,14 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('tools')}
             aria-current={currentTab === 'tools' ? 'page' : undefined}
-            className={`min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`h-[50px] w-full min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'tools'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
             }`}
           >
             <AnimatedNavIcon kind="tools" active={currentTab === 'tools'} size={20} />
-            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Tất cả</span>
+            <span className="text-[10px] sm:text-[10.5px] leading-[13px] whitespace-nowrap">Tất cả</span>
           </button>
 
           {/* Center Soft-Glass Quick-Add Button */}
@@ -90,7 +142,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('reports')}
             aria-current={currentTab === 'reports' ? 'page' : undefined}
-            className={`relative min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`relative h-[50px] w-full min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               currentTab === 'reports'
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
@@ -105,7 +157,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 />
               )}
             </div>
-            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Báo cáo</span>
+            <span className="text-[10px] sm:text-[10.5px] leading-[13px] whitespace-nowrap">Báo cáo</span>
           </button>
 
           {/* Tab 4: Cài đặt */}
@@ -113,14 +165,14 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             type="button"
             onClick={() => onSelectTab('settings')}
             aria-current={settingsActive ? 'page' : undefined}
-            className={`min-h-[48px] min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+            className={`h-[50px] w-full min-w-0 rounded-[22px] flex flex-col items-center justify-center gap-0.5 px-1 sm:px-2 py-1 transition-all duration-150 active:scale-95 cursor-pointer ${
               settingsActive
                 ? 'soft-glass-active text-light-primary dark:text-[#93C5FD] font-semibold'
                 : 'border border-transparent text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface font-medium'
             }`}
           >
             <AnimatedNavIcon kind="settings" active={settingsActive} size={20} />
-            <span className="text-[10.5px] leading-[13px] whitespace-nowrap">Cài đặt</span>
+            <span className="text-[10px] sm:text-[10.5px] leading-[13px] whitespace-nowrap">Cài đặt</span>
           </button>
         </div>
       </nav>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { BottomSheetModal } from './BottomSheetModal';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'banner' | 'settings';
@@ -110,21 +110,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       )}
 
       {/* Install Guide Modal */}
-      {showGuide &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            aria-hidden="true"
-            onClick={() => setShowGuide(false)}
-            className="soft-glass-scrim fixed inset-0"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="soft-glass-modal relative z-10 w-full max-w-md md:max-w-[520px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <BottomSheetModal
+        isOpen={showGuide}
+        onClose={() => setShowGuide(false)}
+        panelClassName="sm:max-w-md md:max-w-[520px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+      >
             <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-light-primary dark:text-dark-primary text-[20px]">
@@ -136,7 +126,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </div>
               <button
                 onClick={() => setShowGuide(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
                 type="button"
                 aria-label="Đóng"
               >
@@ -199,10 +189,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             >
               Đã hiểu
             </button>
-          </div>
-        </div>,
-        document.body
-      )}
+      </BottomSheetModal>
     </>
   );
 };

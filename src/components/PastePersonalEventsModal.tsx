@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { BottomSheetModal } from './BottomSheetModal';
 import { ScheduleEntry, StudyEntry } from '../types';
 import { WEEKDAY_DISPLAY } from '../utils/scheduleParser';
 import { STUDY_SESSION_SHORT, formatStudyTimeRange } from '../utils/studyParser';
@@ -66,20 +66,13 @@ export const PastePersonalEventsModal: React.FC<PastePersonalEventsModalProps> =
     onClose();
   };
 
-  const modalContent = (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="soft-glass-scrim fixed inset-0"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="paste-events-title"
-        className="soft-glass-modal relative z-10 w-full sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll rounded-t-[26px] sm:rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 animate-fade-in"
-        onClick={(e) => e.stopPropagation()}
-      >
+  return (
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="paste-events-title"
+      panelClassName="sm:max-w-xl md:max-w-[700px] max-h-[90vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-4"
+    >
         <div className="flex items-center justify-between pb-2.5 border-b border-light-outline-variant dark:border-dark-outline-variant">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-light-primary dark:text-dark-primary text-[20px]">
@@ -96,7 +89,7 @@ export const PastePersonalEventsModal: React.FC<PastePersonalEventsModalProps> =
             type="button"
             aria-label="Đóng"
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+            className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">close</span>
           </button>
@@ -267,9 +260,6 @@ export const PastePersonalEventsModal: React.FC<PastePersonalEventsModalProps> =
             Lưu {parseResult.entries.length > 0 ? `${parseResult.entries.length} sự kiện` : 'sự kiện'}
           </button>
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

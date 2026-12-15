@@ -1,5 +1,5 @@
 {
-  "version": "1.5.8",
-  "releasedAt": "2026-12-15T08:55:00.000Z",
-  "notes": "Sửa lỗi thanh điều hướng dưới che mất nút Lưu trong cửa sổ chỉnh sửa, sửa tràn khung giờ báo cáo trên Android và tối ưu bộ lọc lịch thành 2 ô chọn gọn đẹp trên điện thoại."
+  "version": "1.5.9",
+  "releasedAt": "2026-12-15T09:12:00.000Z",
+  "notes": "Cân bằng 4 ô thống kê và kích thước kính lỏng, chuyển toàn bộ modal điện thoại sang bottom sheet gạt xuống để thoát, tự đẩy giao diện lên trên bàn phím, và tự động đặt lại báo cáo ngày khi qua 0h."
 }
