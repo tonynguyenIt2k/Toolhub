@@ -1,5 +1,5 @@
 {
-  "version": "1.5.4",
-  "releasedAt": "2026-12-15T02:48:00.000Z",
-  "notes": "Cố định chữ ký APK giúp cập nhật trực tiếp 1 chạm ngay trong ứng dụng không còn lỗi xung đột gói, đồng thời sửa triệt để đăng nhập Google qua máy chủ cục bộ tích hợp sẵn."
+  "version": "1.5.5",
+  "releasedAt": "2026-12-15T03:50:00.000Z",
+  "notes": "Kết nối đăng nhập Google trên Android APK qua tên miền đã xác thực ktmtool.vercel.app trên Chrome, khắc phục hoàn toàn lỗi auth/unauthorized-domain."
 }

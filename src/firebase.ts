@@ -16,6 +16,7 @@ import { Browser } from '@capacitor/browser';
 import firebaseConfig from '../firebase-applet-config.json';
 
 interface LocalAuthServerNativePlugin {
+  openExternalBrowser(options: { url: string }): Promise<void>;
   startAndOpenAuth(): Promise<{ url: string; port: number }>;
   stopAuthServer(): Promise<void>;
 }
@@ -45,8 +46,7 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const APK_AUTH_SCHEME = 'toolhub://auth';
-const DEFAULT_AUTH_BRIDGE_URL =
-  'https://ais-pre-3wv4kzmpznhs6wzti4cwe4-816846408329.asia-southeast1.run.app';
+const DEFAULT_AUTH_BRIDGE_URL = 'https://ktmtool.vercel.app';
 const AUTH_BRIDGE_STORAGE_KEY = 'toolhub_auth_bridge_url_v1';
 
 export function getAuthBridgeBaseUrl(): string {
@@ -126,22 +126,21 @@ export async function loginWithGoogle() {
 }
 
 /**
- * Inside Capacitor Android APK, Google blocks OAuth inside WebView (403 disallowed_useragent).
- * Spin up our built-in Android loopback server at http://localhost:<port>/?apkAuth=1 and open it
- * in Chrome. Because localhost is authorized in Firebase by default and served directly from APK
- * assets, it loads instantly without any external server or 404 errors, then bounces tokens back
- * to toolhub://auth#...
+ * Inside Capacitor Android APK, Google blocks OAuth inside WebView (403 disallowed_useragent)
+ * and localhost is not allowlisted in Firebase Auth for this project.
+ * Open the authorized production ToolHub URL (https://ktmtool.vercel.app/?apkAuth=1) in full
+ * Chrome so signInWithPopup succeeds cleanly and bounces OAuth tokens back to toolhub://auth#...
  */
 export async function startNativeGoogleLogin(): Promise<void> {
+  const bridgeUrl = `${getAuthBridgeBaseUrl()}/?apkAuth=1`;
   if (Capacitor.getPlatform() === 'android') {
     try {
-      await LocalAuthServer.startAndOpenAuth();
+      await LocalAuthServer.openExternalBrowser({ url: bridgeUrl });
       return;
     } catch {
-      // Fallback to hosted bridge URL if plugin unavailable
+      // Fallback to Capacitor Browser plugin if native method unavailable
     }
   }
-  const bridgeUrl = `${getAuthBridgeBaseUrl()}/?apkAuth=1`;
   await Browser.open({
     url: bridgeUrl,
     presentationStyle: 'popover'

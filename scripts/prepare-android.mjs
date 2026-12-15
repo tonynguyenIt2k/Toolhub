@@ -589,6 +589,30 @@ public class LocalAuthServerPlugin extends Plugin {
     private volatile boolean running = false;
 
     @PluginMethod
+    public void openExternalBrowser(PluginCall call) {
+        String targetUrl = call.getString("url", "");
+        Context ctx = getContext();
+        if (ctx == null || targetUrl == null || (!targetUrl.startsWith("https://") && !targetUrl.startsWith("http://"))) {
+            call.reject("Invalid browser URL");
+            return;
+        }
+        try {
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
+            browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            browserIntent.setPackage("com.android.chrome");
+            try {
+                ctx.startActivity(browserIntent);
+            } catch (Exception e) {
+                browserIntent.setPackage(null);
+                ctx.startActivity(browserIntent);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Failed to open browser: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
     public void startAndOpenAuth(PluginCall call) {
         Context ctx = getContext();
         if (ctx == null) {
@@ -903,7 +927,7 @@ async function generateAndroidIcons() {
 
 async function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
-  const versionStr = pkg.version || '1.5.4';
+  const versionStr = pkg.version || '1.5.5';
   patchManifest();
   installNativeVoiceAlertPlugin();
   patchGradleVersion(versionStr);
