@@ -13,6 +13,10 @@ import {
   parseTaskDueTime
 } from './taskReminderHelpers';
 import { sendNativeOSNotification } from './notificationSound';
+import {
+  speakVietnameseAlert,
+  syncAndroidScheduledVoiceAlerts
+} from './voiceAlert';
 
 export type NotificationKind = 'hourly' | 'shift' | 'task' | 'update';
 
@@ -169,8 +173,14 @@ export async function sendImmediateNotification(opts: {
   body: string;
   tag: string;
   kind: NotificationKind;
+  spokenText?: string;
+  speakAloud?: boolean;
   onClick?: () => void;
 }): Promise<void> {
+  if (opts.speakAloud !== false) {
+    void speakVietnameseAlert(opts.spokenText || opts.title);
+  }
+
   if (isNativeCapacitorApp()) {
     try {
       const perm = await LocalNotifications.checkPermissions();
@@ -198,11 +208,11 @@ export async function sendImmediateNotification(opts: {
 }
 
 /**
- * Schedules today's upcoming Android background notifications so reminders fire
- * reliably even when ToolHub APK is closed or the phone screen is locked:
- * - "Bạn ơi báo cáo khung giờ {slot}h đi!"
+ * Schedules today's upcoming Android background notifications AND spoken Vietnamese voice alarms
+ * so reminders pop up and speak out loud even when ToolHub APK is closed or the phone screen is locked:
+ * - "Bạn ơi báo cáo khung giờ {slot} giờ đi!"
  * - "Bạn ơi báo cáo giao ca đi!"
- * - "Có việc cần hoàn thành kìa!" (2 phút trước giờ hẹn)
+ * - "Có việc cần hoàn thành kìa! ..." (2 phút trước giờ hẹn)
  */
 export async function syncAndroidScheduledReminders(params: {
   reminderConfig: ReportReminderConfig;
@@ -238,6 +248,11 @@ export async function syncAndroidScheduledReminders(params: {
       schedule: { at: Date; allowWhileIdle: boolean };
       extra: { kind: NotificationKind; tag: string };
     }> = [];
+    const voiceAlertsToSchedule: Array<{
+      id: number;
+      spokenText: string;
+      triggerAtMs: number;
+    }> = [];
 
     // 1. Hourly report notifications
     if (params.reminderConfig.hourlyEnabled) {
@@ -254,14 +269,23 @@ export async function syncAndroidScheduledReminders(params: {
           0
         );
         if (targetAt.getTime() > now.getTime() + 5000) {
+          const notifId = stableNumericId(`sched_${reminderId}`);
+          const spoken = `Bạn ơi, báo cáo khung giờ ${slot} giờ đi!`;
           toSchedule.push({
-            id: stableNumericId(`sched_${reminderId}`),
+            id: notifId,
             title: `Bạn ơi báo cáo khung giờ ${slot}h đi!`,
             body: `Đến giờ gửi số liệu HTKT & thu cũ khung ${slot}h rồi. Nhấn để mở ToolHub và sao chép ngay.`,
             channelId: ANDROID_CHANNEL_ID,
             schedule: { at: targetAt, allowWhileIdle: true },
             extra: { kind: 'hourly', tag: reminderId }
           });
+          if (params.reminderConfig.soundEnabled) {
+            voiceAlertsToSchedule.push({
+              id: notifId,
+              spokenText: spoken,
+              triggerAtMs: targetAt.getTime()
+            });
+          }
         }
       }
     }
@@ -278,14 +302,23 @@ export async function syncAndroidScheduledReminders(params: {
         if (handledSet.has(reminderId)) continue;
         const targetAt = parseClockToTodayDate(item.timeStr, now);
         if (targetAt && targetAt.getTime() > now.getTime() + 5000) {
+          const notifId = stableNumericId(`sched_${reminderId}`);
+          const spoken = `Bạn ơi, báo cáo giao ca ${item.label} đi!`;
           toSchedule.push({
-            id: stableNumericId(`sched_${reminderId}`),
+            id: notifId,
             title: `Bạn ơi báo cáo giao ca ${item.label} đi!`,
             body: `Đã tới giờ chốt báo cáo giao ca (${item.timeStr}). Mở ToolHub để kiểm tra và sao chép gửi ngay.`,
             channelId: ANDROID_CHANNEL_ID,
             schedule: { at: targetAt, allowWhileIdle: true },
             extra: { kind: 'shift', tag: reminderId }
           });
+          if (params.reminderConfig.soundEnabled) {
+            voiceAlertsToSchedule.push({
+              id: notifId,
+              spokenText: spoken,
+              triggerAtMs: targetAt.getTime()
+            });
+          }
         }
       }
     }
@@ -310,31 +343,48 @@ export async function syncAndroidScheduledReminders(params: {
       const leadAt = new Date(dueAt.getTime() - TASK_REMINDER_LEAD_MINUTES * 60 * 1000);
 
       if (leadAt.getTime() > now.getTime() + 5000) {
+        const notifId = stableNumericId(`sched_task_lead_${ackKey}`);
         toSchedule.push({
-          id: stableNumericId(`sched_task_lead_${ackKey}`),
+          id: notifId,
           title: 'Có việc cần hoàn thành kìa!',
           body: `Còn 2 phút (${parsed.displayTime}): ${task.title}. Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`,
           channelId: ANDROID_CHANNEL_ID,
           schedule: { at: leadAt, allowWhileIdle: true },
           extra: { kind: 'task', tag: ackKey }
         });
+        if (params.reminderConfig.soundEnabled) {
+          voiceAlertsToSchedule.push({
+            id: notifId,
+            spokenText: `Có việc cần hoàn thành kìa! Còn 2 phút nữa tới hạn: ${task.title}`,
+            triggerAtMs: leadAt.getTime()
+          });
+        }
       }
 
       if (dueAt.getTime() > now.getTime() + 5000) {
+        const notifId = stableNumericId(`sched_task_due_${ackKey}`);
         toSchedule.push({
-          id: stableNumericId(`sched_task_due_${ackKey}`),
+          id: notifId,
           title: 'Có việc cần hoàn thành kìa!',
           body: `Đến giờ (${parsed.displayTime}): ${task.title}. Mở ToolHub xác nhận "Đang làm" nhé!`,
           channelId: ANDROID_CHANNEL_ID,
           schedule: { at: dueAt, allowWhileIdle: true },
           extra: { kind: 'task', tag: `${ackKey}_due` }
         });
+        if (params.reminderConfig.soundEnabled) {
+          voiceAlertsToSchedule.push({
+            id: notifId,
+            spokenText: `Có việc cần hoàn thành kìa! Đã đến giờ: ${task.title}`,
+            triggerAtMs: dueAt.getTime()
+          });
+        }
       }
     }
 
     if (toSchedule.length > 0) {
       await LocalNotifications.schedule({ notifications: toSchedule });
     }
+    await syncAndroidScheduledVoiceAlerts(voiceAlertsToSchedule);
     return toSchedule.length;
   } catch {
     return 0;

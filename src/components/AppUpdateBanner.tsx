@@ -1,4 +1,5 @@
 import React from 'react';
+import { Capacitor } from '@capacitor/core';
 import { AppUpdateInfo } from '../utils/appUpdater';
 
 interface AppUpdateBannerProps {
@@ -14,22 +15,25 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
   onApplyPwaUpdate,
   onDismiss
 }) => {
+  const isDev = Boolean(typeof import.meta !== 'undefined' && import.meta.env?.DEV);
+  const isNative = Capacitor.isNativePlatform();
+
   const showGithubUpdate = Boolean(updateInfo?.hasUpdate && updateInfo.source === 'github');
   const showVersionUpdate = Boolean(
-    updateInfo?.hasUpdate && updateInfo.source === 'version-json'
+    !isDev && !isNative && updateInfo?.hasUpdate && updateInfo.source === 'version-json'
   );
+  const showPwaUpdate = Boolean(!isDev && !isNative && pwaNeedRefresh);
 
-  if (!showGithubUpdate && !showVersionUpdate && !pwaNeedRefresh) {
+  if (!showGithubUpdate && !showVersionUpdate && !showPwaUpdate) {
     return null;
   }
 
-  const targetVersion = updateInfo?.latestVersion
-    ? `v${updateInfo.latestVersion}`
-    : 'Bản mới';
+  const hasNewerVersionNumber = Boolean(updateInfo?.hasUpdate && updateInfo.latestVersion);
+  const targetVersion = hasNewerVersionNumber ? `v${updateInfo!.latestVersion}` : '';
 
   const summaryText = showGithubUpdate
     ? `Đã có ToolHub ${targetVersion} trên GitHub! Tải file .APK để cập nhật ngay.`
-    : 'ToolHub vừa có phiên bản mới! Nhấn cập nhật để áp dụng ngay tính năng mới.';
+    : 'ToolHub vừa có bản cập nhật mới! Nhấn cập nhật để áp dụng ngay.';
 
   return (
     <div
@@ -48,7 +52,7 @@ export const AppUpdateBanner: React.FC<AppUpdateBannerProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[13.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug">
-                Có phiên bản mới {updateInfo?.latestVersion ? `(${targetVersion})` : ''}
+                Có phiên bản mới {targetVersion ? `(${targetVersion})` : ''}
               </p>
               <button
                 type="button"

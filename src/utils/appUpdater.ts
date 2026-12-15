@@ -1,7 +1,30 @@
+import { Capacitor } from '@capacitor/core';
+
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.0';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.5.1';
 
 const GITHUB_REPO_STORAGE_KEY = 'toolhub_github_repo_v1';
+const DISMISSED_UPDATE_KEY = 'toolhub_dismissed_update_version_v1';
+
+export function getDismissedUpdateVersion(): string {
+  try {
+    return sessionStorage.getItem(DISMISSED_UPDATE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setDismissedUpdateVersion(version: string): void {
+  try {
+    if (version) {
+      sessionStorage.setItem(DISMISSED_UPDATE_KEY, version);
+    } else {
+      sessionStorage.removeItem(DISMISSED_UPDATE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export interface AppUpdateInfo {
   hasUpdate: boolean;
@@ -86,7 +109,7 @@ export function compareSemver(remoteRaw: string, currentRaw: string): number {
 /**
  * Checks for a newer ToolHub version via:
  * 1) GitHub Releases API (preferred for Android APK auto-updates with direct .apk asset URL)
- * 2) Hosted `/version.json` manifest (for Web / PWA deployments)
+ * 2) Hosted `/version.json` manifest (for production Web / PWA deployments only)
  */
 export async function checkForAppUpdate(explicitRepo?: string): Promise<AppUpdateInfo> {
   const checkedAt = new Date().toISOString();
@@ -135,27 +158,31 @@ export async function checkForAppUpdate(explicitRepo?: string): Promise<AppUpdat
     }
   }
 
-  // 2. Fallback: Check /version.json on current origin (Web / PWA)
-  try {
-    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const data = (await res.json()) as { version?: string; notes?: string };
-      if (data?.version) {
-        const latestVersion = data.version.replace(/^v/i, '');
-        const hasUpdate = compareSemver(latestVersion, APP_VERSION) > 0;
-        return {
-          hasUpdate,
-          currentVersion: APP_VERSION,
-          latestVersion,
-          releaseNotes:
-            data.notes || `Đã có phiên bản ToolHub v${latestVersion} mới sẵn sàng cập nhật.`,
-          source: 'version-json',
-          checkedAt
-        };
+  // 2. Fallback: Check /version.json on production non-native Web / PWA only
+  const isDev = Boolean(typeof import.meta !== 'undefined' && import.meta.env?.DEV);
+  const isNative = Capacitor.isNativePlatform();
+  if (!isDev && !isNative) {
+    try {
+      const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { version?: string; notes?: string };
+        if (data?.version) {
+          const latestVersion = data.version.replace(/^v/i, '');
+          const hasUpdate = compareSemver(latestVersion, APP_VERSION) > 0;
+          return {
+            hasUpdate,
+            currentVersion: APP_VERSION,
+            latestVersion,
+            releaseNotes:
+              data.notes || `Đã có phiên bản ToolHub v${latestVersion} mới sẵn sàng cập nhật.`,
+            source: 'version-json',
+            checkedAt
+          };
+        }
       }
+    } catch {
+      // Offline or unavailable
     }
-  } catch {
-    // Offline or unavailable
   }
 
   return {

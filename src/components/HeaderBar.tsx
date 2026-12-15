@@ -22,8 +22,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleFullscreen
 }) => {
   return (
-    <header className="md:hidden sticky top-0 z-30 w-full h-[54px] soft-glass-header transition-colors duration-150">
-      <div className="w-full h-full px-4 flex items-center justify-between gap-3">
+    <header className="md:hidden sticky top-0 z-30 w-full pt-[env(safe-area-inset-top,0px)] soft-glass-header transition-colors duration-150">
+      <div className="w-full h-[54px] px-4 flex items-center justify-between gap-3">
         {/* Zone 1: Brand + Live Firebase Sync Status */}
         <button
           type="button"

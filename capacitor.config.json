@@ -8,12 +8,15 @@
   },
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#0F1117"
+    "backgroundColor": "#F8F9FB"
   },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_launcher_foreground",
       "iconColor": "#2563EB"
+    },
+    "SystemBars": {
+      "insetsHandling": "disable"
     }
   }
 }

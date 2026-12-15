@@ -21,10 +21,14 @@ import {
   auth,
   db,
   loginWithGoogle,
+  startNativeGoogleLogin,
+  completeNativeGoogleSignInFromUrl,
+  isNativeAuthPlatform,
   logoutUser,
   handleFirestoreError,
   OperationType
 } from './firebase';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   ToolItem,
   TaskItem,
@@ -82,12 +86,15 @@ import {
   sendImmediateNotification,
   syncAndroidScheduledReminders
 } from './utils/nativeNotifications';
+import { speakVietnameseAlert } from './utils/voiceAlert';
 import {
   APP_VERSION,
   AppUpdateInfo,
   checkForAppUpdate,
   getConfiguredGithubRepo,
-  saveConfiguredGithubRepo
+  saveConfiguredGithubRepo,
+  getDismissedUpdateVersion,
+  setDismissedUpdateVersion
 } from './utils/appUpdater';
 import {
   HOURLY_SLOTS,
@@ -710,6 +717,7 @@ export default function App() {
 
         if (reminderConfig.soundEnabled) {
           playTaskReminderChime();
+          void speakVietnameseAlert(`Có việc cần hoàn thành kìa! ${top.task.title}`);
         }
         if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
           try {
@@ -724,6 +732,7 @@ export default function App() {
             body: `${top.task.title} (${countdown.label} • ${top.task.dueTime || top.parsedTime.displayTime}). Mở ToolHub xác nhận "Đang làm" nhé!`,
             tag: `task_${top.ackKey}`,
             kind: 'task',
+            speakAloud: false,
             onClick: () => setActiveTab('dashboard')
           });
         }
@@ -814,6 +823,7 @@ export default function App() {
 
           if (reminderConfig.soundEnabled) {
             playNotificationChime();
+            void speakVietnameseAlert(due.title);
           }
           if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
             try {
@@ -829,6 +839,7 @@ export default function App() {
               body: `${due.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
               tag: due.id,
               kind: due.kind,
+              speakAloud: false,
               onClick: () => {
                 setReportSubTab(due.kind);
                 setActiveTab('reports');
@@ -896,12 +907,14 @@ export default function App() {
     });
   }, [reminderConfig, todayReportScope, handledReminderIds, tasks, inProgressTaskKeys]);
 
-  // Register PWA Service Worker update prompt
+  // Register PWA Service Worker update prompt (production non-native web only)
   useEffect(() => {
+    if (import.meta.env.DEV || isNativeAuthPlatform()) return;
     try {
       const updateSW = registerSW({
         immediate: true,
         onNeedRefresh() {
+          if (getDismissedUpdateVersion() === 'pwa') return;
           setPwaNeedRefresh(true);
           setUpdateBannerDismissed(false);
         }
@@ -920,7 +933,9 @@ export default function App() {
       if (!active) return;
       setAppUpdateInfo(info);
       if (info.hasUpdate) {
-        setUpdateBannerDismissed(false);
+        if (getDismissedUpdateVersion() !== info.latestVersion) {
+          setUpdateBannerDismissed(false);
+        }
         if (lastNotifiedVersionRef.current !== info.latestVersion) {
           lastNotifiedVersionRef.current = info.latestVersion;
           void sendImmediateNotification({
@@ -928,6 +943,7 @@ export default function App() {
             body: 'Mở ứng dụng để tải bản cập nhật mới nhất ngay nhé.',
             tag: `app_update_${info.latestVersion}`,
             kind: 'update',
+            speakAloud: false,
             onClick: () => setActiveTab('settings')
           });
         }
@@ -1567,9 +1583,59 @@ export default function App() {
     }
   }, [personalEvents]);
 
+  // Handle Android APK Google Sign-In callback (toolhub://auth#id_token=...&access_token=...)
+  const lastHandledAuthUrlRef = useRef<string>('');
+  useEffect(() => {
+    if (!isNativeAuthPlatform()) return;
+
+    let active = true;
+    const handleIncomingAuthUrl = async (url?: string) => {
+      if (!active || !url || !url.toLowerCase().startsWith('toolhub://auth')) return;
+      if (lastHandledAuthUrlRef.current === url) return;
+      lastHandledAuthUrlRef.current = url;
+
+      try {
+        setIsSyncing(true);
+        const res = await completeNativeGoogleSignInFromUrl(url);
+        if (res && active) {
+          showToast(`Đã đăng nhập: ${res.user.displayName || res.user.email}`);
+        }
+      } catch (err) {
+        if (active) {
+          setIsSyncing(false);
+          showToast(
+            err instanceof Error && err.message
+              ? `Lỗi đăng nhập Google: ${err.message}`
+              : 'Đăng nhập Google chưa hoàn tất.'
+          );
+        }
+      }
+    };
+
+    void CapacitorApp.getLaunchUrl()
+      .then((launch) => {
+        if (launch?.url) void handleIncomingAuthUrl(launch.url);
+      })
+      .catch(() => {});
+
+    const listenerPromise = CapacitorApp.addListener('appUrlOpen', (event) => {
+      if (event?.url) void handleIncomingAuthUrl(event.url);
+    });
+
+    return () => {
+      active = false;
+      void listenerPromise.then((handle) => handle.remove()).catch(() => {});
+    };
+  }, [showToast]);
+
   // Google Login
   const handleLogin = async () => {
     try {
+      if (isNativeAuthPlatform()) {
+        showToast('Đang mở Chrome để đăng nhập tài khoản Google...');
+        await startNativeGoogleLogin();
+        return;
+      }
       setIsSyncing(true);
       const res = await loginWithGoogle();
       showToast(`Đã đăng nhập: ${res.user.displayName || res.user.email}`);
@@ -2918,12 +2984,18 @@ export default function App() {
     if (kind === 'task') {
       const sampleTitle =
         tasks.find((t) => !t.completed)?.title || 'Kiểm tra máy & bàn giao cho khách';
+      const spokenTask = `Có việc cần hoàn thành kìa! ${sampleTitle}`;
+      if (reminderConfig.soundEnabled) {
+        void speakVietnameseAlert(spokenTask);
+      }
       showToast(`Có việc cần hoàn thành kìa: ${sampleTitle}`);
       void sendImmediateNotification({
         title: 'Có việc cần hoàn thành kìa!',
         body: `${sampleTitle} — Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`,
         tag: `test_task_${Date.now()}`,
         kind: 'task',
+        spokenText: spokenTask,
+        speakAloud: false,
         onClick: () => setActiveTab('dashboard')
       });
       return;
@@ -2952,6 +3024,10 @@ export default function App() {
       };
     }
 
+    if (reminderConfig.soundEnabled) {
+      void speakVietnameseAlert(nextReminder.title);
+    }
+
     setActiveReminder(nextReminder);
 
     if (reminderConfig.browserNotifyEnabled) {
@@ -2960,6 +3036,8 @@ export default function App() {
         body: `${nextReminder.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
         tag: nextReminder.id,
         kind: nextReminder.kind,
+        spokenText: nextReminder.title,
+        speakAloud: false,
         onClick: () => {
           setReportSubTab(nextReminder.kind);
           setActiveTab('reports');
@@ -3386,7 +3464,12 @@ export default function App() {
             updateInfo={appUpdateInfo}
             pwaNeedRefresh={pwaNeedRefresh}
             onApplyPwaUpdate={handleApplyPwaUpdate}
-            onDismiss={() => setUpdateBannerDismissed(true)}
+            onDismiss={() => {
+              setUpdateBannerDismissed(true);
+              setDismissedUpdateVersion(
+                appUpdateInfo?.hasUpdate ? appUpdateInfo.latestVersion : 'pwa'
+              );
+            }}
           />
         )}
 
