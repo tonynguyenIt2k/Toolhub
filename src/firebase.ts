@@ -132,7 +132,7 @@ export async function loginWithGoogle() {
  * Chrome so signInWithPopup succeeds cleanly and bounces OAuth tokens back to toolhub://auth#...
  */
 export async function startNativeGoogleLogin(): Promise<void> {
-  const bridgeUrl = `${getAuthBridgeBaseUrl()}/?apkAuth=1`;
+  const bridgeUrl = `${getAuthBridgeBaseUrl()}/?apkAuth=1&ts=${Date.now()}`;
   if (Capacitor.getPlatform() === 'android') {
     try {
       await LocalAuthServer.openExternalBrowser({ url: bridgeUrl });
