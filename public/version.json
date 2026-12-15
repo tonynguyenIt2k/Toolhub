@@ -1,0 +1,5 @@
+{
+  "version": "1.5.0",
+  "releasedAt": "2026-12-15T00:00:00.000Z",
+  "notes": "Hỗ trợ đóng gói ứng dụng Android (.APK), thông báo nhắc nhở tự nhiên (báo cáo khung giờ, báo cáo giao ca, việc cần hoàn thành) và tự động kiểm tra cập nhật phiên bản mới."
+}

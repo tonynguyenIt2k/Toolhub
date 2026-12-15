@@ -532,8 +532,8 @@ export function findDueReminder(
           return {
             id,
             kind: 'shift',
-            title: `Nhắc báo cáo nhập cũ ${item.label}`,
-            subtitle: `Khung ${item.timeStr} • Bấm sao chép để gửi ngay`,
+            title: `Bạn ơi báo cáo giao ca ${item.label} đi!`,
+            subtitle: `Khung ${item.timeStr} • Bấm sao chép để gửi báo cáo giao ca ngay`,
             shift: item.shift,
             reportText: text
           };
@@ -557,7 +557,7 @@ export function findDueReminder(
           return {
             id,
             kind: 'hourly',
-            title: `Đến giờ báo cáo khung ${slot}h`,
+            title: `Bạn ơi báo cáo khung giờ ${slot}h đi!`,
             subtitle: `HTKT: ${slotCounts.htktCount} • Nhập cũ: ${slotCounts.tradeInSuccessCount}/${slotCounts.tradeInVisitCount}`,
             slot,
             reportText: text

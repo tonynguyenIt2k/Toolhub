@@ -49,9 +49,11 @@ import { DashboardView } from './components/DashboardView';
 import { StudyScheduleView } from './components/StudyScheduleView';
 import { NotificationPopup } from './components/NotificationPopup';
 import { TaskReminderPopup } from './components/TaskReminderPopup';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { QuickAddModal } from './components/QuickAddModal';
+import { registerSW } from 'virtual:pwa-register';
 import { ParsedScheduleItem } from './utils/scheduleParser';
 import { ParsedStudyItem, STUDY_WEEKDAYS } from './utils/studyParser';
 import { ParsedPersonalEventItem, findEventConflicts } from './utils/eventHelpers';
@@ -72,9 +74,21 @@ import {
 import {
   playNotificationChime,
   playTaskReminderChime,
-  sendNativeOSNotification,
   updateAppBadge
 } from './utils/notificationSound';
+import {
+  initNativeNotifications,
+  requestUnifiedNotificationPermission,
+  sendImmediateNotification,
+  syncAndroidScheduledReminders
+} from './utils/nativeNotifications';
+import {
+  APP_VERSION,
+  AppUpdateInfo,
+  checkForAppUpdate,
+  getConfiguredGithubRepo,
+  saveConfiguredGithubRepo
+} from './utils/appUpdater';
 import {
   HOURLY_SLOTS,
   HourlySlot,
@@ -705,12 +719,13 @@ export default function App() {
           }
         }
         if (reminderConfig.browserNotifyEnabled) {
-          sendNativeOSNotification(
-            `Nhắc việc (${countdown.label}): ${top.task.title}`,
-            `Giờ thực hiện: ${top.task.dueTime || top.parsedTime.displayTime}. Mở ToolHub và xác nhận "Đang làm" để tắt nhắc.`,
-            `task_${top.ackKey}`,
-            () => setActiveTab('dashboard')
-          );
+          void sendImmediateNotification({
+            title: 'Có việc cần hoàn thành kìa!',
+            body: `${top.task.title} (${countdown.label} • ${top.task.dueTime || top.parsedTime.displayTime}). Mở ToolHub xác nhận "Đang làm" nhé!`,
+            tag: `task_${top.ackKey}`,
+            kind: 'task',
+            onClick: () => setActiveTab('dashboard')
+          });
         }
       }
     };
@@ -809,15 +824,16 @@ export default function App() {
           }
 
           if (reminderConfig.browserNotifyEnabled) {
-            sendNativeOSNotification(
-              due.title,
-              `${due.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
-              due.id,
-              () => {
+            void sendImmediateNotification({
+              title: due.title,
+              body: `${due.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
+              tag: due.id,
+              kind: due.kind,
+              onClick: () => {
                 setReportSubTab(due.kind);
                 setActiveTab('reports');
               }
-            );
+            });
           }
         }
       } else {
@@ -837,6 +853,94 @@ export default function App() {
     hapticEnabled,
     todayReportScope
   ]);
+
+  // --- Android Native Local Notifications & App Auto-Updater ---
+  const [githubRepo, setGithubRepo] = useState<string>(() => getConfiguredGithubRepo());
+  const [appUpdateInfo, setAppUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [pwaNeedRefresh, setPwaNeedRefresh] = useState(false);
+  const updateSwFnRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
+  const lastNotifiedVersionRef = useRef<string>('');
+
+  // Initialize Capacitor Android notification channel & tap navigation once
+  useEffect(() => {
+    void initNativeNotifications((kind) => {
+      if (kind === 'hourly' || kind === 'shift') {
+        setReportSubTab(kind);
+        setActiveTab('reports');
+      } else if (kind === 'task') {
+        setActiveTab('dashboard');
+      } else if (kind === 'update') {
+        setActiveTab('settings');
+      }
+    });
+  }, []);
+
+  // Sync background scheduled Android notifications whenever schedule/tasks/config change
+  useEffect(() => {
+    const allowedSlots = todayReportScope.hasScheduleToday
+      ? todayReportScope.slots
+      : HOURLY_SLOTS;
+    const allowedShifts = todayReportScope.hasScheduleToday
+      ? todayReportScope.shifts
+      : (['morning', 'afternoon'] as const);
+
+    void syncAndroidScheduledReminders({
+      reminderConfig,
+      allowedSlots,
+      allowedShifts,
+      handledReminderIds,
+      tasks,
+      inProgressTaskKeys
+    });
+  }, [reminderConfig, todayReportScope, handledReminderIds, tasks, inProgressTaskKeys]);
+
+  // Register PWA Service Worker update prompt
+  useEffect(() => {
+    try {
+      const updateSW = registerSW({
+        immediate: true,
+        onNeedRefresh() {
+          setPwaNeedRefresh(true);
+          setUpdateBannerDismissed(false);
+        }
+      });
+      updateSwFnRef.current = updateSW;
+    } catch {
+      // Ignore in restricted environments
+    }
+  }, []);
+
+  // Auto-check GitHub Releases / version.json on launch and every 30 minutes
+  useEffect(() => {
+    let active = true;
+    const runCheck = async () => {
+      const info = await checkForAppUpdate(githubRepo);
+      if (!active) return;
+      setAppUpdateInfo(info);
+      if (info.hasUpdate) {
+        setUpdateBannerDismissed(false);
+        if (lastNotifiedVersionRef.current !== info.latestVersion) {
+          lastNotifiedVersionRef.current = info.latestVersion;
+          void sendImmediateNotification({
+            title: `ToolHub có phiên bản mới v${info.latestVersion}!`,
+            body: 'Mở ứng dụng để tải bản cập nhật mới nhất ngay nhé.',
+            tag: `app_update_${info.latestVersion}`,
+            kind: 'update',
+            onClick: () => setActiveTab('settings')
+          });
+        }
+      }
+    };
+
+    void runCheck();
+    const timer = window.setInterval(runCheck, 30 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [githubRepo]);
 
   // Toast
   const [toastMessage, setToastMessage] = useState('');
@@ -2795,9 +2899,13 @@ export default function App() {
     }
   };
 
-  const handleTestReminder = (kind: 'hourly' | 'shift') => {
+  const handleTestReminder = (kind: 'hourly' | 'shift' | 'task') => {
     if (reminderConfig.soundEnabled) {
-      playNotificationChime();
+      if (kind === 'task') {
+        playTaskReminderChime();
+      } else {
+        playNotificationChime();
+      }
     }
     if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
@@ -2807,13 +2915,27 @@ export default function App() {
       }
     }
 
+    if (kind === 'task') {
+      const sampleTitle =
+        tasks.find((t) => !t.completed)?.title || 'Kiểm tra máy & bàn giao cho khách';
+      showToast(`Có việc cần hoàn thành kìa: ${sampleTitle}`);
+      void sendImmediateNotification({
+        title: 'Có việc cần hoàn thành kìa!',
+        body: `${sampleTitle} — Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`,
+        tag: `test_task_${Date.now()}`,
+        kind: 'task',
+        onClick: () => setActiveTab('dashboard')
+      });
+      return;
+    }
+
     let nextReminder: ActiveReminder;
     if (kind === 'hourly') {
       const text = formatHourlyReport(hourlyData);
       nextReminder = {
         id: `test_hourly_${Date.now()}`,
         kind: 'hourly',
-        title: `Đến giờ báo cáo khung ${hourlyData.slot}h`,
+        title: `Bạn ơi báo cáo khung giờ ${hourlyData.slot}h đi!`,
         subtitle: `HTKT: ${hourlyData.htktCount} • Nhập cũ: ${hourlyData.tradeInSuccessCount}/${hourlyData.tradeInVisitCount}`,
         slot: hourlyData.slot,
         reportText: text
@@ -2823,7 +2945,7 @@ export default function App() {
       nextReminder = {
         id: `test_shift_${Date.now()}`,
         kind: 'shift',
-        title: `Nhắc báo cáo nhập cũ ${shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'}`,
+        title: `Bạn ơi báo cáo giao ca ${shiftData.shift === 'morning' ? 'ca sáng' : 'ca chiều'} đi!`,
         subtitle: `Ngày ${shiftData.dateStr || getTodayShortDate()} ${shiftData.storeCode} • Bấm sao chép gửi ngay`,
         shift: shiftData.shift,
         reportText: text
@@ -2833,33 +2955,63 @@ export default function App() {
     setActiveReminder(nextReminder);
 
     if (reminderConfig.browserNotifyEnabled) {
-      sendNativeOSNotification(
-        nextReminder.title,
-        `${nextReminder.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
-        nextReminder.id,
-        () => {
+      void sendImmediateNotification({
+        title: nextReminder.title,
+        body: `${nextReminder.subtitle}\nBấm để mở ToolHub và sao chép ngay.`,
+        tag: nextReminder.id,
+        kind: nextReminder.kind,
+        onClick: () => {
           setReportSubTab(nextReminder.kind);
           setActiveTab('reports');
         }
-      );
+      });
     }
   };
 
   const handleRequestBrowserNotify = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      showToast('Trình duyệt không hỗ trợ thông báo hệ thống.');
-      return;
+    const res = await requestUnifiedNotificationPermission();
+    if (res === 'granted') {
+      setReminderConfig((prev) => ({ ...prev, browserNotifyEnabled: true }));
+      showToast('Đã bật thông báo hệ thống cho ToolHub');
+    } else if (res === 'unsupported') {
+      showToast('Thiết bị/trình duyệt hiện tại không hỗ trợ thông báo hệ thống.');
+    } else {
+      showToast('Bạn chưa cấp quyền thông báo. Hãy bật trong cài đặt ứng dụng.');
     }
+  };
+
+  const handleSaveGithubRepo = (rawRepo: string) => {
+    const cleaned = saveConfiguredGithubRepo(rawRepo);
+    setGithubRepo(cleaned);
+    showToast(
+      cleaned
+        ? `Đã lưu kho GitHub: ${cleaned}`
+        : 'Đã xóa cấu hình kho GitHub'
+    );
+  };
+
+  const handleManualCheckUpdate = async (overrideRepo?: string) => {
+    setIsCheckingUpdate(true);
     try {
-      const perm = await Notification.requestPermission();
-      if (perm === 'granted') {
-        setReminderConfig((prev) => ({ ...prev, browserNotifyEnabled: true }));
-        showToast('Đã bật thông báo nhắc nhở trình duyệt');
+      const targetRepo = overrideRepo !== undefined ? overrideRepo : githubRepo;
+      const info = await checkForAppUpdate(targetRepo);
+      setAppUpdateInfo(info);
+      if (info.hasUpdate) {
+        setUpdateBannerDismissed(false);
+        showToast(`Đã có phiên bản mới v${info.latestVersion}!`);
       } else {
-        showToast('Bạn chưa cấp quyền thông báo trình duyệt.');
+        showToast(`Bạn đang dùng phiên bản mới nhất (v${APP_VERSION})`);
       }
-    } catch {
-      showToast('Không thể yêu cầu quyền thông báo.');
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyPwaUpdate = () => {
+    if (updateSwFnRef.current) {
+      void updateSwFnRef.current(true);
+    } else {
+      window.location.reload();
     }
   };
 
@@ -3227,6 +3379,16 @@ export default function App() {
           onCompleteTask={handleCompleteTaskFromReminder}
           onOpenTasks={() => setActiveTab('dashboard')}
         />
+
+        {/* In-App Update Notification Banner (GitHub Release APK & PWA Service Worker) */}
+        {!updateBannerDismissed && (
+          <AppUpdateBanner
+            updateInfo={appUpdateInfo}
+            pwaNeedRefresh={pwaNeedRefresh}
+            onApplyPwaUpdate={handleApplyPwaUpdate}
+            onDismiss={() => setUpdateBannerDismissed(true)}
+          />
+        )}
 
         {/* Main Content — Full Widescreen Canvas */}
         <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 md:pt-6 pb-[96px] md:pb-10 flex flex-col gap-5">
@@ -3728,6 +3890,16 @@ export default function App() {
             eventsCount={personalEvents.length}
             toolsCount={tools.length}
             onRequestClearAll={requestClearAllTools}
+            githubRepo={githubRepo}
+            onSaveGithubRepo={handleSaveGithubRepo}
+            appUpdateInfo={appUpdateInfo}
+            isCheckingUpdate={isCheckingUpdate}
+            pwaNeedRefresh={pwaNeedRefresh}
+            onCheckUpdate={handleManualCheckUpdate}
+            onApplyPwaUpdate={handleApplyPwaUpdate}
+            browserNotifyEnabled={reminderConfig.browserNotifyEnabled}
+            onRequestNotificationPermission={handleRequestBrowserNotify}
+            onTestNotification={handleTestReminder}
           />
         )}
       </main>

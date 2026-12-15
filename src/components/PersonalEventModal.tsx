@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   PersonalEvent,
   PersonalEventCategory,
@@ -172,7 +173,7 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
     onClose();
   };
 
-  return (
+  const modalContent = (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
         aria-hidden="true"
@@ -443,4 +444,6 @@ export const PersonalEventModal: React.FC<PersonalEventModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

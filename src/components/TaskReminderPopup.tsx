@@ -83,8 +83,8 @@ export const TaskReminderPopup: React.FC<TaskReminderPopupProps> = ({
           {/* Task Info */}
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-semibold text-light-primary dark:text-dark-primary truncate">
-                Nhắc việc cần làm
+              <span className="text-[12px] font-semibold text-light-primary dark:text-dark-primary truncate">
+                Có việc cần hoàn thành kìa!
               </span>
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold tabular-nums shrink-0 ${toneBadgeClass}`}

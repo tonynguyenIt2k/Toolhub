@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -109,8 +110,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       )}
 
       {/* Install Guide Modal */}
-      {showGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {showGuide &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             aria-hidden="true"
             onClick={() => setShowGuide(false)}
@@ -197,7 +200,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               Đã hiểu
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

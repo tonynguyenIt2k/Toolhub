@@ -7,6 +7,8 @@ import {
   DEFAULT_BACKGROUND_CONFIG,
   compressWallpaperImage
 } from '../utils/backgroundPresets';
+import { APP_VERSION, AppUpdateInfo } from '../utils/appUpdater';
+import { getAppRuntimeLabel } from '../utils/nativeNotifications';
 
 interface SettingsViewProps {
   currentUser: User | null;
@@ -31,6 +33,16 @@ interface SettingsViewProps {
   eventsCount: number;
   toolsCount: number;
   onRequestClearAll: () => void;
+  githubRepo?: string;
+  onSaveGithubRepo?: (repo: string) => void;
+  appUpdateInfo?: AppUpdateInfo | null;
+  isCheckingUpdate?: boolean;
+  pwaNeedRefresh?: boolean;
+  onCheckUpdate?: (overrideRepo?: string) => void;
+  onApplyPwaUpdate?: () => void;
+  browserNotifyEnabled?: boolean;
+  onRequestNotificationPermission?: () => void;
+  onTestNotification?: (kind: 'hourly' | 'shift' | 'task') => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -55,11 +67,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   studyCount,
   eventsCount,
   toolsCount,
-  onRequestClearAll
+  onRequestClearAll,
+  githubRepo = '',
+  onSaveGithubRepo,
+  appUpdateInfo = null,
+  isCheckingUpdate = false,
+  pwaNeedRefresh = false,
+  onCheckUpdate,
+  onApplyPwaUpdate,
+  browserNotifyEnabled = false,
+  onRequestNotificationPermission,
+  onTestNotification
 }) => {
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [repoInput, setRepoInput] = useState(githubRepo);
+  const [showApkGuide, setShowApkGuide] = useState(false);
+  const runtimeLabel = getAppRuntimeLabel();
 
   const handleSelectCustomWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -708,8 +733,200 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Phiên bản ứng dụng
             </span>
             <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-              v1.4.2 • PWA
+              v{APP_VERSION} • {runtimeLabel}
             </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Group 3: Ứng dụng Android (.APK), Thông báo & Tự động cập nhật */}
+      <section aria-labelledby="android-update-heading" className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="android-update-heading"
+            className="text-[13px] font-semibold tracking-[-0.1px] text-light-on-surface dark:text-dark-on-surface"
+          >
+            Ứng dụng Android (.APK) &amp; Cập nhật
+          </h2>
+          <span className="font-mono text-[11.5px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF] tabular-nums">
+            v{APP_VERSION}
+          </span>
+        </div>
+
+        <div className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3.5">
+          {/* Update Status & Check Button */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                {appUpdateInfo?.hasUpdate
+                  ? `Có bản mới v${appUpdateInfo.latestVersion} sẵn sàng!`
+                  : pwaNeedRefresh
+                  ? 'Có bản cập nhật giao diện mới'
+                  : 'Kiểm tra cập nhật từ GitHub Releases'}
+              </p>
+              <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                {githubRepo
+                  ? `Đang theo dõi kho: ${githubRepo}`
+                  : 'Nhập tên kho GitHub (VD: ten-ban/toolhub) để tự động báo khi có APK mới.'}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {appUpdateInfo?.hasUpdate && appUpdateInfo.downloadUrl ? (
+                <a
+                  href={appUpdateInfo.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    download
+                  </span>
+                  <span>Tải APK v{appUpdateInfo.latestVersion}</span>
+                </a>
+              ) : pwaNeedRefresh && onApplyPwaUpdate ? (
+                <button
+                  type="button"
+                  onClick={onApplyPwaUpdate}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-semibold hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    refresh
+                  </span>
+                  <span>Cập nhật ngay</span>
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                disabled={isCheckingUpdate}
+                onClick={() => onCheckUpdate?.(repoInput)}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-[#EEF4FF] hover:bg-[#E0ECFF] text-[#2563EB] border border-[#D4E4FF] dark:bg-[#1C2D4A] dark:hover:bg-[#243A5E] dark:text-[#93C5FD] dark:border-[#60A5FA]/25 text-[12px] font-semibold disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {isCheckingUpdate ? 'sync' : 'system_update'}
+                </span>
+                <span>{isCheckingUpdate ? 'Đang kiểm tra...' : 'Kiểm tra mới'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* GitHub Repository Input */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSaveGithubRepo?.(repoInput);
+              if (repoInput.trim()) {
+                onCheckUpdate?.(repoInput);
+              }
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={repoInput}
+              onChange={(e) => setRepoInput(e.target.value)}
+              placeholder="GitHub repo (VD: hungboa/toolhub)"
+              className="flex-1 min-w-0 bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-1.5 font-mono text-[12.5px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="h-8 px-3 rounded-[10px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface text-[12px] font-semibold hover:opacity-90 shrink-0 cursor-pointer"
+            >
+              Lưu repo
+            </button>
+          </form>
+
+          {/* Native / System Notification Controls & 3 Friendly Tests */}
+          <div className="pt-3 border-t border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Thông báo nhắc tự động (Android &amp; PWA)
+                </p>
+                <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Nhắc báo cáo khung giờ, báo cáo giao ca và việc cần hoàn thành (trước 2 phút)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRequestNotificationPermission?.()}
+                className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] text-[12px] font-semibold border transition-colors cursor-pointer ${
+                  browserNotifyEnabled
+                    ? 'bg-sync-green/12 text-sync-green border-sync-green/30'
+                    : 'bg-[#EEF4FF] text-[#2563EB] border-[#D4E4FF] dark:bg-[#1C2D4A] dark:text-[#93C5FD] dark:border-[#60A5FA]/25'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {browserNotifyEnabled ? 'notifications_active' : 'notifications'}
+                </span>
+                <span>{browserNotifyEnabled ? 'Đã bật thông báo' : 'Cấp quyền thông báo'}</span>
+              </button>
+            </div>
+
+            {onTestNotification && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1">
+                  Thử chuông:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onTestNotification('hourly')}
+                  className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
+                >
+                  Báo cáo khung giờ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTestNotification('shift')}
+                  className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
+                >
+                  Báo cáo giao ca
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTestNotification('task')}
+                  className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
+                >
+                  Việc cần hoàn thành
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Expandable GitHub Auto-APK Guide */}
+          <div className="pt-2 border-t border-light-outline-variant/80 dark:border-dark-outline-variant/80">
+            <button
+              type="button"
+              onClick={() => setShowApkGuide((prev) => !prev)}
+              className="w-full flex items-center justify-between text-[12px] font-semibold text-[#0B57D0] dark:text-[#8EC0FF] cursor-pointer"
+            >
+              <span>Hướng dẫn tự động đẩy Git &amp; xuất file .APK</span>
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                {showApkGuide ? 'expand_less' : 'expand_more'}
+              </span>
+            </button>
+
+            {showApkGuide && (
+              <ol className="mt-2.5 space-y-1.5 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed list-decimal pl-4">
+                <li>
+                  Tải mã nguồn dự án và đẩy lên kho GitHub của bạn (workflow GitHub Actions đã được cài sẵn).
+                </li>
+                <li>
+                  Mỗi khi sửa code, chỉ cần chạy lệnh{' '}
+                  <code className="px-1.5 py-0.5 rounded bg-light-background dark:bg-dark-background font-mono text-[11.5px] text-light-on-surface dark:text-dark-on-surface">
+                    npm run release
+                  </code>{' '}
+                  để tự động tăng phiên bản, commit và đẩy lên GitHub.
+                </li>
+                <li>
+                  GitHub Actions sẽ tự động biên dịch file <strong className="text-light-on-surface dark:text-dark-on-surface">ToolHub-vX.Y.Z.apk</strong> và tạo bản Release mới.
+                </li>
+                <li>
+                  Điện thoại cài bản APK sẽ tự động hiện thông báo có phiên bản mới để bấm tải về và cài đè ngay.
+                </li>
+              </ol>
+            )}
           </div>
         </div>
       </section>

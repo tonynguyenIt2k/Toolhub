@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ScheduleEntry, StudyEntry } from '../types';
 import { WEEKDAY_DISPLAY } from '../utils/scheduleParser';
 import { STUDY_SESSION_SHORT, formatStudyTimeRange } from '../utils/studyParser';
@@ -65,7 +66,7 @@ export const PastePersonalEventsModal: React.FC<PastePersonalEventsModalProps> =
     onClose();
   };
 
-  return (
+  const modalContent = (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
         aria-hidden="true"
@@ -269,4 +270,6 @@ export const PastePersonalEventsModal: React.FC<PastePersonalEventsModalProps> =
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
