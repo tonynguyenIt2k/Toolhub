@@ -11,9 +11,16 @@ import {
   type Auth
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import firebaseConfig from '../firebase-applet-config.json';
+
+interface LocalAuthServerNativePlugin {
+  startAndOpenAuth(): Promise<{ url: string; port: number }>;
+  stopAuthServer(): Promise<void>;
+}
+
+const LocalAuthServer = registerPlugin<LocalAuthServerNativePlugin>('LocalAuthServer');
 
 const app = initializeApp(firebaseConfig);
 
@@ -120,10 +127,20 @@ export async function loginWithGoogle() {
 
 /**
  * Inside Capacitor Android APK, Google blocks OAuth inside WebView (403 disallowed_useragent).
- * Open the authorized ToolHub web app in Chrome Custom Tabs with ?apkAuth=1,
- * which completes Google Sign-In in real Chrome and bounces tokens back via toolhub://auth#...
+ * Spin up our built-in Android loopback server at http://localhost:<port>/?apkAuth=1 and open it
+ * in Chrome. Because localhost is authorized in Firebase by default and served directly from APK
+ * assets, it loads instantly without any external server or 404 errors, then bounces tokens back
+ * to toolhub://auth#...
  */
 export async function startNativeGoogleLogin(): Promise<void> {
+  if (Capacitor.getPlatform() === 'android') {
+    try {
+      await LocalAuthServer.startAndOpenAuth();
+      return;
+    } catch {
+      // Fallback to hosted bridge URL if plugin unavailable
+    }
+  }
   const bridgeUrl = `${getAuthBridgeBaseUrl()}/?apkAuth=1`;
   await Browser.open({
     url: bridgeUrl,
@@ -154,6 +171,11 @@ export async function completeNativeGoogleSignInFromUrl(deepLinkUrl: string) {
     await Browser.close();
   } catch {
     // ignore if browser already closed
+  }
+  try {
+    await LocalAuthServer.stopAuthServer();
+  } catch {
+    // ignore
   }
 
   if (authError) {

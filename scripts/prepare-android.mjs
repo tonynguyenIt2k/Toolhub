@@ -557,9 +557,224 @@ public class AppUpdatePlugin extends Plugin {
 }
 `;
 
+  const localAuthServerPluginCode = `package ${pkgName};
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.AssetManager;
+import android.net.Uri;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@CapacitorPlugin(name = "LocalAuthServer")
+public class LocalAuthServerPlugin extends Plugin {
+    private ServerSocket serverSocket;
+    private ExecutorService acceptExecutor;
+    private ExecutorService clientExecutor;
+    private volatile boolean running = false;
+
+    @PluginMethod
+    public void startAndOpenAuth(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Android context unavailable");
+            return;
+        }
+
+        try {
+            stopServerInternal();
+
+            serverSocket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            final int port = serverSocket.getLocalPort();
+            running = true;
+
+            final AssetManager assets = ctx.getAssets();
+            acceptExecutor = Executors.newSingleThreadExecutor();
+            clientExecutor = Executors.newCachedThreadPool();
+
+            acceptExecutor.execute(() -> {
+                while (running && serverSocket != null && !serverSocket.isClosed()) {
+                    try {
+                        Socket client = serverSocket.accept();
+                        if (clientExecutor != null && !clientExecutor.isShutdown()) {
+                            clientExecutor.execute(() -> handleClient(client, assets));
+                        } else {
+                            client.close();
+                        }
+                    } catch (IOException ignored) {
+                        break;
+                    }
+                }
+            });
+
+            String authUrl = "http://localhost:" + port + "/?apkAuth=1";
+            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+            browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            browserIntent.setPackage("com.android.chrome");
+            try {
+                ctx.startActivity(browserIntent);
+            } catch (Exception e) {
+                browserIntent.setPackage(null);
+                ctx.startActivity(browserIntent);
+            }
+
+            JSObject res = new JSObject();
+            res.put("url", authUrl);
+            res.put("port", port);
+            call.resolve(res);
+        } catch (Exception e) {
+            stopServerInternal();
+            call.reject("Failed to start local auth server: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void stopAuthServer(PluginCall call) {
+        stopServerInternal();
+        call.resolve();
+    }
+
+    private void handleClient(Socket socket, AssetManager assets) {
+        try (Socket s = socket) {
+            s.setSoTimeout(10000);
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)
+            );
+            String requestLine = reader.readLine();
+            if (requestLine == null || requestLine.isEmpty()) return;
+
+            String[] parts = requestLine.split(" ");
+            if (parts.length < 2) return;
+            String method = parts[0];
+            String rawTarget = parts[1];
+
+            // Drain HTTP headers
+            String line;
+            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                // consume headers
+            }
+
+            int qIdx = rawTarget.indexOf('?');
+            String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
+            if (path.isEmpty() || "/".equals(path)) {
+                path = "/index.html";
+            }
+
+            if (path.contains("..") || path.contains("\\\\")) {
+                writeResponse(s.getOutputStream(), "403 Forbidden", "text/plain", "Forbidden".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            String assetPath = "public" + (path.startsWith("/") ? path : "/" + path);
+            byte[] body = readAsset(assets, assetPath);
+            if (body == null && !path.contains(".")) {
+                assetPath = "public/index.html";
+                body = readAsset(assets, assetPath);
+            }
+
+            if (body == null) {
+                writeResponse(s.getOutputStream(), "404 Not Found", "text/plain", "Not Found".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            if ("HEAD".equalsIgnoreCase(method)) {
+                writeResponse(s.getOutputStream(), "200 OK", guessMimeType(assetPath), new byte[0]);
+            } else {
+                writeResponse(s.getOutputStream(), "200 OK", guessMimeType(assetPath), body);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private byte[] readAsset(AssetManager assets, String assetPath) {
+        try (InputStream is = assets.open(assetPath);
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[16384];
+            int len;
+            while ((len = is.read(buf)) != -1) {
+                baos.write(buf, 0, len);
+            }
+            return baos.toByteArray();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private String guessMimeType(String path) {
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".html")) return "text/html; charset=utf-8";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript; charset=utf-8";
+        if (lower.endsWith(".css")) return "text/css; charset=utf-8";
+        if (lower.endsWith(".json") || lower.endsWith(".webmanifest")) return "application/json; charset=utf-8";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        return "application/octet-stream";
+    }
+
+    private void writeResponse(OutputStream out, String status, String contentType, byte[] body) throws IOException {
+        String headers = "HTTP/1.1 " + status + "\\r\\n"
+                + "Content-Type: " + contentType + "\\r\\n"
+                + "Content-Length: " + body.length + "\\r\\n"
+                + "Cache-Control: no-store\\r\\n"
+                + "Cross-Origin-Opener-Policy: same-origin-allow-popups\\r\\n"
+                + "Connection: close\\r\\n\\r\\n";
+        out.write(headers.getBytes(StandardCharsets.UTF_8));
+        if (body.length > 0) {
+            out.write(body);
+        }
+        out.flush();
+    }
+
+    private synchronized void stopServerInternal() {
+        running = false;
+        if (serverSocket != null) {
+            try {
+                serverSocket.close();
+            } catch (Exception ignored) {
+            }
+            serverSocket = null;
+        }
+        if (acceptExecutor != null) {
+            acceptExecutor.shutdownNow();
+            acceptExecutor = null;
+        }
+        if (clientExecutor != null) {
+            clientExecutor.shutdownNow();
+            clientExecutor = null;
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        stopServerInternal();
+        super.handleOnDestroy();
+    }
+}
+`;
+
   fs.writeFileSync(path.join(pkgDir, 'VoiceAlarmReceiver.java'), receiverCode, 'utf-8');
   fs.writeFileSync(path.join(pkgDir, 'VoiceAlertPlugin.java'), pluginCode, 'utf-8');
   fs.writeFileSync(path.join(pkgDir, 'AppUpdatePlugin.java'), appUpdatePluginCode, 'utf-8');
+  fs.writeFileSync(path.join(pkgDir, 'LocalAuthServerPlugin.java'), localAuthServerPluginCode, 'utf-8');
 
   const mainActivityCode = `package ${pkgName};
 
@@ -578,6 +793,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(VoiceAlertPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(LocalAuthServerPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(
                 this,
@@ -600,7 +816,7 @@ public class MainActivity extends BridgeActivity {
 `;
 
   fs.writeFileSync(mainActivityPath, mainActivityCode, 'utf-8');
-  console.log(`Updated ${mainActivityPath} with VoiceAlertPlugin, AppUpdatePlugin & native status bar insets (package ${pkgName}).`);
+  console.log(`Updated ${mainActivityPath} with VoiceAlertPlugin, AppUpdatePlugin, LocalAuthServerPlugin & native status bar insets (package ${pkgName}).`);
 }
 
 function patchGradleVersion(versionStr) {
@@ -660,7 +876,7 @@ async function generateAndroidIcons() {
 
 async function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
-  const versionStr = pkg.version || '1.5.2';
+  const versionStr = pkg.version || '1.5.3';
   patchManifest();
   installNativeVoiceAlertPlugin();
   patchGradleVersion(versionStr);
