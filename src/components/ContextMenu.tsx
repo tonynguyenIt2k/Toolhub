@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { ToolItem } from '../types';
+import { CLOSE_ROW_MENUS_EVENT } from './SwipeableRow';
 
 interface ContextMenuProps {
   tool: ToolItem | null;
@@ -31,6 +32,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   useEffect(() => {
     if (!tool || !position) return;
 
+    window.dispatchEvent(new CustomEvent(CLOSE_ROW_MENUS_EVENT, { detail: 'tool_context_menu' }));
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -40,15 +43,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         onClose();
       }
     };
+    const handleOtherMenuOpen = (e: Event) => {
+      const custom = e as CustomEvent<string | undefined>;
+      if (custom.detail !== 'tool_context_menu') {
+        onClose();
+      }
+    };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener(CLOSE_ROW_MENUS_EVENT, handleOtherMenuOpen);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener(CLOSE_ROW_MENUS_EVENT, handleOtherMenuOpen);
     };
   }, [tool, position, onClose]);
 

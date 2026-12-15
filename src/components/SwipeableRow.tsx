@@ -1,4 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+export interface RowContextMenuItem {
+  label: string;
+  icon: string;
+  iconClassName?: string;
+  onClick: () => void;
+  dividerAfter?: boolean;
+}
+
+export const CLOSE_ROW_MENUS_EVENT = 'toolhub-close-row-menus';
 
 interface SwipeableRowProps {
   rowId: string;
@@ -8,6 +19,12 @@ interface SwipeableRowProps {
   onDelete: () => void;
   editLabel?: string;
   deleteLabel?: string;
+  /** Header title displayed at top of the right-click context menu */
+  menuTitle?: string;
+  /** Full delete label shown inside the right-click context menu (e.g. "Xóa công việc") */
+  menuDeleteLabel?: string;
+  /** Optional additional actions rendered above Edit/Delete in the right-click context menu */
+  extraMenuItems?: RowContextMenuItem[];
   onHaptic?: () => void;
   /** Multi-select mode triggered by long-press */
   selectionMode?: boolean;
@@ -37,6 +54,9 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   onDelete,
   editLabel = 'Sửa',
   deleteLabel = 'Xóa',
+  menuTitle,
+  menuDeleteLabel,
+  extraMenuItems,
   onHaptic,
   selectionMode = false,
   isSelected = false,
@@ -53,13 +73,19 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
 
   const [dragOffset, setDragOffset] = useState<number>(isSwipedOpen && !selectionMode ? -maxOffset : 0);
   const [isDragging, setIsDragging] = useState(false);
+  const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
 
+  const menuRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; initialOffset: number } | null>(null);
   const mouseStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipeLockedRef = useRef<'horizontal' | 'vertical' | null>(null);
   const suppressNextClickRef = useRef(false);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+
+  const closeContextMenu = useCallback(() => {
+    setContextMenuPos(null);
+  }, []);
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
@@ -75,6 +101,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   useEffect(() => {
     if (selectionMode) {
       clearLongPressTimer();
+      setContextMenuPos(null);
       setIsDragging(false);
       setDragOffset(0);
       return;
@@ -84,6 +111,38 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     }
   }, [isSwipedOpen, isDragging, maxOffset, selectionMode]);
 
+  useEffect(() => {
+    if (!contextMenuPos) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeContextMenu();
+    };
+    const handleScroll = () => closeContextMenu();
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        closeContextMenu();
+      }
+    };
+    const handleOtherMenuOpen = (e: Event) => {
+      const custom = e as CustomEvent<string | undefined>;
+      if (custom.detail !== rowId) {
+        closeContextMenu();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener(CLOSE_ROW_MENUS_EVENT, handleOtherMenuOpen);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener(CLOSE_ROW_MENUS_EVENT, handleOtherMenuOpen);
+    };
+  }, [contextMenuPos, closeContextMenu, rowId]);
+
   const startLongPressTimer = () => {
     if (!onLongPress || selectionMode) return;
     clearLongPressTimer();
@@ -92,6 +151,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
       longPressTimerRef.current = null;
       longPressTriggeredRef.current = true;
       suppressNextClickRef.current = true;
+      setContextMenuPos(null);
       setIsDragging(false);
       setDragOffset(0);
       onSwipeOpenChange(null);
@@ -198,9 +258,20 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
+    if (selectionMode) {
+      e.preventDefault();
+      return;
+    }
     if (onLongPress && (longPressTriggeredRef.current || longPressTimerRef.current !== null)) {
       e.preventDefault();
+      return;
     }
+    e.preventDefault();
+    e.stopPropagation();
+    clearLongPressTimer();
+    onSwipeOpenChange(null);
+    window.dispatchEvent(new CustomEvent(CLOSE_ROW_MENUS_EVENT, { detail: rowId }));
+    setContextMenuPos({ x: e.clientX, y: e.clientY });
   };
 
   const handleClickCapture = (e: React.MouseEvent) => {
@@ -223,6 +294,132 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
       e.stopPropagation();
       onSwipeOpenChange(null);
     }
+  };
+
+  const renderContextMenu = () => {
+    if (!contextMenuPos || typeof document === 'undefined') return null;
+
+    const extras = extraMenuItems ?? [];
+    const itemCount =
+      (menuTitle ? 1 : 0) +
+      extras.length +
+      (onLongPress ? 1 : 0) +
+      (onEdit ? 1 : 0) +
+      1;
+    const menuWidth = 216;
+    const estimatedHeight = Math.max(120, itemCount * 40 + 28);
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+
+    const left = Math.min(Math.max(8, contextMenuPos.x), vw - menuWidth - 8);
+    const top = Math.min(Math.max(8, contextMenuPos.y), vh - estimatedHeight - 8);
+
+    return createPortal(
+      <div
+        ref={menuRef}
+        role="menu"
+        aria-label={menuTitle ? `Tùy chọn cho ${menuTitle}` : 'Tùy chọn mục'}
+        style={{ top, left }}
+        className="soft-glass-modal fixed z-[90] w-[216px] rounded-[18px] p-1.5 flex flex-col gap-0.5 animate-fade-in"
+      >
+        {menuTitle && (
+          <div className="px-2.5 py-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant mb-0.5">
+            <p className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+              {menuTitle}
+            </p>
+          </div>
+        )}
+
+        {extras.map((item, idx) => (
+          <React.Fragment key={`${item.label}_${idx}`}>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onHaptic?.();
+                closeContextMenu();
+                item.onClick();
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"
+            >
+              <span
+                className={`material-symbols-outlined text-[17px] ${
+                  item.iconClassName || 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+                aria-hidden="true"
+              >
+                {item.icon}
+              </span>
+              <span className="truncate">{item.label}</span>
+            </button>
+            {item.dividerAfter && (
+              <div className="my-0.5 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+            )}
+          </React.Fragment>
+        ))}
+
+        {onEdit && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onHaptic?.();
+              closeContextMenu();
+              onEdit();
+            }}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"
+          >
+            <span
+              className="material-symbols-outlined text-[17px] text-edit-blue dark:text-dark-primary"
+              aria-hidden="true"
+            >
+              edit
+            </span>
+            <span>Chỉnh sửa</span>
+          </button>
+        )}
+
+        {onLongPress && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onHaptic?.();
+              closeContextMenu();
+              onLongPress();
+            }}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"
+          >
+            <span
+              className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant"
+              aria-hidden="true"
+            >
+              checklist
+            </span>
+            <span>Chọn nhiều mục</span>
+          </button>
+        )}
+
+        <div className="my-0.5 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onHaptic?.();
+            closeContextMenu();
+            onDelete();
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-delete-red hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-left cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+            delete
+          </span>
+          <span>{menuDeleteLabel || deleteLabel}</span>
+        </button>
+      </div>,
+      document.body
+    );
   };
 
   const Wrapper = as;
@@ -347,6 +544,8 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
           {children}
         </div>
       </div>
+
+      {renderContextMenu()}
     </Wrapper>
   );
 };

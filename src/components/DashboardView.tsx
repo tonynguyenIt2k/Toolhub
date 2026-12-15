@@ -1106,6 +1106,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onSwipeOpenChange={setSwipedRowId}
                   onEdit={() => openEditTaskModal(task)}
                   onDelete={() => onDeleteTask(task.id)}
+                  menuTitle={task.title}
+                  menuDeleteLabel="Xóa công việc"
+                  extraMenuItems={[
+                    {
+                      label: task.completed ? 'Bỏ đánh dấu hoàn thành' : 'Đánh dấu hoàn thành',
+                      icon: task.completed ? 'undo' : 'check_circle',
+                      iconClassName: task.completed
+                        ? 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                        : 'text-sync-green',
+                      onClick: () => onToggleTask(task.id),
+                      dividerAfter: true
+                    }
+                  ]}
                   onHaptic={onHaptic}
                   selectionMode={isSelectingTasks}
                   isSelected={selectedTaskSet.has(task.id)}
@@ -1215,32 +1228,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </button>
                       </div>
                     )}
-                  </div>
-
-                  <div className="hidden md:flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
-                    <button
-                      type="button"
-                      onClick={() => openEditTaskModal(task)}
-                      aria-label={`Sửa việc ${task.title}`}
-                      className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                        edit
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onHaptic();
-                        onDeleteTask(task.id);
-                      }}
-                      aria-label={`Xóa việc ${task.title}`}
-                      className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                        delete
-                      </span>
-                    </button>
                   </div>
                 </SwipeableRow>
                 );
@@ -1370,6 +1357,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onSwipeOpenChange={setSwipedRowId}
                     onEdit={() => openManualShiftModal(entry)}
                     onDelete={() => onDeleteSchedule(entry.id)}
+                    menuTitle={`${entry.dayLabel}${entry.dateStr ? ` (${entry.dateStr})` : ''} · ${entry.shiftName}`}
+                    menuDeleteLabel="Xóa ca làm việc"
                     onHaptic={onHaptic}
                     selectionMode={isSelectingSchedules}
                     isSelected={selectedScheduleSet.has(entry.id)}
@@ -1433,32 +1422,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                           )}
                         </div>
-                      </div>
-
-                      <div className="hidden md:flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => openManualShiftModal(entry)}
-                          aria-label={`Sửa lịch ${entry.dayLabel}`}
-                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface dark:hover:bg-dark-surface cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            edit
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onHaptic();
-                            onDeleteSchedule(entry.id);
-                          }}
-                          aria-label={`Xóa lịch ${entry.dayLabel}`}
-                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface dark:hover:bg-dark-surface cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            delete
-                          </span>
-                        </button>
                       </div>
                     </div>
 
@@ -1698,6 +1661,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onSwipeOpenChange={setSwipedRowId}
                       onEdit={() => openEditEventModal(ev)}
                       onDelete={() => onDeletePersonalEvent(ev.id)}
+                      menuTitle={ev.title}
+                      menuDeleteLabel="Xóa sự kiện"
                       onHaptic={onHaptic}
                       selectionMode={isSelectingEvents}
                       isSelected={selectedEventSet.has(ev.id)}
@@ -1765,32 +1730,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         </div>
                       </button>
-
-                      <div className="hidden md:flex items-center gap-1 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => openEditEventModal(ev)}
-                          aria-label={`Sửa sự kiện ${ev.title}`}
-                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            edit
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onHaptic();
-                            onDeletePersonalEvent(ev.id);
-                          }}
-                          aria-label={`Xóa sự kiện ${ev.title}`}
-                          className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            delete
-                          </span>
-                        </button>
-                      </div>
                     </SwipeableRow>
                   );
                 })}

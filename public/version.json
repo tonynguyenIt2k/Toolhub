@@ -1,5 +1,5 @@
 {
-  "version": "1.5.14",
-  "releasedAt": "2026-12-15T18:25:00.000Z",
-  "notes": "Tối ưu nút thu gọn/ghim thanh Sidebar đưa gọn vào bên phải logo ToolHub với biểu tượng panel tối giản, giữ trọn viền kính liền mạch."
+  "version": "1.5.15",
+  "releasedAt": "2026-12-15T18:34:00.000Z",
+  "notes": "Bỏ toàn bộ nút bút chì/thùng rác gắn sẵn trên các dòng Việc cần làm, Lịch làm việc, Lịch học và Sự kiện; thay bằng menu chuột phải kính mờ nổi đồng bộ phong cách mục Liên kết."
 }

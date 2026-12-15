@@ -972,6 +972,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                     onSwipeOpenChange={setSwipedStudyId}
                     onEdit={() => openAddModal(item.weekdayKey, item)}
                     onDelete={() => onDeleteStudy(item.id)}
+                    menuTitle={item.subject}
+                    menuDeleteLabel="Xóa buổi học"
                     onHaptic={onHaptic}
                     selectionMode={isSelectingStudy}
                     isSelected={selectedStudySet.has(item.id)}
@@ -1113,33 +1115,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                         </div>
                       </div>
                     </div>
-
-                    {/* Row Actions (Desktop inline, Mobile via swipe-left) */}
-                    <div className="hidden md:flex items-center gap-1 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={() => openAddModal(item.weekdayKey, item)}
-                        aria-label={`Sửa ${item.subject}`}
-                        className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                          edit
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onHaptic();
-                          onDeleteStudy(item.id);
-                        }}
-                        aria-label={`Xóa ${item.subject}`}
-                        className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
-                    </div>
                   </SwipeableRow>
                 );
               })
@@ -1275,6 +1250,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                               onSwipeOpenChange={setSwipedStudyId}
                               onEdit={() => openAddModal(wk, item)}
                               onDelete={() => onDeleteStudy(item.id)}
+                              menuTitle={item.subject}
+                              menuDeleteLabel="Xóa buổi học"
                               onHaptic={onHaptic}
                               selectionMode={isSelectingStudy}
                               isSelected={selectedStudySet.has(item.id)}
@@ -1296,21 +1273,6 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                                       : STUDY_SESSION_LABELS[item.session]}
                                   </span>
                                 </div>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onHaptic();
-                                    onDeleteStudy(item.id);
-                                  }}
-                                  aria-label={`Xóa ${item.subject}`}
-                                  className="hidden md:flex w-6 h-6 rounded-[6px] items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant opacity-0 group-hover:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                                >
-                                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                                    delete
-                                  </span>
-                                </button>
                               </div>
 
                               <h3 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug break-words">
