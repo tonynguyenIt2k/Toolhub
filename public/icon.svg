@@ -1,30 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#004ac6" />
-      <stop offset="50%" stop-color="#1a64e8" />
-      <stop offset="100%" stop-color="#2563eb" />
+    <linearGradient id="bg" x1="32" y1="24" x2="480" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="46%" stop-color="#1D4ED8" />
+      <stop offset="100%" stop-color="#0284C7" />
     </linearGradient>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
-      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.25" />
+    <radialGradient id="aura" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(364 352) rotate(-135) scale(340)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.62" />
+      <stop offset="48%" stop-color="#3B82F6" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="letter" x1="256" y1="120" x2="256" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DCEBFF" />
+    </linearGradient>
+    <linearGradient id="spark" x1="308" y1="274" x2="404" y2="378" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" />
+      <stop offset="45%" stop-color="#7DD3FC" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <filter id="drop" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#020617" flood-opacity="0.34" />
     </filter>
   </defs>
-  <!-- Background with smooth rounded squircle -->
-  <rect width="512" height="512" rx="128" fill="url(#bg)" />
-  
-  <!-- Subtle inner border -->
-  <rect x="12" y="12" width="488" height="488" rx="116" fill="none" stroke="#ffffff" stroke-width="4" stroke-opacity="0.2" />
 
-  <!-- Hub Icon Graphic in Center -->
-  <g transform="translate(106, 106) scale(12.5)" fill="#ffffff" filter="url(#shadow)">
-    <!-- Central Hub Circle -->
-    <circle cx="12" cy="12" r="3.2" fill="#ffffff" />
-    <!-- Outer Node Circles -->
-    <circle cx="12" cy="4" r="2.2" fill="#ffffff" />
-    <circle cx="4" cy="12" r="2.2" fill="#ffffff" />
-    <circle cx="20" cy="12" r="2.2" fill="#ffffff" />
-    <circle cx="12" cy="20" r="2.2" fill="#ffffff" />
-    <!-- Connection Lines -->
-    <path d="M12 6.2 L12 8.8 M6.2 12 L8.8 12 M15.2 12 L17.8 12 M12 15.2 L12 17.8" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+  <rect width="512" height="512" rx="126" fill="url(#bg)" />
+  <rect width="512" height="512" rx="126" fill="url(#aura)" />
+  <rect x="4" y="4" width="504" height="504" rx="122" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="6" />
+
+  <g filter="url(#drop)">
+    <path d="M148 126H364C386.091 126 404 143.909 404 166C404 188.091 386.091 206 364 206H328C309.222 206 294 221.222 294 240V350C294 373.196 275.196 392 252 392H248C224.804 392 206 373.196 206 350V240C206 221.222 190.778 206 172 206H148C125.909 206 108 188.091 108 166C108 143.909 125.909 126 148 126Z" fill="url(#letter)" />
+    <path d="M358 264C361.5 294 375 307.5 405 311C375 314.5 361.5 328 358 358C354.5 328 341 314.5 311 311C341 307.5 354.5 294 358 264Z" fill="url(#spark)" />
+    <circle cx="152" cy="272" r="14" fill="#7DD3FC" fill-opacity="0.52" />
   </g>
 </svg>

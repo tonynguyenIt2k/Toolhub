@@ -3,11 +3,11 @@ import { User } from 'firebase/auth';
 import { AppTab } from './HeaderBar';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
-  AnimatedBoltIcon,
   AnimatedNavIcon,
   AnimatedPlusIcon
 } from './AnimatedIcons';
 import { ThemeSkySwitch, FullscreenSwitch } from './AnimatedControls';
+import { ToolHubLogo } from './ToolHubLogo';
 
 interface SidebarNavProps {
   collapsed: boolean;
@@ -237,9 +237,11 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               }`}
             >
               <div className="w-[44px] h-full shrink-0 flex items-center justify-center">
-                <div className="w-9 h-9 rounded-full bg-light-primary dark:bg-dark-primary flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(29,78,216,0.45),inset_0_1px_1px_rgba(255,255,255,0.45)]">
-                  <AnimatedBoltIcon size={19} />
-                </div>
+                <ToolHubLogo
+                  size={36}
+                  rounded="squircle"
+                  className="shadow-[0_4px_12px_-3px_rgba(29,78,216,0.45)] transition-transform duration-200 group-hover:scale-[1.04]"
+                />
               </div>
               <div
                 className={`min-w-0 flex-1 text-left transition-opacity duration-150 ${

@@ -1,6 +1,6 @@
 import React from 'react';
 import { User } from 'firebase/auth';
-import { AnimatedBoltIcon } from './AnimatedIcons';
+import { ToolHubLogo } from './ToolHubLogo';
 
 export type AppTab = 'tools' | 'dashboard' | 'study' | 'pinned' | 'reports' | 'backup' | 'settings';
 
@@ -30,9 +30,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           onClick={() => onSelectTab('dashboard')}
           className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer shrink-0 group"
         >
-          <div className="w-8 h-8 rounded-[9px] bg-light-primary dark:bg-dark-primary flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95">
-            <AnimatedBoltIcon size={20} />
-          </div>
+          <ToolHubLogo
+            size={32}
+            rounded="squircle"
+            className="shadow-[0_3px_10px_-2px_rgba(29,78,216,0.4)] transition-transform duration-150 group-active:scale-95"
+          />
           <div className="min-w-0">
             <div className="text-[15px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface leading-none whitespace-nowrap">
               ToolHub

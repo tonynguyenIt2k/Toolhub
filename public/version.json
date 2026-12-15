@@ -1,5 +1,5 @@
 {
-  "version": "1.5.15",
-  "releasedAt": "2026-12-15T18:34:00.000Z",
-  "notes": "Bỏ toàn bộ nút bút chì/thùng rác gắn sẵn trên các dòng Việc cần làm, Lịch làm việc, Lịch học và Sự kiện; thay bằng menu chuột phải kính mờ nổi đồng bộ phong cách mục Liên kết."
+  "version": "1.5.18",
+  "releasedAt": "2026-12-15T19:02:00.000Z",
+  "notes": "Giữ lưới thẻ Ghim truy cập nhanh cân đối trên máy tính để hiện đủ tên liên kết, đồng thời xếp biểu tượng, chữ và nút sao chép gọn trên cùng 1 hàng bên trong mỗi thẻ."
 }
