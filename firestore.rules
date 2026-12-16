@@ -286,5 +286,35 @@ service cloud.firestore {
         ]);
       allow delete: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
     }
+
+    function isValidQuickNote(data) {
+      return data.keys().hasAll(['userId', 'content', 'color', 'isPinned'])
+        && data.keys().hasOnly([
+          'userId', 'title', 'content', 'color', 'isPinned', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid
+        && (!('title' in data) || (data.title is string && data.title.size() <= 120))
+        && data.content is string && data.content.size() > 0 && data.content.size() <= 2000
+        && data.color is string && data.color in ['default', 'amber', 'sky', 'emerald', 'rose']
+        && data.isPinned is bool
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
+    }
+
+    // Quick Notes collection: private to the authenticated owner
+    match /quickNotes/{noteId} {
+      allow get: if isSignedIn() && isValidId(noteId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(noteId) && isValidQuickNote(incoming()) && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(noteId)
+        && isValidQuickNote(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'content', 'color', 'isPinned', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(noteId) && existing().userId == request.auth.uid;
+    }
   }
 }

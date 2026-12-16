@@ -6,7 +6,9 @@ import {
   ScheduleEntry,
   ShiftCategory,
   StudyEntry,
-  PersonalEvent
+  PersonalEvent,
+  QuickNote,
+  QuickNoteColor
 } from '../types';
 import {
   ParsedScheduleItem,
@@ -55,6 +57,8 @@ import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
 import { SwipeableRow } from './SwipeableRow';
 import { MultiSelectBar } from './MultiSelectBar';
+import { DailyGreetingCard } from './DailyGreetingCard';
+import { QuickNotesSection } from './QuickNotesSection';
 import {
   AnimatedGaugeIcon,
   AnimatedCheckCircleIcon,
@@ -115,6 +119,25 @@ interface DashboardViewProps {
   inProgressTaskKeys?: string[];
   dueTaskIds?: string[];
   onConfirmTaskInProgress?: (task: TaskItem) => void;
+  userDisplayName?: string | null;
+  quickNotes: QuickNote[];
+  onAddQuickNote: (data: {
+    title?: string;
+    content: string;
+    color: QuickNoteColor;
+    isPinned?: boolean;
+  }) => Promise<void> | void;
+  onUpdateQuickNote: (
+    id: string,
+    data: {
+      title?: string;
+      content: string;
+      color: QuickNoteColor;
+      isPinned: boolean;
+    }
+  ) => Promise<void> | void;
+  onTogglePinQuickNote: (id: string) => Promise<void> | void;
+  onDeleteQuickNote: (id: string) => Promise<void> | void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -194,6 +217,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   inProgressTaskKeys = [],
   dueTaskIds = [],
   onConfirmTaskInProgress,
+  userDisplayName,
+  quickNotes,
+  onAddQuickNote,
+  onUpdateQuickNote,
+  onTogglePinQuickNote,
+  onDeleteQuickNote,
   onCopyText,
   onHaptic
 }) => {
@@ -571,6 +600,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="w-full flex flex-col gap-5">
+      {/* Daily Time-Aware Greeting & Inspirational Quote */}
+      <DailyGreetingCard
+        userDisplayName={userDisplayName}
+        todayLabel={todayLabel}
+        todayShiftSummary={
+          todaySchedule
+            ? `${todaySchedule.shiftName}${todaySchedule.timeRange ? ` (${todaySchedule.timeRange})` : ''}`
+            : undefined
+        }
+        onCopyText={onCopyText}
+        onHaptic={onHaptic}
+      />
+
       {/* Top 4-Card Daily Overview Strip */}
       <section aria-label="Tổng quan hôm nay" className="grid grid-cols-2 xl:grid-cols-4 auto-rows-fr gap-2 sm:gap-2.5 md:gap-3">
         {/* KPI 1: Ca hôm nay */}
@@ -1761,6 +1803,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* QUICK NOTES SECTION */}
+      <QuickNotesSection
+        notes={quickNotes}
+        onAddNote={onAddQuickNote}
+        onUpdateNote={onUpdateQuickNote}
+        onTogglePinNote={onTogglePinQuickNote}
+        onDeleteNote={onDeleteQuickNote}
+        onCopyText={onCopyText}
+        onHaptic={onHaptic}
+      />
 
       {/* SMART PASTE WORK SCHEDULE MODAL */}
       <BottomSheetModal

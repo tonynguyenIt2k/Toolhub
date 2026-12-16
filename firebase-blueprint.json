@@ -407,6 +407,56 @@
         "weekdayKey",
         "allDay"
       ]
+    },
+    "quickNote": {
+      "title": "QuickNote",
+      "description": "A personal quick note stored on the user's dashboard",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional short note title"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Note body text"
+        },
+        "color": {
+          "type": "string",
+          "enum": ["default", "amber", "sky", "emerald", "rose"],
+          "description": "Optional subtle note card tint"
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned to the top"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Creation timestamp ISO string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "content",
+        "color",
+        "isPinned"
+      ]
     }
   },
   "firestore": {
@@ -433,6 +483,10 @@
     "/personalEvents/{eventId}": {
       "schema": "personalEvent",
       "description": "Collection of user personal events (weddings, birthdays, family, etc.), strictly private to their owner"
+    },
+    "/quickNotes/{noteId}": {
+      "schema": "quickNote",
+      "description": "Collection of user quick notes, strictly private to their owner"
     }
   }
 }

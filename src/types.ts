@@ -94,3 +94,15 @@ export interface PersonalEvent {
   updatedAt?: string;
 }
 
+export type QuickNoteColor = 'default' | 'amber' | 'sky' | 'emerald' | 'rose';
+
+export interface QuickNote {
+  id: string;
+  userId?: string;
+  title?: string;
+  content: string;
+  color: QuickNoteColor;
+  isPinned: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}

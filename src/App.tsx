@@ -36,7 +36,9 @@ import {
   ScheduleEntry,
   StudyEntry,
   PersonalEvent,
-  PersonalEventCategory
+  PersonalEventCategory,
+  QuickNote,
+  QuickNoteColor
 } from './types';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
 import { HeaderBar, AppTab } from './components/HeaderBar';
@@ -224,6 +226,19 @@ export default function App() {
   const [personalEvents, setPersonalEvents] = useState<PersonalEvent[]>(() => {
     try {
       const saved = localStorage.getItem('toolhub_personal_events_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [quickNotes, setQuickNotes] = useState<QuickNote[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_quick_notes_v1');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -1285,13 +1300,14 @@ export default function App() {
     setContextMenuState(null);
   }, [activeTab, selectedCategory]);
 
-  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, studySchedules, personalEvents, dailyReports)
+  // Firebase Auth & Realtime Firestore sync (tools, tasks, schedules, studySchedules, personalEvents, quickNotes, dailyReports)
   useEffect(() => {
     let unsubTools: (() => void) | null = null;
     let unsubTasks: (() => void) | null = null;
     let unsubSchedules: (() => void) | null = null;
     let unsubStudySchedules: (() => void) | null = null;
     let unsubPersonalEvents: (() => void) | null = null;
+    let unsubQuickNotes: (() => void) | null = null;
 
     const cleanupListeners = () => {
       if (unsubTools) {
@@ -1313,6 +1329,10 @@ export default function App() {
       if (unsubPersonalEvents) {
         unsubPersonalEvents();
         unsubPersonalEvents = null;
+      }
+      if (unsubQuickNotes) {
+        unsubQuickNotes();
+        unsubQuickNotes = null;
       }
     };
 
@@ -1529,6 +1549,43 @@ export default function App() {
           },
           (error) => {
             handleFirestoreError(error, OperationType.LIST, 'personalEvents');
+          }
+        );
+
+        const quickNotesQuery = query(
+          collection(db, 'quickNotes'),
+          where('userId', '==', user.uid),
+          limit(150)
+        );
+        unsubQuickNotes = onSnapshot(
+          quickNotesQuery,
+          (snapshot) => {
+            const remoteNotes: QuickNote[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              const validColor: QuickNoteColor =
+                data.color === 'amber' ||
+                data.color === 'sky' ||
+                data.color === 'emerald' ||
+                data.color === 'rose'
+                  ? data.color
+                  : 'default';
+
+              remoteNotes.push({
+                id: docSnap.id,
+                userId: data.userId,
+                title: typeof data.title === 'string' ? data.title : '',
+                content: typeof data.content === 'string' ? data.content : '',
+                color: validColor,
+                isPinned: Boolean(data.isPinned),
+                createdAt: data.createdAt,
+                updatedAt: data.updatedAt
+              });
+            });
+            setQuickNotes(remoteNotes);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'quickNotes');
           }
         );
 
@@ -1854,6 +1911,14 @@ export default function App() {
       // ignore
     }
   }, [personalEvents]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_quick_notes_v1', JSON.stringify(quickNotes));
+    } catch {
+      // ignore
+    }
+  }, [quickNotes]);
 
   // Handle Android APK Google Sign-In callback (toolhub://auth#id_token=...&access_token=...)
   const lastHandledAuthUrlRef = useRef<string>('');
@@ -3151,6 +3216,161 @@ export default function App() {
     });
   };
 
+  // Quick Notes CRUD
+  const sanitizeQuickNoteColor = (color: QuickNoteColor): QuickNoteColor => {
+    if (color === 'amber' || color === 'sky' || color === 'emerald' || color === 'rose') {
+      return color;
+    }
+    return 'default';
+  };
+
+  const handleAddQuickNote = async (data: {
+    title?: string;
+    content: string;
+    color: QuickNoteColor;
+    isPinned?: boolean;
+  }) => {
+    const cleanedContent = data.content.trim().slice(0, 2000);
+    if (!cleanedContent) return;
+    const cleanedTitle = (data.title || '').trim().slice(0, 120);
+    const cleanedColor = sanitizeQuickNoteColor(data.color);
+    const isPinned = Boolean(data.isPinned);
+    const nowIso = new Date().toISOString();
+    const noteId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    if (currentUser) {
+      try {
+        await setDoc(doc(db, 'quickNotes', noteId), {
+          userId: currentUser.uid,
+          title: cleanedTitle,
+          content: cleanedContent,
+          color: cleanedColor,
+          isPinned,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+        showToast('Đã lưu ghi chú nhanh');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `quickNotes/${noteId}`);
+      }
+    } else {
+      const nextNote: QuickNote = {
+        id: noteId,
+        title: cleanedTitle,
+        content: cleanedContent,
+        color: cleanedColor,
+        isPinned,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      setQuickNotes((prev) => [nextNote, ...prev]);
+      showToast('Đã lưu ghi chú nhanh');
+    }
+  };
+
+  const handleUpdateQuickNote = async (
+    id: string,
+    data: {
+      title?: string;
+      content: string;
+      color: QuickNoteColor;
+      isPinned: boolean;
+    }
+  ) => {
+    const cleanedContent = data.content.trim().slice(0, 2000);
+    if (!cleanedContent) return;
+    const cleanedTitle = (data.title || '').trim().slice(0, 120);
+    const cleanedColor = sanitizeQuickNoteColor(data.color);
+    const isPinned = Boolean(data.isPinned);
+    const nowIso = new Date().toISOString();
+
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'quickNotes', id), {
+          title: cleanedTitle,
+          content: cleanedContent,
+          color: cleanedColor,
+          isPinned,
+          updatedAt: nowIso
+        });
+        showToast('Đã cập nhật ghi chú');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `quickNotes/${id}`);
+      }
+    } else {
+      setQuickNotes((prev) =>
+        prev.map((note) =>
+          note.id === id
+            ? {
+                ...note,
+                title: cleanedTitle,
+                content: cleanedContent,
+                color: cleanedColor,
+                isPinned,
+                updatedAt: nowIso
+              }
+            : note
+        )
+      );
+      showToast('Đã cập nhật ghi chú');
+    }
+  };
+
+  const handleTogglePinQuickNote = async (id: string) => {
+    const target = quickNotes.find((n) => n.id === id);
+    if (!target) return;
+    const nextPinned = !target.isPinned;
+    const nowIso = new Date().toISOString();
+
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'quickNotes', id), {
+          isPinned: nextPinned,
+          updatedAt: nowIso
+        });
+        showToast(nextPinned ? 'Đã ghim ghi chú lên đầu' : 'Đã bỏ ghim ghi chú');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `quickNotes/${id}`);
+      }
+    } else {
+      setQuickNotes((prev) =>
+        prev.map((note) =>
+          note.id === id ? { ...note, isPinned: nextPinned, updatedAt: nowIso } : note
+        )
+      );
+      showToast(nextPinned ? 'Đã ghim ghi chú lên đầu' : 'Đã bỏ ghim ghi chú');
+    }
+  };
+
+  const handleDeleteQuickNote = (id: string) => {
+    const target = quickNotes.find((n) => n.id === id);
+    if (!target) return;
+    const preview = (target.title || target.content).trim().slice(0, 60);
+
+    setConfirmDialog({
+      title: 'Xóa ghi chú nhanh?',
+      description: `Bạn có chắc muốn xóa ghi chú "${preview}${
+        (target.title || target.content).trim().length > 60 ? '…' : ''
+      }"?`,
+      confirmLabel: 'Xóa ghi chú',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            await deleteDoc(doc(db, 'quickNotes', id));
+            showToast('Đã xóa ghi chú');
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `quickNotes/${id}`);
+          }
+        } else {
+          setQuickNotes((prev) => prev.filter((note) => note.id !== id));
+          showToast('Đã xóa ghi chú');
+        }
+      }
+    });
+  };
+
   // Copy Quick Report (Hourly)
   const handleCopyHourlyReport = (slotOverride?: HourlySlot) => {
     const slotToUse = slotOverride ?? activeHourlySlot;
@@ -4052,6 +4272,12 @@ export default function App() {
               .filter((r) => r.kind === 'task' && Boolean(r.task))
               .map((r) => r.task!.id)}
             onConfirmTaskInProgress={handleConfirmTaskInProgress}
+            userDisplayName={currentUser?.displayName}
+            quickNotes={quickNotes}
+            onAddQuickNote={handleAddQuickNote}
+            onUpdateQuickNote={handleUpdateQuickNote}
+            onTogglePinQuickNote={handleTogglePinQuickNote}
+            onDeleteQuickNote={handleDeleteQuickNote}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />

@@ -1,5 +1,5 @@
 {
-  "version": "1.5.19",
-  "releasedAt": "2026-12-15T19:40:00.000Z",
-  "notes": "Khắc phục thông báo khi khóa màn hình Android (dùng báo thức ưu tiên cao, tự bật sáng màn hình & hiện nội dung công khai) và bổ sung nhắc tự động trước 2 phút cho Lịch học, Sự kiện cá nhân và Lịch làm việc."
+  "version": "1.5.20",
+  "releasedAt": "2026-12-16T06:10:00.000Z",
+  "notes": "Bổ sung lời chào theo khung giờ kèm câu nói truyền cảm hứng mỗi ngày và khu vực Ghi chú nhanh (ghim, lọc, đổi màu, sao chép, đồng bộ đám mây) trên trang Tổng quan."
 }
