@@ -65,8 +65,8 @@ import { ParsedPersonalEventItem, findEventConflicts } from './utils/eventHelper
 import {
   ActiveTaskReminder,
   buildTaskAckKey,
-  findDueTaskReminders,
-  formatTaskCountdownLabel,
+  findAllDueUpcomingReminders,
+  getUpcomingReminderCopy,
   loadTodayInProgressTaskKeys,
   saveTodayInProgressTaskKeys
 } from './utils/taskReminderHelpers';
@@ -82,6 +82,7 @@ import {
   updateAppBadge
 } from './utils/notificationSound';
 import {
+  getUnifiedNotificationPermissionStatus,
   initNativeNotifications,
   requestUnifiedNotificationPermission,
   sendImmediateNotification,
@@ -824,20 +825,28 @@ export default function App() {
     saveTodayInProgressTaskKeys(inProgressTaskKeys);
   }, [currentDateKey, inProgressTaskKeys]);
 
-  // Persistent 2-minute advance Task Reminder Checker (every 5s, re-chimes every 30s until confirmed "Đang làm")
+  // Persistent 2-minute advance Upcoming Reminder Checker (Tasks, Study, Events, Work Shifts)
+  // Checks every 5s and re-alerts every 30s until confirmed ("Đang làm" / "Đã biết")
   useEffect(() => {
-    const checkTaskReminders = () => {
+    const checkUpcomingReminders = () => {
       const nowDate = new Date();
-      const dueTasks = findDueTaskReminders(tasks, inProgressTaskKeys, nowDate);
-      setActiveTaskReminders(dueTasks);
+      const dueItems = findAllDueUpcomingReminders({
+        tasks,
+        studyEntries,
+        personalEvents,
+        schedules,
+        acknowledgedKeys: inProgressTaskKeys,
+        now: nowDate
+      });
+      setActiveTaskReminders(dueItems);
 
-      if (dueTasks.length === 0) return;
+      if (dueItems.length === 0) return;
 
       const nowMs = Date.now();
       const REPEAT_ALERT_MS = 30000;
       let shouldPing = false;
 
-      for (const item of dueTasks) {
+      for (const item of dueItems) {
         const lastAt = lastTaskAlertAtRef.current[item.ackKey] ?? 0;
         if (nowMs - lastAt >= REPEAT_ALERT_MS) {
           lastTaskAlertAtRef.current[item.ackKey] = nowMs;
@@ -846,12 +855,12 @@ export default function App() {
       }
 
       if (shouldPing) {
-        const top = dueTasks[0];
-        const countdown = formatTaskCountdownLabel(top);
+        const top = dueItems[0];
+        const copy = getUpcomingReminderCopy(top);
 
         if (reminderConfig.soundEnabled) {
           playTaskReminderChime();
-          void speakVietnameseAlert(`Có việc cần hoàn thành kìa! ${top.task.title}`);
+          void speakVietnameseAlert(copy.spokenText);
         }
         if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
           try {
@@ -862,28 +871,47 @@ export default function App() {
         }
         if (reminderConfig.browserNotifyEnabled) {
           void sendImmediateNotification({
-            title: 'Có việc cần hoàn thành kìa!',
-            body: `${top.task.title} (${countdown.label} • ${top.task.dueTime || top.parsedTime.displayTime}). Mở ToolHub xác nhận "Đang làm" nhé!`,
-            tag: `task_${top.ackKey}`,
-            kind: 'task',
+            title: copy.heading,
+            body: copy.body,
+            tag: `${top.kind}_${top.ackKey}`,
+            kind: top.kind,
             speakAloud: false,
-            onClick: () => setActiveTab('dashboard')
+            onClick: () =>
+              setActiveTab(top.kind === 'study' || top.kind === 'event' ? 'study' : 'dashboard')
           });
         }
       }
     };
 
-    checkTaskReminders();
-    const timer = window.setInterval(checkTaskReminders, 5000);
+    checkUpcomingReminders();
+    const timer = window.setInterval(checkUpcomingReminders, 5000);
     return () => window.clearInterval(timer);
-  }, [tasks, inProgressTaskKeys, reminderConfig.soundEnabled, reminderConfig.browserNotifyEnabled, hapticEnabled]);
+  }, [
+    tasks,
+    studyEntries,
+    personalEvents,
+    schedules,
+    inProgressTaskKeys,
+    reminderConfig.soundEnabled,
+    reminderConfig.browserNotifyEnabled,
+    hapticEnabled
+  ]);
 
   // Sync browser tab title & PWA icon badge when a reminder is active (like Zalo / Facebook unread badge)
   useEffect(() => {
     const baseTitle = 'ToolHub - Tra Cứu & Quản Lý Liên Kết';
     const totalAlerts = (activeReminder ? 1 : 0) + activeTaskReminders.length;
     if (activeTaskReminders.length > 0) {
-      document.title = `(${totalAlerts}) Nhắc việc: ${activeTaskReminders[0].task.title} — ToolHub`;
+      const top = activeTaskReminders[0];
+      const prefix =
+        top.kind === 'study'
+          ? 'Lịch học'
+          : top.kind === 'event'
+          ? 'Sự kiện'
+          : top.kind === 'work_shift'
+          ? 'Lịch làm'
+          : 'Nhắc việc';
+      document.title = `(${totalAlerts}) ${prefix}: ${top.title} — ToolHub`;
       updateAppBadge(totalAlerts);
     } else if (activeReminder) {
       document.title = `(1) ${activeReminder.title} — ToolHub`;
@@ -1013,38 +1041,72 @@ export default function App() {
   const updateSwFnRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const lastNotifiedVersionRef = useRef<string>('');
 
-  // Initialize Capacitor Android notification channel & tap navigation once
+  // Initialize Capacitor Android notification channel, OS permission sync & tap navigation once
   useEffect(() => {
     void initNativeNotifications((kind) => {
       if (kind === 'hourly' || kind === 'shift') {
         setReportSubTab(kind);
         setActiveTab('reports');
-      } else if (kind === 'task') {
+      } else if (kind === 'study' || kind === 'event') {
+        setActiveTab('study');
+      } else if (kind === 'task' || kind === 'work_shift') {
         setActiveTab('dashboard');
       } else if (kind === 'update') {
         setActiveTab('settings');
       }
     });
+
+    void getUnifiedNotificationPermissionStatus().then((status) => {
+      if (status === 'granted') {
+        setReminderConfig((prev) =>
+          prev.browserNotifyEnabled ? prev : { ...prev, browserNotifyEnabled: true }
+        );
+      }
+    });
   }, []);
 
-  // Sync background scheduled Android notifications whenever schedule/tasks/config change
+  // Sync background scheduled Android lock-screen alarms whenever schedule/study/events/tasks/config change
   useEffect(() => {
-    const allowedSlots = todayReportScope.hasScheduleToday
-      ? todayReportScope.slots
-      : HOURLY_SLOTS;
-    const allowedShifts = todayReportScope.hasScheduleToday
-      ? todayReportScope.shifts
-      : (['morning', 'afternoon'] as const);
+    const syncNativeAlarms = () => {
+      const allowedSlots = todayReportScope.hasScheduleToday
+        ? todayReportScope.slots
+        : HOURLY_SLOTS;
+      const allowedShifts = todayReportScope.hasScheduleToday
+        ? todayReportScope.shifts
+        : (['morning', 'afternoon'] as const);
 
-    void syncAndroidScheduledReminders({
-      reminderConfig,
-      allowedSlots,
-      allowedShifts,
-      handledReminderIds,
-      tasks,
-      inProgressTaskKeys
-    });
-  }, [reminderConfig, todayReportScope, handledReminderIds, tasks, inProgressTaskKeys]);
+      void syncAndroidScheduledReminders({
+        reminderConfig,
+        allowedSlots,
+        allowedShifts,
+        handledReminderIds,
+        tasks,
+        inProgressTaskKeys,
+        studyEntries,
+        personalEvents,
+        schedules
+      });
+    };
+
+    syncNativeAlarms();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncNativeAlarms();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [
+    currentDateKey,
+    reminderConfig,
+    todayReportScope,
+    handledReminderIds,
+    tasks,
+    inProgressTaskKeys,
+    studyEntries,
+    personalEvents,
+    schedules
+  ]);
 
   // Register PWA Service Worker update prompt (production non-native web only)
   useEffect(() => {
@@ -3164,23 +3226,38 @@ export default function App() {
     showToast(`Đã xác nhận đang làm: ${task.title}`);
   };
 
+  const handleAcknowledgeUpcomingReminder = (reminder: ActiveTaskReminder) => {
+    if (reminder.kind === 'task' && reminder.task) {
+      handleConfirmTaskInProgress(reminder.task);
+      return;
+    }
+    triggerHaptic();
+    setInProgressTaskKeys((prev) =>
+      prev.includes(reminder.ackKey) ? prev : [...prev, reminder.ackKey]
+    );
+    delete lastTaskAlertAtRef.current[reminder.ackKey];
+    showToast(`Đã tắt nhắc: ${reminder.title}`);
+  };
+
   const handleCompleteTaskFromReminder = (reminder: ActiveTaskReminder) => {
     triggerHaptic();
     setInProgressTaskKeys((prev) =>
       prev.includes(reminder.ackKey) ? prev : [...prev, reminder.ackKey]
     );
     delete lastTaskAlertAtRef.current[reminder.ackKey];
-    if (!reminder.task.completed) {
+    if (reminder.task && !reminder.task.completed) {
       handleToggleTask(reminder.task.id);
     }
   };
 
-  const handleTestReminder = (kind: 'hourly' | 'shift' | 'task') => {
+  const handleTestReminder = (
+    kind: 'hourly' | 'shift' | 'task' | 'study' | 'event' | 'work_shift'
+  ) => {
     if (reminderConfig.soundEnabled) {
-      if (kind === 'task') {
-        playTaskReminderChime();
-      } else {
+      if (kind === 'hourly' || kind === 'shift') {
         playNotificationChime();
+      } else {
+        playTaskReminderChime();
       }
     }
     if (hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -3191,22 +3268,54 @@ export default function App() {
       }
     }
 
-    if (kind === 'task') {
-      const sampleTitle =
-        tasks.find((t) => !t.completed)?.title || 'Kiểm tra máy & bàn giao cho khách';
-      const spokenTask = `Có việc cần hoàn thành kìa! ${sampleTitle}`;
-      if (reminderConfig.soundEnabled) {
-        void speakVietnameseAlert(spokenTask);
+    if (kind === 'task' || kind === 'study' || kind === 'event' || kind === 'work_shift') {
+      let title = 'Có việc cần hoàn thành kìa!';
+      let body = '';
+      let spoken = '';
+      let targetTab: AppTab = 'dashboard';
+
+      if (kind === 'task') {
+        const sampleTitle =
+          tasks.find((t) => !t.completed)?.title || 'Kiểm tra máy & bàn giao cho khách';
+        title = 'Có việc cần hoàn thành kìa!';
+        spoken = `Có việc cần hoàn thành kìa! Còn 2 phút nữa tới hạn: ${sampleTitle}`;
+        body = `Còn 2 phút: ${sampleTitle} — Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`;
+        targetTab = 'dashboard';
+      } else if (kind === 'study') {
+        const sample = studyEntries[0];
+        const sampleTitle = sample?.subject || 'Đào tạo nghiệp vụ kỹ thuật (Online)';
+        title = 'Sắp đến giờ học kìa!';
+        spoken = `Sắp đến giờ học kìa! Còn 2 phút nữa tới buổi ${sampleTitle}`;
+        body = `Còn 2 phút (${sample?.startTime || '09:00'}): ${sampleTitle}`;
+        targetTab = 'study';
+      } else if (kind === 'event') {
+        const sample = personalEvents[0];
+        const sampleTitle = sample?.title || 'Tiệc họp mặt gia đình';
+        title = 'Sắp đến sự kiện kìa!';
+        spoken = `Sắp đến sự kiện kìa! Còn 2 phút nữa tới ${sampleTitle}`;
+        body = `Còn 2 phút (${sample?.startTime || '18:00'}): ${sampleTitle}`;
+        targetTab = 'study';
+      } else {
+        const sample = schedules.find((s) => s.shiftType !== 'off');
+        const sampleTitle = sample?.shiftName || 'Ca sáng';
+        title = 'Sắp đến giờ làm việc kìa!';
+        spoken = `Sắp đến giờ vào ca làm việc kìa! Còn 2 phút nữa tới ${sampleTitle}`;
+        body = `Còn 2 phút (${sample?.timeRange || '08:00 - 15:00'}): ${sampleTitle}`;
+        targetTab = 'dashboard';
       }
-      showToast(`Có việc cần hoàn thành kìa: ${sampleTitle}`);
+
+      if (reminderConfig.soundEnabled) {
+        void speakVietnameseAlert(spoken);
+      }
+      showToast(`${title} ${body}`);
       void sendImmediateNotification({
-        title: 'Có việc cần hoàn thành kìa!',
-        body: `${sampleTitle} — Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`,
-        tag: `test_task_${Date.now()}`,
-        kind: 'task',
-        spokenText: spokenTask,
+        title,
+        body,
+        tag: `test_${kind}_${Date.now()}`,
+        kind,
+        spokenText: spoken,
         speakAloud: false,
-        onClick: () => setActiveTab('dashboard')
+        onClick: () => setActiveTab(targetTab)
       });
       return;
     }
@@ -3682,13 +3791,15 @@ export default function App() {
           onDismiss={handleDismissReminder}
         />
 
-        {/* Persistent 2-Minute Advance Task Reminder Popup (stays active until confirmed "Đang làm") */}
+        {/* Persistent 2-Minute Advance Reminder Popup (Tasks, Study, Events, Work Shifts) */}
         <TaskReminderPopup
           reminders={activeTaskReminders}
           hasReportPopupAbove={!!activeReminder}
-          onConfirmInProgress={(rem) => handleConfirmTaskInProgress(rem.task)}
+          onConfirmInProgress={handleAcknowledgeUpcomingReminder}
           onCompleteTask={handleCompleteTaskFromReminder}
-          onOpenTasks={() => setActiveTab('dashboard')}
+          onOpenTasks={(rem) =>
+            setActiveTab(rem.kind === 'study' || rem.kind === 'event' ? 'study' : 'dashboard')
+          }
         />
 
         {/* In-App Update Notification Banner (GitHub Release APK & PWA Service Worker) */}
@@ -3937,7 +4048,9 @@ export default function App() {
             onOpenReports={() => setActiveTab('reports')}
             onOpenStudy={() => setActiveTab('study')}
             inProgressTaskKeys={inProgressTaskKeys}
-            dueTaskIds={activeTaskReminders.map((r) => r.task.id)}
+            dueTaskIds={activeTaskReminders
+              .filter((r) => r.kind === 'task' && Boolean(r.task))
+              .map((r) => r.task!.id)}
             onConfirmTaskInProgress={handleConfirmTaskInProgress}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}

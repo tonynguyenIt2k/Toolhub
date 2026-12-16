@@ -35,7 +35,9 @@ function patchManifest() {
     'android.permission.VIBRATE',
     'android.permission.WAKE_LOCK',
     'android.permission.RECEIVE_BOOT_COMPLETED',
-    'android.permission.REQUEST_INSTALL_PACKAGES'
+    'android.permission.REQUEST_INSTALL_PACKAGES',
+    'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    'android.permission.USE_FULL_SCREEN_INTENT'
   ];
 
   const missingLines = requiredPermissions
@@ -136,11 +138,18 @@ function installNativeVoiceAlertPlugin() {
 
   const receiverCode = `package ${pkgName};
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -151,28 +160,162 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class VoiceAlarmReceiver extends BroadcastReceiver {
+    public static final String CHANNEL_ID = "toolhub_lockscreen_alerts_v2";
     private TextToSpeech tts;
 
+    public static void ensureNotificationChannel(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            NotificationChannel existing = nm.getNotificationChannel(CHANNEL_ID);
+            if (existing != null) return;
+
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID,
+                    "Nhắc lịch & Báo cáo ToolHub",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("Thông báo nhắc lịch học, sự kiện, lịch làm việc, việc cần làm và báo cáo (hiển thị cả khi khóa màn hình)");
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            channel.enableVibration(true);
+            channel.setVibrationPattern(new long[]{0L, 260L, 140L, 260L});
+            channel.enableLights(true);
+            channel.setLightColor(0xFF2563EB);
+            try {
+                channel.setBypassDnd(true);
+            } catch (Exception ignored) {
+            }
+            Uri defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            if (defaultSound != null) {
+                channel.setSound(
+                        defaultSound,
+                        new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                );
+            }
+            nm.createNotificationChannel(channel);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void postLockScreenNotification(
+            Context context,
+            int notifId,
+            String title,
+            String body,
+            String kind
+    ) {
+        if (context == null || title == null || title.trim().isEmpty()) return;
+        try {
+            ensureNotificationChannel(context);
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+
+            Intent launchIntent = new Intent(context, MainActivity.class);
+            launchIntent.setFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+            );
+            if (kind != null && !kind.trim().isEmpty()) {
+                launchIntent.putExtra("toolhub_notif_kind", kind);
+            }
+            PendingIntent launchPi = PendingIntent.getActivity(
+                    context,
+                    notifId,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+
+            String safeBody = body != null && !body.trim().isEmpty() ? body : title;
+            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(context, CHANNEL_ID)
+                    : new Notification.Builder(context);
+
+            builder.setSmallIcon(context.getApplicationInfo().icon)
+                    .setContentTitle(title)
+                    .setContentText(safeBody)
+                    .setStyle(new Notification.BigTextStyle().bigText(safeBody))
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setCategory(Notification.CATEGORY_ALARM)
+                    .setAutoCancel(true)
+                    .setShowWhen(true)
+                    .setWhen(System.currentTimeMillis())
+                    .setContentIntent(launchPi);
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                builder.setPriority(Notification.PRIORITY_MAX);
+                builder.setDefaults(Notification.DEFAULT_ALL);
+            }
+
+            nm.notify(notifId, builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
+    @SuppressWarnings("deprecation")
     public void onReceive(Context context, Intent intent) {
-        final String spokenText = intent != null ? intent.getStringExtra("spokenText") : null;
-        if (spokenText == null || spokenText.trim().isEmpty()) {
+        if (context == null || intent == null) return;
+
+        final int notifId = intent.getIntExtra("notifId", (int) (System.currentTimeMillis() % 90000000L) + 1000);
+        final String title = intent.getStringExtra("title");
+        final String body = intent.getStringExtra("body");
+        final String kind = intent.getStringExtra("kind");
+        final String spokenText = intent.getStringExtra("spokenText");
+
+        final boolean hasNotification = title != null && !title.trim().isEmpty();
+        final boolean hasSpeech = spokenText != null && !spokenText.trim().isEmpty();
+        if (!hasNotification && !hasSpeech) {
+            return;
+        }
+
+        final PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        PowerManager.WakeLock screenWakeLock = null;
+        if (pm != null) {
+            try {
+                if (!pm.isInteractive()) {
+                    screenWakeLock = pm.newWakeLock(
+                            PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                            "ToolHub:LockScreenWake"
+                    );
+                    screenWakeLock.acquire(4500L);
+                }
+            } catch (Exception ignored) {
+                screenWakeLock = null;
+            }
+        }
+
+        if (hasNotification) {
+            postLockScreenNotification(context, notifId, title, body, kind);
+        }
+
+        if (!hasSpeech) {
+            try {
+                if (screenWakeLock != null && screenWakeLock.isHeld()) {
+                    screenWakeLock.release();
+                }
+            } catch (Exception ignored) {
+            }
             return;
         }
 
         final PendingResult pendingResult = goAsync();
         final AtomicBoolean finished = new AtomicBoolean(false);
-        final PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-        final PowerManager.WakeLock wakeLock = pm != null
+        final PowerManager.WakeLock cpuWakeLock = pm != null
                 ? pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ToolHub:VoiceAlertWakeLock")
                 : null;
-        if (wakeLock != null) {
+        if (cpuWakeLock != null) {
             try {
-                wakeLock.acquire(20000L);
+                cpuWakeLock.acquire(22000L);
             } catch (Exception ignored) {
             }
         }
 
+        final PowerManager.WakeLock finalScreenWakeLock = screenWakeLock;
         final Runnable cleanup = () -> {
             if (!finished.compareAndSet(false, true)) return;
             try {
@@ -184,8 +327,14 @@ public class VoiceAlarmReceiver extends BroadcastReceiver {
             } catch (Exception ignored) {
             }
             try {
-                if (wakeLock != null && wakeLock.isHeld()) {
-                    wakeLock.release();
+                if (cpuWakeLock != null && cpuWakeLock.isHeld()) {
+                    cpuWakeLock.release();
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                if (finalScreenWakeLock != null && finalScreenWakeLock.isHeld()) {
+                    finalScreenWakeLock.release();
                 }
             } catch (Exception ignored) {
             }
@@ -196,7 +345,7 @@ public class VoiceAlarmReceiver extends BroadcastReceiver {
         };
 
         final Handler handler = new Handler(Looper.getMainLooper());
-        handler.postDelayed(cleanup, 15000L);
+        handler.postDelayed(cleanup, 16000L);
 
         tts = new TextToSpeech(context.getApplicationContext(), status -> {
             if (status != TextToSpeech.SUCCESS || tts == null) {
@@ -253,10 +402,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -265,13 +418,24 @@ import java.util.Locale;
 
 @CapacitorPlugin(name = "VoiceAlert")
 public class VoiceAlertPlugin extends Plugin {
+    private static volatile String pendingNotificationKind = null;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private String pendingText = null;
 
+    public static void setPendingNotificationKind(String kind) {
+        if (kind != null && !kind.trim().isEmpty()) {
+            pendingNotificationKind = kind.trim();
+        }
+    }
+
     @Override
     public void load() {
         super.load();
+        Context ctx = getContext();
+        if (ctx != null) {
+            VoiceAlarmReceiver.ensureNotificationChannel(ctx);
+        }
         initTts();
     }
 
@@ -343,11 +507,143 @@ public class VoiceAlertPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void showLockScreenNotification(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.resolve();
+            return;
+        }
+        Integer idObj = call.getInt("id", (int) (System.currentTimeMillis() % 90000000L) + 1000);
+        String title = call.getString("title", "");
+        String body = call.getString("body", "");
+        String kind = call.getString("kind", "");
+        if (title != null && !title.trim().isEmpty()) {
+            VoiceAlarmReceiver.postLockScreenNotification(
+                    ctx,
+                    idObj != null ? idObj : 1001,
+                    title,
+                    body,
+                    kind
+            );
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void consumePendingNotificationKind(PluginCall call) {
+        String kind = pendingNotificationKind;
+        pendingNotificationKind = null;
+        JSObject ret = new JSObject();
+        ret.put("kind", kind != null ? kind : "");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getBackgroundAlarmStatus(PluginCall call) {
+        Context ctx = getContext();
+        boolean exactAlarmAllowed = true;
+        boolean ignoringBatteryOptimizations = true;
+        if (ctx != null) {
+            try {
+                AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    exactAlarmAllowed = am.canScheduleExactAlarms();
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    ignoringBatteryOptimizations = pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("exactAlarmAllowed", exactAlarmAllowed);
+        ret.put("ignoringBatteryOptimizations", ignoringBatteryOptimizations);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openBackgroundAlarmSettings(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.resolve();
+            return;
+        }
+        String target = call.getString("target", "auto");
+        String pkg = ctx.getPackageName();
+
+        boolean exactAlarmAllowed = true;
+        boolean ignoringBatteryOptimizations = true;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                exactAlarmAllowed = am.canScheduleExactAlarms();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ignoringBatteryOptimizations = pm.isIgnoringBatteryOptimizations(pkg);
+            }
+        } catch (Exception ignored) {
+        }
+
+        Intent intent = null;
+        if ("battery".equals(target) || ("auto".equals(target) && !ignoringBatteryOptimizations)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + pkg));
+            }
+        } else if ("exact_alarm".equals(target) || ("auto".equals(target) && !exactAlarmAllowed)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                intent.setData(Uri.parse("package:" + pkg));
+            }
+        } else if ("notifications".equals(target) || "auto".equals(target)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
+            }
+        }
+
+        try {
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            } else {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.parse("package:" + pkg));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+            }
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.parse("package:" + pkg));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+            } catch (Exception ignored) {
+            }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void scheduleVoiceAlert(PluginCall call) {
         Integer idObj = call.getInt("id", 0);
+        String title = call.getString("title", "");
+        String body = call.getString("body", "");
         String text = call.getString("text", "");
+        String kind = call.getString("kind", "");
         Double triggerDouble = call.getDouble("triggerAtMs");
-        if (idObj == null || text == null || text.trim().isEmpty() || triggerDouble == null) {
+
+        boolean hasTitle = title != null && !title.trim().isEmpty();
+        boolean hasText = text != null && !text.trim().isEmpty();
+        if (idObj == null || (!hasTitle && !hasText) || triggerDouble == null) {
             call.resolve();
             return;
         }
@@ -359,8 +655,14 @@ public class VoiceAlertPlugin extends Plugin {
             return;
         }
 
+        VoiceAlarmReceiver.ensureNotificationChannel(ctx);
+
         Intent intent = new Intent(ctx, VoiceAlarmReceiver.class);
-        intent.putExtra("spokenText", text);
+        intent.putExtra("notifId", idObj);
+        intent.putExtra("title", title != null ? title : "");
+        intent.putExtra("body", body != null ? body : "");
+        intent.putExtra("spokenText", text != null ? text : "");
+        intent.putExtra("kind", kind != null ? kind : "");
         PendingIntent pi = PendingIntent.getBroadcast(
                 ctx,
                 idObj,
@@ -368,18 +670,37 @@ public class VoiceAlertPlugin extends Plugin {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        Intent showIntent = new Intent(ctx, MainActivity.class);
+        showIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (kind != null && !kind.trim().isEmpty()) {
+            showIntent.putExtra("toolhub_notif_kind", kind);
+        }
+        PendingIntent showPi = PendingIntent.getActivity(
+                ctx,
+                idObj + 50000000,
+                showIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (am.canScheduleExactAlarms()) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-                } else {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-                }
+            boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (canExact) {
+                // setAlarmClock wakes the device out of deep Doze and fires reliably on lock screen
+                AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(triggerAtMs, showPi);
+                am.setAlarmClock(clockInfo, pi);
             } else {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
             }
         } catch (SecurityException e) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            } catch (Exception ignored) {
+            }
+        } catch (Exception e) {
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            } catch (Exception ignored) {
+            }
         }
         call.resolve();
     }
@@ -821,6 +1142,7 @@ public class LocalAuthServerPlugin extends Plugin {
 
   const mainActivityCode = `package ${pkgName};
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -832,12 +1154,26 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private void captureNotificationIntent(Intent intent) {
+        if (intent != null && intent.hasExtra("toolhub_notif_kind")) {
+            VoiceAlertPlugin.setPendingNotificationKind(intent.getStringExtra("toolhub_notif_kind"));
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureNotificationIntent(intent);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(VoiceAlertPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(LocalAuthServerPlugin.class);
         super.onCreate(savedInstanceState);
+        captureNotificationIntent(getIntent());
         EdgeToEdge.enable(
                 this,
                 SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),

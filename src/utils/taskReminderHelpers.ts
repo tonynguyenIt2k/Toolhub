@@ -1,8 +1,14 @@
-import { TaskItem } from '../types';
+import { PersonalEvent, ScheduleEntry, StudyEntry, TaskItem } from '../types';
 import { getTodayDateKey } from './reportHelpers';
+import { isStudyEntryToday, STUDY_MODE_LABELS } from './studyParser';
+import { EVENT_CATEGORY_MAP, getEffectiveEventDate } from './eventHelpers';
+import { isScheduleEntryToday } from './scheduleParser';
 
 export const TASK_REMINDER_LEAD_MINUTES = 2;
+export const SCHEDULE_REMINDER_GRACE_MINUTES = 15;
 export const TASK_IN_PROGRESS_STORAGE_KEY = 'toolhub_tasks_in_progress_v1';
+
+export type UpcomingReminderKind = 'task' | 'study' | 'event' | 'work_shift';
 
 export interface ParsedTaskTime {
   hours: number;
@@ -12,18 +18,37 @@ export interface ParsedTaskTime {
 }
 
 export interface ActiveTaskReminder {
-  task: TaskItem;
+  kind: UpcomingReminderKind;
+  id: string;
+  title: string;
+  timeLabel: string;
+  subtitle?: string;
+  note?: string;
+  badgeLabel?: string;
+  task?: TaskItem;
+  study?: StudyEntry;
+  event?: PersonalEvent;
+  workShift?: ScheduleEntry;
   parsedTime: ParsedTaskTime;
   /** Positive = minutes until due, 0 = due now, negative = overdue minutes */
   diffMinutes: number;
   /** Exact seconds until due (can be negative when overdue) */
   diffSeconds: number;
-  /** Unique acknowledgment key scoped to today + task + dueTime */
+  /** Unique acknowledgment key scoped to date + item + start time */
   ackKey: string;
 }
 
+function makeParsedTime(hours: number, minutes: number): ParsedTaskTime {
+  return {
+    hours,
+    minutes,
+    totalMinutes: hours * 60 + minutes,
+    displayTime: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+  };
+}
+
 /**
- * Parses common Vietnamese time inputs from task.dueTime, e.g.:
+ * Parses common Vietnamese time inputs from task.dueTime / study.startTime / shift.timeRange, e.g.:
  * "15h", "15h30", "14:30", "8h-15h", "09g15", "Ca 12h", "8h5"
  * Extracts the start clock time (first valid HH:MM / HHhMM match).
  */
@@ -47,15 +72,35 @@ export function parseTaskDueTime(dueTime?: string): ParsedTaskTime | null {
     if (Number.isNaN(hours) || Number.isNaN(minutes)) continue;
     if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) continue;
 
-    return {
-      hours,
-      minutes,
-      totalMinutes: hours * 60 + minutes,
-      displayTime: `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
-    };
+    return makeParsedTime(hours, minutes);
   }
 
   return null;
+}
+
+export function getStudyStartTime(entry: StudyEntry): ParsedTaskTime {
+  const parsed = parseTaskDueTime(entry.startTime);
+  if (parsed) return parsed;
+  if (entry.session === 'afternoon') return makeParsedTime(13, 30);
+  if (entry.session === 'evening') return makeParsedTime(18, 0);
+  return makeParsedTime(8, 0);
+}
+
+export function getPersonalEventStartTime(event: PersonalEvent): ParsedTaskTime {
+  if (!event.allDay) {
+    const parsed = parseTaskDueTime(event.startTime);
+    if (parsed) return parsed;
+  }
+  // All-day events (birthdays, trips, weddings without clock) remind at 08:00 (2 min before = 07:58)
+  return makeParsedTime(8, 0);
+}
+
+export function getWorkShiftStartTime(shift: ScheduleEntry): ParsedTaskTime | null {
+  if (shift.shiftType === 'off') return null;
+  const parsed = parseTaskDueTime(shift.timeRange);
+  if (parsed) return parsed;
+  if (shift.shiftType === 'afternoon') return makeParsedTime(14, 0);
+  return makeParsedTime(8, 0);
 }
 
 /**
@@ -65,6 +110,21 @@ export function parseTaskDueTime(dueTime?: string): ParsedTaskTime | null {
 export function buildTaskAckKey(task: TaskItem, dateKey: string = getTodayDateKey()): string {
   const normalizedTime = (task.dueTime || '').trim().toLowerCase();
   return `${dateKey}__${task.id}__${normalizedTime}`;
+}
+
+export function buildStudyAckKey(entry: StudyEntry, dateKey: string = getTodayDateKey()): string {
+  const start = getStudyStartTime(entry).displayTime;
+  return `study__${dateKey}__${entry.id}__${start}`;
+}
+
+export function buildEventAckKey(event: PersonalEvent, dateKey: string = getTodayDateKey()): string {
+  const start = getPersonalEventStartTime(event).displayTime;
+  return `event__${dateKey}__${event.id}__${start}`;
+}
+
+export function buildWorkShiftAckKey(shift: ScheduleEntry, dateKey: string = getTodayDateKey()): string {
+  const start = getWorkShiftStartTime(shift)?.displayTime || '08:00';
+  return `work_shift__${dateKey}__${shift.id}__${start}`;
 }
 
 export function loadTodayInProgressTaskKeys(dateKey: string = getTodayDateKey()): string[] {
@@ -95,45 +155,168 @@ export function saveTodayInProgressTaskKeys(keys: string[], dateKey: string = ge
   }
 }
 
+function calcDiffMinutes(diffSeconds: number): number {
+  return diffSeconds > 0
+    ? Math.ceil(diffSeconds / 60)
+    : -Math.floor(Math.abs(diffSeconds) / 60);
+}
+
 /**
  * Returns all pending tasks that are within TASK_REMINDER_LEAD_MINUTES (2 min) of their dueTime
  * or already past dueTime today, and have NOT yet been confirmed as "Đang làm" (in progress).
- * Sorted from earliest/most overdue first.
  */
 export function findDueTaskReminders(
   tasks: TaskItem[],
   inProgressKeys: string[],
   now: Date = new Date()
 ): ActiveTaskReminder[] {
+  return findAllDueUpcomingReminders({
+    tasks,
+    studyEntries: [],
+    personalEvents: [],
+    schedules: [],
+    acknowledgedKeys: inProgressKeys,
+    now
+  });
+}
+
+/**
+ * Unified 2-minute advance reminder finder covering ALL 4 categories:
+ * 1. Tasks (Việc cần làm) — triggers 2 min before dueTime, persists until confirmed
+ * 2. Study Schedules (Lịch học) — triggers 2 min before startTime, active until +15 min or confirmed
+ * 3. Personal Events (Sự kiện) — triggers 2 min before startTime (08:00 for all-day), active until +15 min or confirmed
+ * 4. Work Shifts (Lịch làm việc) — triggers 2 min before shift start (skips OFF), active until +15 min or confirmed
+ */
+export function findAllDueUpcomingReminders(params: {
+  tasks: TaskItem[];
+  studyEntries: StudyEntry[];
+  personalEvents: PersonalEvent[];
+  schedules: ScheduleEntry[];
+  acknowledgedKeys: string[];
+  now?: Date;
+}): ActiveTaskReminder[] {
+  const now = params.now || new Date();
   const dateKey = getTodayDateKey(now);
-  const inProgressSet = new Set(inProgressKeys);
+  const ackSet = new Set(params.acknowledgedKeys);
   const nowSeconds = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
   const leadSeconds = TASK_REMINDER_LEAD_MINUTES * 60;
+  const graceSeconds = SCHEDULE_REMINDER_GRACE_MINUTES * 60;
 
   const dueList: ActiveTaskReminder[] = [];
 
-  for (const task of tasks) {
+  // 1. Tasks
+  for (const task of params.tasks) {
     if (task.completed) continue;
     const parsedTime = parseTaskDueTime(task.dueTime);
     if (!parsedTime) continue;
 
     const ackKey = buildTaskAckKey(task, dateKey);
-    if (inProgressSet.has(ackKey)) continue;
+    if (ackSet.has(ackKey)) continue;
 
-    const targetSeconds = parsedTime.totalMinutes * 60;
-    const diffSeconds = targetSeconds - nowSeconds;
-
-    // Trigger starting exactly 2 minutes (120s) before dueTime and persist until confirmed
+    const diffSeconds = parsedTime.totalMinutes * 60 - nowSeconds;
     if (diffSeconds <= leadSeconds) {
-      const diffMinutes =
-        diffSeconds > 0
-          ? Math.ceil(diffSeconds / 60)
-          : -Math.floor(Math.abs(diffSeconds) / 60);
-
       dueList.push({
+        kind: 'task',
+        id: task.id,
+        title: task.title,
+        timeLabel: task.dueTime || parsedTime.displayTime,
+        note: task.note,
+        badgeLabel: task.priority === 'high' ? 'Ưu tiên gấp' : undefined,
         task,
         parsedTime,
-        diffMinutes,
+        diffMinutes: calcDiffMinutes(diffSeconds),
+        diffSeconds,
+        ackKey
+      });
+    }
+  }
+
+  // 2. Study schedules (Lịch học hôm nay)
+  for (const entry of params.studyEntries) {
+    if (!isStudyEntryToday(entry, now)) continue;
+    const parsedTime = getStudyStartTime(entry);
+    const ackKey = buildStudyAckKey(entry, dateKey);
+    if (ackSet.has(ackKey)) continue;
+
+    const diffSeconds = parsedTime.totalMinutes * 60 - nowSeconds;
+    if (diffSeconds <= leadSeconds && diffSeconds >= -graceSeconds) {
+      const timeRange =
+        entry.startTime && entry.endTime
+          ? `${entry.startTime} – ${entry.endTime}`
+          : entry.startTime || parsedTime.displayTime;
+      dueList.push({
+        kind: 'study',
+        id: entry.id,
+        title: entry.subject,
+        timeLabel: timeRange,
+        subtitle: entry.room || (entry.mode === 'online' ? 'Online' : undefined),
+        note: entry.note || entry.instructor || undefined,
+        badgeLabel: STUDY_MODE_LABELS[entry.mode],
+        study: entry,
+        parsedTime,
+        diffMinutes: calcDiffMinutes(diffSeconds),
+        diffSeconds,
+        ackKey
+      });
+    }
+  }
+
+  // 3. Personal events (Sự kiện hôm nay)
+  for (const ev of params.personalEvents) {
+    const eff = getEffectiveEventDate(ev, now);
+    if (!eff || eff.diffDays !== 0) continue;
+    const parsedTime = getPersonalEventStartTime(ev);
+    const ackKey = buildEventAckKey(ev, dateKey);
+    if (ackSet.has(ackKey)) continue;
+
+    const diffSeconds = parsedTime.totalMinutes * 60 - nowSeconds;
+    if (diffSeconds <= leadSeconds && diffSeconds >= -graceSeconds) {
+      const cat = EVENT_CATEGORY_MAP[ev.category] || EVENT_CATEGORY_MAP.other;
+      const timeLabel = ev.allDay
+        ? 'Cả ngày (08:00)'
+        : ev.startTime && ev.endTime
+        ? `${ev.startTime} – ${ev.endTime}`
+        : ev.startTime || parsedTime.displayTime;
+      dueList.push({
+        kind: 'event',
+        id: ev.id,
+        title: ev.title,
+        timeLabel,
+        subtitle: ev.location || undefined,
+        note: ev.note || undefined,
+        badgeLabel: cat.shortLabel,
+        event: ev,
+        parsedTime,
+        diffMinutes: calcDiffMinutes(diffSeconds),
+        diffSeconds,
+        ackKey
+      });
+    }
+  }
+
+  // 4. Work shifts (Lịch làm việc hôm nay, bỏ qua ngày OFF)
+  for (const shift of params.schedules) {
+    if (shift.shiftType === 'off') continue;
+    if (!isScheduleEntryToday(shift, now)) continue;
+    const parsedTime = getWorkShiftStartTime(shift);
+    if (!parsedTime) continue;
+
+    const ackKey = buildWorkShiftAckKey(shift, dateKey);
+    if (ackSet.has(ackKey)) continue;
+
+    const diffSeconds = parsedTime.totalMinutes * 60 - nowSeconds;
+    if (diffSeconds <= leadSeconds && diffSeconds >= -graceSeconds) {
+      dueList.push({
+        kind: 'work_shift',
+        id: shift.id,
+        title: shift.shiftName,
+        timeLabel: shift.timeRange || parsedTime.displayTime,
+        subtitle: shift.dayLabel || undefined,
+        note: shift.note || undefined,
+        badgeLabel: 'Ca làm việc',
+        workShift: shift,
+        parsedTime,
+        diffMinutes: calcDiffMinutes(diffSeconds),
         diffSeconds,
         ackKey
       });
@@ -143,8 +326,69 @@ export function findDueTaskReminders(
   return dueList.sort((a, b) => a.parsedTime.totalMinutes - b.parsedTime.totalMinutes);
 }
 
+export function getUpcomingReminderCopy(reminder: ActiveTaskReminder): {
+  heading: string;
+  spokenText: string;
+  body: string;
+  icon: string;
+} {
+  const countdown = formatTaskCountdownLabel(reminder);
+  const timeSuffix = reminder.timeLabel || reminder.parsedTime.displayTime;
+
+  if (reminder.kind === 'study') {
+    const placePart = reminder.subtitle ? ` · ${reminder.subtitle}` : '';
+    const heading =
+      reminder.diffSeconds > 0 ? 'Sắp đến giờ học kìa!' : 'Đến giờ vào học rồi!';
+    return {
+      heading,
+      spokenText:
+        reminder.diffSeconds > 0
+          ? `Sắp đến giờ học kìa! Còn ${Math.max(1, Math.ceil(reminder.diffSeconds / 60))} phút nữa tới buổi ${reminder.title}`
+          : `Đến giờ vào học rồi! ${reminder.title}`,
+      body: `${reminder.title} (${countdown.label} • ${timeSuffix}${placePart}). Mở ToolHub để xem chi tiết lịch học.`,
+      icon: 'school'
+    };
+  }
+
+  if (reminder.kind === 'event') {
+    const locPart = reminder.subtitle ? ` · ${reminder.subtitle}` : '';
+    const heading =
+      reminder.diffSeconds > 0 ? 'Sắp đến sự kiện kìa!' : 'Đến giờ sự kiện rồi!';
+    return {
+      heading,
+      spokenText:
+        reminder.diffSeconds > 0
+          ? `Sắp đến sự kiện kìa! Còn ${Math.max(1, Math.ceil(reminder.diffSeconds / 60))} phút nữa tới ${reminder.title}`
+          : `Đến giờ sự kiện rồi! ${reminder.title}`,
+      body: `${reminder.title} (${countdown.label} • ${timeSuffix}${locPart}). Mở ToolHub để xem sự kiện.`,
+      icon: 'celebration'
+    };
+  }
+
+  if (reminder.kind === 'work_shift') {
+    const heading =
+      reminder.diffSeconds > 0 ? 'Sắp đến giờ làm việc kìa!' : 'Đến giờ vào ca làm việc rồi!';
+    return {
+      heading,
+      spokenText:
+        reminder.diffSeconds > 0
+          ? `Sắp đến giờ vào ca làm việc kìa! Còn ${Math.max(1, Math.ceil(reminder.diffSeconds / 60))} phút nữa tới ${reminder.title}`
+          : `Đến giờ vào ca làm việc rồi! ${reminder.title}`,
+      body: `${reminder.title} (${countdown.label} • ${timeSuffix}). Chuẩn bị vào ca làm việc nhé!`,
+      icon: 'work_history'
+    };
+  }
+
+  return {
+    heading: 'Có việc cần hoàn thành kìa!',
+    spokenText: `Có việc cần hoàn thành kìa! ${reminder.title}`,
+    body: `${reminder.title} (${countdown.label} • ${timeSuffix}). Mở ToolHub xác nhận "Đang làm" nhé!`,
+    icon: 'alarm_on'
+  };
+}
+
 /**
- * Formats a concise Vietnamese status label for a due task reminder.
+ * Formats a concise Vietnamese status label for an active reminder.
  */
 export function formatTaskCountdownLabel(reminder: ActiveTaskReminder): {
   label: string;
@@ -164,7 +408,14 @@ export function formatTaskCountdownLabel(reminder: ActiveTaskReminder): {
   }
   if (reminder.diffSeconds >= -59) {
     return {
-      label: 'Đến giờ thực hiện',
+      label:
+        reminder.kind === 'study'
+          ? 'Đến giờ vào học'
+          : reminder.kind === 'event'
+          ? 'Đến giờ sự kiện'
+          : reminder.kind === 'work_shift'
+          ? 'Đến giờ vào ca'
+          : 'Đến giờ thực hiện',
       tone: 'now'
     };
   }

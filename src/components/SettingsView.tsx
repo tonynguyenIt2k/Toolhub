@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
@@ -8,7 +8,12 @@ import {
   compressWallpaperImage
 } from '../utils/backgroundPresets';
 import { APP_VERSION, AppUpdateInfo } from '../utils/appUpdater';
-import { getAppRuntimeLabel } from '../utils/nativeNotifications';
+import { getAppRuntimeLabel, isAndroidNativeApp } from '../utils/nativeNotifications';
+import {
+  BackgroundAlarmStatus,
+  getAndroidBackgroundAlarmStatus,
+  openAndroidBackgroundAlarmSettings
+} from '../utils/voiceAlert';
 import { ThemeSkySwitch, FullscreenSwitch, MinimalDownloadIcon } from './AnimatedControls';
 
 interface SettingsViewProps {
@@ -48,7 +53,7 @@ interface SettingsViewProps {
   onApplyPwaUpdate?: () => void;
   browserNotifyEnabled?: boolean;
   onRequestNotificationPermission?: () => void;
-  onTestNotification?: (kind: 'hourly' | 'shift' | 'task') => void;
+  onTestNotification?: (kind: 'hourly' | 'shift' | 'task' | 'study' | 'event' | 'work_shift') => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -95,7 +100,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [uploadError, setUploadError] = useState('');
   const [repoInput, setRepoInput] = useState(githubRepo);
   const [showApkGuide, setShowApkGuide] = useState(false);
+  const [bgAlarmStatus, setBgAlarmStatus] = useState<BackgroundAlarmStatus | null>(null);
   const runtimeLabel = getAppRuntimeLabel();
+  const isAndroidApk = isAndroidNativeApp();
+
+  useEffect(() => {
+    if (!isAndroidApk) return;
+    const refreshStatus = async () => {
+      const status = await getAndroidBackgroundAlarmStatus();
+      if (status) setBgAlarmStatus(status);
+    };
+    void refreshStatus();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isAndroidApk]);
 
   const handleSelectCustomWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -872,7 +895,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </button>
           </form>
 
-          {/* Native / System Notification Controls & 3 Friendly Tests */}
+          {/* Native / System Notification Controls & Lock-screen Readiness */}
           <div className="pt-3 border-t border-light-outline-variant/80 dark:border-dark-outline-variant/80 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -880,7 +903,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Thông báo nhắc tự động (Android &amp; PWA)
                 </p>
                 <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Nhắc báo cáo khung giờ, báo cáo giao ca và việc cần hoàn thành (trước 2 phút)
+                  Nhắc báo cáo, việc cần làm, lịch học, sự kiện &amp; lịch làm việc trước 2 phút (kể cả khi khóa màn hình)
                 </p>
               </div>
               <button
@@ -899,6 +922,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
+            {isAndroidApk && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[12px] bg-light-background/70 dark:bg-dark-background/55 border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
+                <div className="min-w-0">
+                  <p className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Thông báo khi khóa màn hình &amp; Chạy nền
+                  </p>
+                  <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                    {bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
+                      ? 'Đã tối ưu chạy nền & hẹn giờ chính xác khi khóa máy'
+                      : 'Cần cho phép chạy nền không tối ưu pin để chuông kêu khi tắt màn hình'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void openAndroidBackgroundAlarmSettings('auto')}
+                  className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] text-[11.5px] font-semibold border shrink-0 transition-colors cursor-pointer ${
+                    bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
+                      ? 'bg-sync-green/12 text-sync-green border-sync-green/30'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
+                      ? 'verified_user'
+                      : 'battery_charging_full'}
+                  </span>
+                  <span>
+                    {bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
+                      ? 'Cài đặt màn hình khóa'
+                      : 'Bật chạy nền ngay'}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {onTestNotification && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1">
@@ -909,21 +967,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() => onTestNotification('hourly')}
                   className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
                 >
-                  Báo cáo khung giờ
+                  Báo cáo giờ
                 </button>
                 <button
                   type="button"
                   onClick={() => onTestNotification('shift')}
                   className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
                 >
-                  Báo cáo giao ca
+                  Giao ca
                 </button>
                 <button
                   type="button"
                   onClick={() => onTestNotification('task')}
                   className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
                 >
-                  Việc cần hoàn thành
+                  Việc làm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTestNotification('study')}
+                  className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
+                >
+                  Lịch học
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTestNotification('event')}
+                  className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
+                >
+                  Sự kiện
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onTestNotification('work_shift')}
+                  className="h-7 px-2.5 rounded-[8px] bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary/60 transition-colors cursor-pointer"
+                >
+                  Lịch làm
                 </button>
               </div>
             )}

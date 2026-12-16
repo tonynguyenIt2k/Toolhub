@@ -1,5 +1,5 @@
 {
-  "version": "1.5.18",
-  "releasedAt": "2026-12-15T19:02:00.000Z",
-  "notes": "Giữ lưới thẻ Ghim truy cập nhanh cân đối trên máy tính để hiện đủ tên liên kết, đồng thời xếp biểu tượng, chữ và nút sao chép gọn trên cùng 1 hàng bên trong mỗi thẻ."
+  "version": "1.5.19",
+  "releasedAt": "2026-12-15T19:40:00.000Z",
+  "notes": "Khắc phục thông báo khi khóa màn hình Android (dùng báo thức ưu tiên cao, tự bật sáng màn hình & hiện nội dung công khai) và bổ sung nhắc tự động trước 2 phút cho Lịch học, Sự kiện cá nhân và Lịch làm việc."
 }

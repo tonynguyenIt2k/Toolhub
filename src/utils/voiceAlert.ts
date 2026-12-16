@@ -1,9 +1,41 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
+export interface BackgroundAlarmStatus {
+  exactAlarmAllowed: boolean;
+  ignoringBatteryOptimizations: boolean;
+}
+
+export interface ScheduledAndroidLockScreenAlarm {
+  id: number;
+  title: string;
+  body: string;
+  spokenText?: string;
+  kind?: string;
+  triggerAtMs: number;
+}
+
 interface VoiceAlertNativePlugin {
   speak(options: { text: string }): Promise<void>;
   stop(): Promise<void>;
-  scheduleVoiceAlert(options: { id: number; text: string; triggerAtMs: number }): Promise<void>;
+  showLockScreenNotification(options: {
+    id: number;
+    title: string;
+    body: string;
+    kind?: string;
+  }): Promise<void>;
+  consumePendingNotificationKind(): Promise<{ kind: string }>;
+  getBackgroundAlarmStatus(): Promise<BackgroundAlarmStatus>;
+  openBackgroundAlarmSettings(options?: {
+    target?: 'auto' | 'battery' | 'exact_alarm' | 'notifications';
+  }): Promise<void>;
+  scheduleVoiceAlert(options: {
+    id: number;
+    title?: string;
+    body?: string;
+    text?: string;
+    kind?: string;
+    triggerAtMs: number;
+  }): Promise<void>;
   cancelVoiceAlerts(options: { ids: number[] }): Promise<void>;
 }
 
@@ -86,13 +118,71 @@ export async function stopVietnameseAlert(): Promise<void> {
 }
 
 /**
- * Syncs background Android AlarmManager spoken voice alerts so Android speaks
- * the exact Vietnamese message even when ToolHub APK is in the background or screen is locked.
+ * Posts an immediate native Android VISIBILITY_PUBLIC lock-screen notification via VoiceAlertPlugin.
+ * Returns true if handled natively on Android.
+ */
+export async function showAndroidLockScreenNotificationNow(opts: {
+  id: number;
+  title: string;
+  body: string;
+  kind?: string;
+}): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return false;
+  }
+  try {
+    await VoiceAlert.showLockScreenNotification(opts);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function consumePendingAndroidNotificationKind(): Promise<string> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return '';
+  }
+  try {
+    const res = await VoiceAlert.consumePendingNotificationKind();
+    return res?.kind || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function getAndroidBackgroundAlarmStatus(): Promise<BackgroundAlarmStatus | null> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return null;
+  }
+  try {
+    return await VoiceAlert.getBackgroundAlarmStatus();
+  } catch {
+    return null;
+  }
+}
+
+export async function openAndroidBackgroundAlarmSettings(
+  target: 'auto' | 'battery' | 'exact_alarm' | 'notifications' = 'auto'
+): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return;
+  }
+  try {
+    await VoiceAlert.openBackgroundAlarmSettings({ target });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Syncs background Android AlarmManager.setAlarmClock lock-screen alarms (visual notification +
+ * screen wake + optional Vietnamese TTS voice) so reminders fire reliably even when ToolHub APK
+ * is closed or the phone screen is locked in deep Doze mode.
  */
 export async function syncAndroidScheduledVoiceAlerts(
-  items: Array<{ id: number; spokenText: string; triggerAtMs: number }>
-): Promise<void> {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  items: ScheduledAndroidLockScreenAlarm[]
+): Promise<number> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return 0;
 
   let prevIds: number[] = [];
   try {
@@ -113,12 +203,18 @@ export async function syncAndroidScheduledVoiceAlerts(
     }
 
     const nextIds: number[] = [];
+    const nowMs = Date.now();
     for (const item of items) {
-      const spoken = formatSpokenVietnameseText(item.spokenText);
-      if (!spoken || item.triggerAtMs <= Date.now() + 5000) continue;
+      const spoken = item.spokenText ? formatSpokenVietnameseText(item.spokenText) : '';
+      const hasTitle = Boolean(item.title && item.title.trim());
+      if ((!hasTitle && !spoken) || item.triggerAtMs <= nowMs + 5000) continue;
+
       await VoiceAlert.scheduleVoiceAlert({
         id: item.id,
+        title: item.title,
+        body: item.body,
         text: spoken,
+        kind: item.kind || '',
         triggerAtMs: item.triggerAtMs
       });
       nextIds.push(item.id);
@@ -129,7 +225,9 @@ export async function syncAndroidScheduledVoiceAlerts(
     } catch {
       // ignore
     }
+    return nextIds.length;
   } catch {
     // Gracefully ignore if native voice plugin is not present
+    return 0;
   }
 }
