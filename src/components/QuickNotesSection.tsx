@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { QuickNote, QuickNoteColor } from '../types';
 import { BottomSheetModal } from './BottomSheetModal';
+import { CLOSE_ROW_MENUS_EVENT } from './SwipeableRow';
 
 interface QuickNotesSectionProps {
   notes: QuickNote[];
@@ -106,6 +108,88 @@ export const QuickNotesSection: React.FC<QuickNotesSectionProps> = ({
   const [editContent, setEditContent] = useState('');
   const [editColor, setEditColor] = useState<QuickNoteColor>('default');
   const [editPinned, setEditPinned] = useState(false);
+
+  // Floating customization menu state (opened via left-click on any note card)
+  const [noteMenu, setNoteMenu] = useState<{
+    noteId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const noteMenuRef = useRef<HTMLDivElement>(null);
+
+  const activeMenuNote = useMemo(
+    () => (noteMenu ? notes.find((n) => n.id === noteMenu.noteId) || null : null),
+    [noteMenu, notes]
+  );
+
+  const closeNoteMenu = useCallback(() => {
+    setNoteMenu(null);
+  }, []);
+
+  useEffect(() => {
+    if (!noteMenu || !activeMenuNote) return;
+
+    window.dispatchEvent(new CustomEvent(CLOSE_ROW_MENUS_EVENT, { detail: 'quick_note_menu' }));
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeNoteMenu();
+    };
+    const handleScroll = () => closeNoteMenu();
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (noteMenuRef.current && noteMenuRef.current.contains(target)) {
+        return;
+      }
+      // Let clicking the same card toggle cleanly inside onClick without double-firing
+      const clickedCard = target?.closest<HTMLElement>('[data-quick-note-id]');
+      if (clickedCard?.dataset.quickNoteId === noteMenu.noteId) {
+        return;
+      }
+      closeNoteMenu();
+    };
+    const handleOtherMenuOpen = (e: Event) => {
+      const custom = e as CustomEvent<string | undefined>;
+      if (custom.detail !== 'quick_note_menu') {
+        closeNoteMenu();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener(CLOSE_ROW_MENUS_EVENT, handleOtherMenuOpen);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener(CLOSE_ROW_MENUS_EVENT, handleOtherMenuOpen);
+    };
+  }, [noteMenu, activeMenuNote, closeNoteMenu]);
+
+  const handleOpenNoteMenu = (
+    note: QuickNote,
+    e: React.MouseEvent<HTMLElement>
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onHaptic();
+
+    if (noteMenu && noteMenu.noteId === note.id && e.type === 'click') {
+      closeNoteMenu();
+      return;
+    }
+
+    let x = e.clientX;
+    let y = e.clientY;
+    if (x === 0 && y === 0) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      x = Math.round(rect.left + rect.width / 2);
+      y = Math.round(rect.top + Math.min(rect.height, 64));
+    }
+
+    setNoteMenu({ noteId: note.id, x, y });
+  };
 
   const pinnedCount = useMemo(() => notes.filter((n) => n.isPinned).length, [notes]);
 
@@ -334,17 +418,23 @@ export const QuickNotesSection: React.FC<QuickNotesSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {visibleNotes.map((note) => {
                 const colorMeta = NOTE_COLOR_META[note.color] || NOTE_COLOR_META.default;
+                const isMenuActive = noteMenu?.noteId === note.id;
                 return (
-                  <article
+                  <button
                     key={note.id}
-                    className={`group rounded-[14px] border p-3.5 flex flex-col justify-between gap-2.5 transition-colors duration-150 ${colorMeta.cardClass}`}
+                    type="button"
+                    data-quick-note-id={note.id}
+                    aria-haspopup="menu"
+                    aria-expanded={isMenuActive}
+                    onClick={(e) => handleOpenNoteMenu(note, e)}
+                    onContextMenu={(e) => handleOpenNoteMenu(note, e)}
+                    className={`group text-left rounded-[14px] border p-3.5 flex flex-col justify-between gap-2.5 transition-all duration-150 cursor-pointer hover:border-light-primary/50 dark:hover:border-dark-primary/50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/60 dark:focus-visible:ring-dark-primary/60 ${colorMeta.cardClass} ${
+                      isMenuActive
+                        ? 'ring-2 ring-light-primary/55 dark:ring-dark-primary/55 border-light-primary/60 dark:border-dark-primary/60'
+                        : ''
+                    }`}
                   >
-                    {/* Note Body (click to edit) */}
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(note)}
-                      className="text-left min-w-0 flex-1 flex flex-col gap-1 cursor-pointer"
-                    >
+                    <div className="min-w-0 w-full flex-1 flex flex-col gap-1">
                       {note.title && (
                         <h3 className="text-[13.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug line-clamp-1">
                           {note.title}
@@ -353,68 +443,15 @@ export const QuickNotesSection: React.FC<QuickNotesSectionProps> = ({
                       <p className="text-[12.5px] text-light-on-surface/90 dark:text-dark-on-surface/90 whitespace-pre-wrap break-words leading-relaxed line-clamp-5">
                         {note.content}
                       </p>
-                    </button>
+                    </div>
 
-                    {/* Footer: Timestamp & Quick Actions */}
-                    <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between gap-2">
+                    <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] w-full flex items-center justify-between gap-2">
                       <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
                         {formatNoteTime(note.updatedAt || note.createdAt)}
                         {note.isPinned ? ' · Đã ghim' : ''}
                       </span>
-
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onHaptic();
-                            void onTogglePinNote(note.id);
-                          }}
-                          title={note.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
-                          aria-label={note.isPinned ? 'Bỏ ghim ghi chú' : 'Ghim ghi chú lên đầu'}
-                          className={`w-7 h-7 rounded-[8px] inline-flex items-center justify-center transition-colors cursor-pointer ${
-                            note.isPinned
-                              ? 'text-amber-600 dark:text-amber-400 bg-amber-500/12'
-                              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            push_pin
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onHaptic();
-                            const fullText = note.title
-                              ? `${note.title}\n${note.content}`
-                              : note.content;
-                            onCopyText(fullText, 'Đã sao chép ghi chú');
-                          }}
-                          title="Sao chép ghi chú"
-                          aria-label="Sao chép nội dung ghi chú"
-                          className="w-7 h-7 rounded-[8px] inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                            content_copy
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onHaptic();
-                            void onDeleteNote(note.id);
-                          }}
-                          title="Xóa ghi chú"
-                          aria-label="Xóa ghi chú"
-                          className="w-7 h-7 rounded-[8px] inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-delete-red hover:bg-delete-red/10 transition-colors cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            delete_outline
-                          </span>
-                        </button>
-                      </div>
                     </div>
-                  </article>
+                  </button>
                 );
               })}
             </div>
@@ -572,6 +609,159 @@ export const QuickNotesSection: React.FC<QuickNotesSectionProps> = ({
           </button>
         </div>
       </BottomSheetModal>
+
+      {/* Floating Left-Click Customization Menu for Quick Notes */}
+      {noteMenu &&
+        activeMenuNote &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          (() => {
+            const menuWidth = 224;
+            const menuHeight = 266;
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            const left = Math.min(Math.max(8, noteMenu.x), vw - menuWidth - 8);
+            const top = Math.min(Math.max(8, noteMenu.y), vh - menuHeight - 8);
+            const menuHeading =
+              activeMenuNote.title?.trim() ||
+              activeMenuNote.content.split('\n')[0]?.trim() ||
+              'Ghi chú';
+
+            return (
+              <div
+                ref={noteMenuRef}
+                role="menu"
+                aria-label={`Tùy chỉnh ghi chú ${menuHeading}`}
+                style={{ top, left }}
+                className="soft-glass-modal fixed z-50 w-[224px] rounded-[18px] p-1.5 flex flex-col gap-0.5 animate-fade-in"
+              >
+                <div className="px-2.5 py-1.5 border-b border-light-outline-variant dark:border-dark-outline-variant mb-0.5">
+                  <p className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                    {menuHeading}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onHaptic();
+                    const fullText = activeMenuNote.title
+                      ? `${activeMenuNote.title}\n${activeMenuNote.content}`
+                      : activeMenuNote.content;
+                    onCopyText(fullText, 'Đã sao chép ghi chú');
+                    closeNoteMenu();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"
+                >
+                  <span
+                    className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    content_copy
+                  </span>
+                  <span>Sao chép nội dung</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onHaptic();
+                    void onTogglePinNote(activeMenuNote.id);
+                    closeNoteMenu();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"
+                >
+                  <span
+                    className="material-symbols-outlined text-[17px] text-pin-amber"
+                    aria-hidden="true"
+                  >
+                    {activeMenuNote.isPinned ? 'keep_off' : 'push_pin'}
+                  </span>
+                  <span>{activeMenuNote.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeNoteMenu();
+                    openEditModal(activeMenuNote);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"
+                >
+                  <span
+                    className="material-symbols-outlined text-[17px] text-edit-blue dark:text-dark-primary"
+                    aria-hidden="true"
+                  >
+                    edit
+                  </span>
+                  <span>Chỉnh sửa</span>
+                </button>
+
+                {/* Quick Color Switcher */}
+                <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Màu thẻ
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {COLOR_KEYS.map((colorKey) => {
+                      const meta = NOTE_COLOR_META[colorKey];
+                      const isSelected = (activeMenuNote.color || 'default') === colorKey;
+                      return (
+                        <button
+                          key={colorKey}
+                          type="button"
+                          aria-label={`Đổi màu ${meta.label}`}
+                          title={meta.label}
+                          onClick={() => {
+                            onHaptic();
+                            if (activeMenuNote.color !== colorKey) {
+                              void onUpdateNote(activeMenuNote.id, {
+                                title: activeMenuNote.title,
+                                content: activeMenuNote.content,
+                                color: colorKey,
+                                isPinned: Boolean(activeMenuNote.isPinned)
+                              });
+                            }
+                            closeNoteMenu();
+                          }}
+                          className={`w-5 h-5 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                            isSelected
+                              ? 'ring-2 ring-offset-1 ring-light-primary dark:ring-dark-primary ring-offset-light-surface dark:ring-offset-dark-surface scale-110'
+                              : 'opacity-80 hover:opacity-100 hover:scale-105'
+                          }`}
+                        >
+                          <span className={`w-3.5 h-3.5 rounded-full ${meta.swatch}`} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="my-0.5 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onHaptic();
+                    closeNoteMenu();
+                    void onDeleteNote(activeMenuNote.id);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-delete-red hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-left cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    delete
+                  </span>
+                  <span>Xóa ghi chú</span>
+                </button>
+              </div>
+            );
+          })(),
+          document.body
+        )}
     </section>
   );
 };
