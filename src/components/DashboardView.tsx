@@ -826,14 +826,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* Main Workspace: 2 columns on lg/xl, panoramic 3 columns side-by-side on 2xl monitors */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div className="lg:col-span-6 2xl:contents flex flex-col gap-5">
           {/* QUICK HOURLY COUNTER WIDGET */}
           <section
             aria-labelledby="quick-hourly-heading"
-            className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
+            className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col h-[350px] 2xl:h-[440px]"
           >
-            <div className="px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
+            <div className="shrink-0 px-4 py-3 border-b border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <AnimatedGaugeIcon
                   size={25}
@@ -868,7 +868,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Compact Slot Picker (filtered to today's work schedule) */}
-            <div className="px-3.5 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-white/30 dark:bg-white/[0.025] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <div className="shrink-0 px-3.5 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-white/30 dark:bg-white/[0.025] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {visibleQuickSlots.length === 0 ? (
                 <div className="w-full flex items-center justify-between gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   <span>Hôm nay nghỉ ({todayReportScope.summaryLabel})</span>
@@ -946,7 +946,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* 4-Row Modern Stepper List (Synced with ReportsView) */}
-            <div className="divide-y divide-light-outline-variant/80 dark:divide-dark-outline-variant/80">
+            <div className="flex-1 min-h-0 flex flex-col overflow-y-auto soft-glass-scroll overscroll-contain divide-y divide-light-outline-variant/80 dark:divide-dark-outline-variant/80">
               {(
                 [
                   { key: 'htktCount', label: 'SL khách vào HTKT' },
@@ -959,7 +959,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 return (
                   <div
                     key={key}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-white/35 dark:hover:bg-white/[0.03] transition-colors"
+                    className="flex-1 min-h-[58px] px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-white/35 dark:hover:bg-white/[0.03] transition-colors"
                   >
                     <span
                       className={`text-[13.5px] leading-snug transition-colors ${
@@ -986,10 +986,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* VIỆC CẦN LÀM */}
           <section
             aria-labelledby="tasks-section-heading"
-            className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
+            className="2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col h-[410px] 2xl:h-[440px]"
           >
           {/* Card Header */}
-          <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <AnimatedChecklistIcon size={23} className="shrink-0" />
               <h2
@@ -1030,7 +1030,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Quick-Add Form */}
           <form
             onSubmit={handleSubmitQuickTask}
-            className="p-3 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/60 dark:bg-dark-background/50 flex flex-col gap-2"
+            className="shrink-0 p-3 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/60 dark:bg-dark-background/50 flex flex-col gap-2"
           >
             <div className="flex items-center gap-2">
               <input
@@ -1130,7 +1130,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
           )}
 
-          {/* Task Items List */}
+          {/* Task Items List (Vertically Scrollable) */}
+          <div className="flex-1 min-h-0 overflow-y-auto soft-glass-scroll overscroll-contain">
           {visibleTasks.length > 0 ? (
             <ul className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {visibleTasks.map((task) => {
@@ -1276,7 +1277,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })}
             </ul>
           ) : (
-            <div className="py-10 px-6 text-center flex flex-col items-center gap-1.5">
+            <div className="h-full py-10 px-6 text-center flex flex-col items-center justify-center gap-1.5">
               <span
                 className="material-symbols-outlined text-[28px] text-light-on-surface-variant dark:text-dark-on-surface-variant opacity-70"
                 aria-hidden="true"
@@ -1295,16 +1296,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
           )}
+          </div>
         </section>
         </div>
 
         {/* RIGHT COLUMN: LỊCH LÀM VIỆC */}
         <section
           aria-labelledby="schedule-section-heading"
-          className="lg:col-span-6 2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col"
+          className="lg:col-span-6 2xl:col-span-4 soft-glass-card rounded-[20px] overflow-hidden flex flex-col h-[440px] lg:h-[780px] 2xl:h-[440px]"
         >
           {/* Card Header */}
-          <div className="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <AnimatedCalendarIcon size={23} className="shrink-0" />
               <h2
@@ -1379,6 +1381,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
           )}
 
+          {/* Scrollable Body: Schedule Rows + Personal Events */}
+          <div className="flex-1 min-h-0 overflow-y-auto soft-glass-scroll overscroll-contain flex flex-col">
           {/* Schedule Rows */}
           {sortedSchedules.length > 0 ? (
             <div className="p-3 flex flex-col gap-2">
@@ -1600,7 +1604,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {/* Integrated Personal Events Section inside Lịch làm việc Card */}
-          <div className="border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-3.5 sm:px-4 py-3 flex flex-col gap-2.5">
+          <div className="mt-auto border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-3.5 sm:px-4 py-3 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <span
@@ -1800,6 +1804,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>Thêm cưới hỏi, sinh nhật... để tự động báo trùng ca làm và lịch học.</span>
               </div>
             )}
+          </div>
           </div>
         </section>
       </div>
