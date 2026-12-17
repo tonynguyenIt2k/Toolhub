@@ -508,7 +508,7 @@ function getStudyWindowMinutes(entry: StudyEntry): { start: number; end: number 
 }
 
 function getShiftWindowMinutes(shift: ScheduleEntry): { start: number; end: number } | null {
-  if (shift.shiftType === 'off') return null;
+  if (shift.shiftType === 'off' || shift.isCoveredByOther) return null;
   const parsed = parseRangeMinutes(shift.timeRange);
   if (parsed) return parsed;
   if (shift.shiftType === 'morning') return { start: 8 * 60, end: 15 * 60 };
@@ -535,7 +535,7 @@ export function findConflictingWorkShift(
   const studyWin = getStudyWindowMinutes(studyEntry);
 
   for (const shift of workSchedules) {
-    if (shift.shiftType === 'off') continue;
+    if (shift.shiftType === 'off' || shift.isCoveredByOther) continue;
 
     const shiftShortDate = shift.dateStr ? normalizeDateStr(shift.dateStr) : '';
     const shiftWk = shift.weekdayKey || extractWeekdayKey(shift.dayLabel || '');

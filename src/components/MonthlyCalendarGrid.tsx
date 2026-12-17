@@ -276,7 +276,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
         dayEvents.some((ev) => conflictEventIds.has(ev.id)) ||
         (dayShifts.length > 0 &&
           dayStudies.length > 0 &&
-          dayShifts.some((sh) => sh.shiftType !== 'off'));
+          dayShifts.some((sh) => sh.shiftType !== 'off' && !sh.isCoveredByOther));
 
       if (inCurrentMonth) {
         countInMonth += dayShifts.length + dayStudies.length + dayEvents.length;

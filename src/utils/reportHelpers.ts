@@ -133,7 +133,7 @@ function parseTimeRangeHours(timeRange: string): { start: number; end: number } 
 }
 
 export function getSlotsForScheduleEntry(entry: ScheduleEntry): HourlySlot[] {
-  if (entry.shiftType === 'off') return [];
+  if (entry.shiftType === 'off' || entry.isCoveredByOther) return [];
 
   const parsedRange = parseTimeRangeHours(entry.timeRange || '');
   if (parsedRange) {
@@ -183,15 +183,21 @@ export function getTodayReportScope(
     };
   }
 
-  const workingEntries = todayEntries.filter((e) => e.shiftType !== 'off');
+  const workingEntries = todayEntries.filter((e) => e.shiftType !== 'off' && !e.isCoveredByOther);
   if (workingEntries.length === 0) {
+    const first = todayEntries[0];
+    const coveredSummary = first.isCoveredByOther
+      ? first.coveredBy?.trim()
+        ? `${first.coveredBy.trim()} làm hộ`
+        : 'Người khác làm hộ'
+      : first.shiftName || 'Nghỉ (OFF)';
     return {
       hasScheduleToday: true,
       isOffToday: true,
       todayEntries,
       slots: [],
       shifts: [],
-      summaryLabel: todayEntries[0].shiftName || 'Nghỉ (OFF)'
+      summaryLabel: coveredSummary
     };
   }
 

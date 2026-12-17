@@ -96,7 +96,7 @@ export function getPersonalEventStartTime(event: PersonalEvent): ParsedTaskTime 
 }
 
 export function getWorkShiftStartTime(shift: ScheduleEntry): ParsedTaskTime | null {
-  if (shift.shiftType === 'off') return null;
+  if (shift.shiftType === 'off' || shift.isCoveredByOther) return null;
   const parsed = parseTaskDueTime(shift.timeRange);
   if (parsed) return parsed;
   if (shift.shiftType === 'afternoon') return makeParsedTime(14, 0);
@@ -294,9 +294,9 @@ export function findAllDueUpcomingReminders(params: {
     }
   }
 
-  // 4. Work shifts (Lịch làm việc hôm nay, bỏ qua ngày OFF)
+  // 4. Work shifts (Lịch làm việc hôm nay, bỏ qua ngày OFF và ca người khác làm hộ)
   for (const shift of params.schedules) {
-    if (shift.shiftType === 'off') continue;
+    if (shift.shiftType === 'off' || shift.isCoveredByOther) continue;
     if (!isScheduleEntryToday(shift, now)) continue;
     const parsedTime = getWorkShiftStartTime(shift);
     if (!parsedTime) continue;

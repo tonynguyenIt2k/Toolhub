@@ -519,7 +519,7 @@ export async function syncAndroidScheduledReminders(params: {
     for (const targetDay of daysToSchedule) {
       const dKey = getTodayDateKey(targetDay);
       for (const shift of workSchedules) {
-        if (shift.shiftType === 'off') continue;
+        if (shift.shiftType === 'off' || shift.isCoveredByOther) continue;
         if (!isScheduleEntryToday(shift, targetDay)) continue;
         const parsed = getWorkShiftStartTime(shift);
         if (!parsed) continue;

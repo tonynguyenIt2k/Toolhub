@@ -143,7 +143,7 @@ function parseShiftRangeMinutes(rangeStr?: string): { start: number; end: number
 }
 
 function getWorkShiftWindow(shift: ScheduleEntry): { start: number; end: number } | null {
-  if (shift.shiftType === 'off') return null;
+  if (shift.shiftType === 'off' || shift.isCoveredByOther) return null;
   const parsed = parseShiftRangeMinutes(shift.timeRange);
   if (parsed) return parsed;
   if (shift.shiftType === 'morning') return { start: 8 * 60, end: 15 * 60 };
@@ -339,7 +339,7 @@ export function findEventConflicts(
   const studyClasses: StudyEntry[] = [];
 
   for (const shift of workSchedules) {
-    if (shift.shiftType === 'off') continue;
+    if (shift.shiftType === 'off' || shift.isCoveredByOther) continue;
     const shiftWk = shift.weekdayKey || extractWeekdayKey(shift.dayLabel || '');
     if (!datesMatchEventAndTarget(event, shift.dateStr, shiftWk, now)) continue;
     const shiftWin = getWorkShiftWindow(shift);
@@ -371,7 +371,7 @@ export function findPersonalEventsForWorkShift(
   personalEvents: PersonalEvent[],
   now: Date = new Date()
 ): PersonalEvent[] {
-  if (shift.shiftType === 'off' || personalEvents.length === 0) return [];
+  if (shift.shiftType === 'off' || shift.isCoveredByOther || personalEvents.length === 0) return [];
   const shiftWin = getWorkShiftWindow(shift);
   if (!shiftWin) return [];
   const shiftWk = shift.weekdayKey || extractWeekdayKey(shift.dayLabel || '');
