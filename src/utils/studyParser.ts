@@ -368,6 +368,113 @@ export function isStudyEntryToday(entry: StudyEntry, now: Date = new Date()): bo
   return (entry.weekdayKey || '').toUpperCase() === todayWeekday;
 }
 
+/**
+ * Returns true if a dated study entry is already in the past (previous date, or today after its end time).
+ * Undated weekly recurring entries return false.
+ */
+export function isStudyEntryPast(entry: StudyEntry, now: Date = new Date()): boolean {
+  if (!entry.dateStr || !entry.dateStr.trim()) return false;
+  const parsed = parseFlexibleStudyDate(entry.dateStr);
+  if (!parsed) return false;
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(
+    parsed.dateObj.getFullYear(),
+    parsed.dateObj.getMonth(),
+    parsed.dateObj.getDate()
+  ).getTime();
+
+  const diffDays = Math.round((targetStart - todayStart) / 86400000);
+  if (diffDays < 0) return true;
+  if (diffDays > 0) return false;
+
+  // Same calendar day: check if the session has already finished
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const endMins = toMinutes(entry.endTime);
+  if (endMins !== null) {
+    return nowMins >= endMins;
+  }
+  const startMins = toMinutes(entry.startTime);
+  if (startMins !== null) {
+    return nowMins >= startMins + 120;
+  }
+  if (entry.session === 'morning') return nowMins >= 12 * 60;
+  if (entry.session === 'afternoon') return nowMins >= 17 * 60 + 30;
+  return nowMins >= 22 * 60;
+}
+
+export interface UpcomingStudyResult {
+  entry: StudyEntry;
+  isToday: boolean;
+  label: string;
+}
+
+/**
+ * Finds the soonest upcoming (or currently active today) study session.
+ * Never falls back to past dated sessions.
+ */
+export function findNextUpcomingStudyEntry(
+  entries: StudyEntry[],
+  now: Date = new Date()
+): UpcomingStudyResult | null {
+  if (!entries || entries.length === 0) return null;
+  const sorted = sortStudyEntries(entries);
+
+  // 1. Active / not-yet-ended session today
+  const activeToday = sorted.find(
+    (entry) => isStudyEntryToday(entry, now) && !isStudyEntryPast(entry, now)
+  );
+  if (activeToday) {
+    return { entry: activeToday, isToday: true, label: 'Hôm nay' };
+  }
+
+  // 2. Soonest future dated session (diffDays > 0)
+  for (const entry of sorted) {
+    if (!entry.dateStr || !entry.dateStr.trim()) continue;
+    if (isStudyEntryPast(entry, now)) continue;
+    const rel = getRelativeDateLabel(entry.dateStr, now);
+    if (rel && rel.tone === 'upcoming') {
+      return { entry, isToday: false, label: rel.label };
+    }
+  }
+
+  // 3. Fallback only to recurring (undated) weekly classes, sorted by soonest weekday from today
+  const recurring = sorted.filter((entry) => !entry.dateStr || !entry.dateStr.trim());
+  if (recurring.length > 0) {
+    const todayWk = getWeekdayKeyFromDate(now);
+    const todayIdx = todayWk in WEEKDAY_ORDER ? WEEKDAY_ORDER[todayWk] : 0;
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+
+    let best: StudyEntry | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+
+    for (const entry of recurring) {
+      const idx = entry.weekdayKey in WEEKDAY_ORDER ? WEEKDAY_ORDER[entry.weekdayKey] : 7;
+      let dayDelta = (idx - todayIdx + 7) % 7;
+      const startMins = toMinutes(entry.startTime) ?? (entry.session === 'morning' ? 480 : entry.session === 'afternoon' ? 810 : 1080);
+      const endMins = toMinutes(entry.endTime) ?? startMins + 120;
+      if (dayDelta === 0 && nowMins >= endMins) {
+        dayDelta = 7;
+      }
+      const score = dayDelta * 1440 + startMins;
+      if (score < bestScore) {
+        bestScore = score;
+        best = entry;
+      }
+    }
+
+    if (best) {
+      return {
+        entry: best,
+        isToday: false,
+        label: WEEKDAY_DISPLAY[best.weekdayKey] || best.weekdayKey
+      };
+    }
+  }
+
+  return null;
+}
+
 export function formatStudyTimeRange(entry: Pick<StudyEntry, 'startTime' | 'endTime'>): string {
   if (entry.startTime && entry.endTime) return `${entry.startTime} – ${entry.endTime}`;
   if (entry.startTime) return entry.startTime;

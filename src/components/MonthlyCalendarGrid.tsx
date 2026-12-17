@@ -1,6 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { PersonalEvent, ScheduleEntry, StudyEntry } from '../types';
-import { WEEKDAY_DISPLAY, getWeekdayKeyFromDate } from '../utils/scheduleParser';
+import {
+  WEEKDAY_DISPLAY,
+  formatCoveredShiftLabel,
+  getWeekdayKeyFromDate,
+  resolveScheduleIsoDate
+} from '../utils/scheduleParser';
 import {
   STUDY_SESSION_SHORT,
   formatStudyTimeRange,
@@ -13,13 +18,18 @@ import {
   getEffectiveEventDate
 } from '../utils/eventHelpers';
 
-export type CalendarViewMode = 'list' | 'week' | 'month';
+export type CalendarViewMode = 'list' | 'week' | 'month' | 'year';
 
 interface MonthlyCalendarGridProps {
-  mode: 'study' | 'events' | 'unified';
+  mode: 'work' | 'study' | 'events' | 'unified';
   workSchedules: ScheduleEntry[];
-  studyEntries: StudyEntry[];
-  events: PersonalEvent[];
+  studyEntries?: StudyEntry[];
+  events?: PersonalEvent[];
+  compact?: boolean;
+  initialYear?: number;
+  initialMonth?: number;
+  onAddCoveredShift?: (isoDate: string) => void;
+  onEditShift?: (entry: ScheduleEntry) => void;
   onEditStudy?: (entry: StudyEntry) => void;
   onEditEvent?: (event: PersonalEvent) => void;
   onHaptic?: () => void;
@@ -88,8 +98,13 @@ function resolveDatedEntryForMonth(
 export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
   mode,
   workSchedules,
-  studyEntries,
-  events,
+  studyEntries = [],
+  events = [],
+  compact = false,
+  initialYear,
+  initialMonth,
+  onAddCoveredShift,
+  onEditShift,
   onEditStudy,
   onEditEvent,
   onHaptic
@@ -97,9 +112,14 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
   const now = useMemo(() => new Date(), []);
   const todayIso = useMemo(() => toIsoDateKey(now), [now]);
 
-  const [viewYear, setViewYear] = useState<number>(() => now.getFullYear());
-  const [viewMonth, setViewMonth] = useState<number>(() => now.getMonth()); // 0-indexed
+  const [viewYear, setViewYear] = useState<number>(() => initialYear ?? now.getFullYear());
+  const [viewMonth, setViewMonth] = useState<number>(() => initialMonth ?? now.getMonth()); // 0-indexed
   const [selectedIso, setSelectedIso] = useState<string>(todayIso);
+
+  useEffect(() => {
+    if (typeof initialYear === 'number') setViewYear(initialYear);
+    if (typeof initialMonth === 'number') setViewMonth(initialMonth);
+  }, [initialYear, initialMonth]);
 
   const isViewingCurrentMonth =
     viewYear === now.getFullYear() && viewMonth === now.getMonth();
@@ -157,7 +177,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
   }, [mode, events, studyEntries, now, viewYear, viewMonth]);
 
   // Build 35 or 42 calendar cells starting on Monday (T2)
-  const { cells, monthItemCount } = useMemo(() => {
+  const { cells, monthItemCount, monthCoveredCount } = useMemo(() => {
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     // JS getDay(): 0 = Sun, 1 = Mon ... 6 = Sat -> convert to Monday-first offset (0 = Mon ... 6 = Sun)
@@ -166,9 +186,12 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
 
     // Pre-index dated shifts
     const shiftsByIso = new Map<string, ScheduleEntry[]>();
-    if (mode === 'unified') {
+    if (mode === 'work' || mode === 'unified') {
       for (const sh of workSchedules) {
-        const iso = resolveDatedEntryForMonth(sh.dateStr, sh.dayLabel, viewYear, now);
+        const hasExplicitYear = /\b20\d{2}\b/.test(`${sh.dateStr || ''} ${sh.dayLabel || ''}`);
+        const iso = hasExplicitYear
+          ? resolveScheduleIsoDate(sh, viewYear)
+          : resolveDatedEntryForMonth(sh.dateStr, sh.dayLabel, viewYear, now);
         if (iso) {
           const list = shiftsByIso.get(iso) || [];
           list.push(sh);
@@ -228,6 +251,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
 
     const built: DayBucket[] = [];
     let countInMonth = 0;
+    let coveredInMonth = 0;
 
     for (let i = 0; i < totalCells; i++) {
       const dateObj = new Date(viewYear, viewMonth, 1 - startOffset + i);
@@ -256,6 +280,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
 
       if (inCurrentMonth) {
         countInMonth += dayShifts.length + dayStudies.length + dayEvents.length;
+        coveredInMonth += dayShifts.filter((s) => s.isCoveredByOther).length;
       }
 
       built.push({
@@ -271,7 +296,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
       });
     }
 
-    return { cells: built, monthItemCount: countInMonth };
+    return { cells: built, monthItemCount: countInMonth, monthCoveredCount: coveredInMonth };
   }, [viewYear, viewMonth, mode, workSchedules, studyEntries, events, now, todayIso]);
 
   const selectedDay = useMemo(() => {
@@ -334,7 +359,15 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[12px]">
+        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          {monthCoveredCount > 0 && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-[11px] font-semibold tabular-nums">
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                swap_horiz
+              </span>
+              <span>{monthCoveredCount} làm hộ</span>
+            </span>
+          )}
           <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
             {monthItemCount > 0 ? `${monthItemCount} lịch trong tháng` : 'Chưa có lịch tháng này'}
           </span>
@@ -357,7 +390,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
       </div>
 
       {/* 7-Column Calendar Matrix */}
-      <div className="p-2.5 sm:p-4">
+      <div className={compact ? 'p-2.5' : 'p-2.5 sm:p-4'}>
         {/* Weekday Column Labels */}
         <div className="grid grid-cols-7 gap-1 sm:gap-1.5 mb-1.5">
           {WEEKDAY_HEADERS.map((wk, idx) => (
@@ -381,15 +414,21 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
             const total = cell.shifts.length + cell.studies.length + cell.events.length;
 
             // Compact chips for desktop cells
+            const hasCoveredShift = cell.shifts.some((sh) => sh.isCoveredByOther);
             const chips: { key: string; label: string; tone: string }[] = [];
             for (const sh of cell.shifts) {
               chips.push({
                 key: `sh-${sh.id}`,
-                label: sh.shiftName,
-                tone:
-                  sh.shiftType === 'off'
-                    ? 'bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                label: sh.isCoveredByOther
+                  ? sh.coveredBy?.trim()
+                    ? `Làm hộ: ${sh.coveredBy.trim()}`
+                    : `Làm hộ · ${sh.shiftName}`
+                  : sh.shiftName,
+                tone: sh.isCoveredByOther
+                  ? 'bg-amber-500/18 text-amber-800 dark:text-amber-200 font-semibold'
+                  : sh.shiftType === 'off'
+                  ? 'bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                  : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
               });
             }
             for (const st of cell.studies) {
@@ -419,11 +458,15 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                     setViewMonth(cell.dateObj.getMonth());
                   }
                 }}
-                className={`relative rounded-[10px] sm:rounded-[11px] border p-1 sm:p-1.5 min-h-[54px] sm:min-h-[86px] flex flex-col justify-between text-left transition-all cursor-pointer ${
+                className={`relative rounded-[10px] sm:rounded-[11px] border p-1 ${
+                  compact ? 'min-h-[42px]' : 'sm:p-1.5 min-h-[54px] sm:min-h-[86px]'
+                } flex flex-col justify-between text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'border-light-primary dark:border-dark-primary bg-[#F2F7FF] dark:bg-[#16233B] ring-1 ring-light-primary/30 dark:ring-dark-primary/30'
                     : cell.hasConflict
                     ? 'border-delete-red/40 bg-[#FFF5F5] dark:bg-[#241519]'
+                    : hasCoveredShift && cell.inCurrentMonth
+                    ? 'border-amber-500/45 bg-amber-500/[0.06] dark:bg-amber-400/[0.07] hover:border-amber-500/70'
                     : cell.inCurrentMonth
                     ? 'border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface dark:bg-dark-surface hover:border-light-primary/50 dark:hover:border-dark-primary/50'
                     : 'border-transparent bg-light-background/55 dark:bg-dark-background/35 opacity-45 hover:opacity-75'
@@ -450,10 +493,17 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                   )}
                 </div>
 
-                {/* Mobile Dots */}
+                {/* Mobile / Compact Dots */}
                 {total > 0 && (
-                  <div className="flex sm:hidden items-center justify-center gap-0.5 pt-1 flex-wrap">
-                    {cell.shifts.length > 0 && (
+                  <div className={`${compact ? 'flex' : 'flex sm:hidden'} items-center justify-center gap-0.5 pt-0.5 flex-wrap`}>
+                    {hasCoveredShift && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                        title="Ca người khác làm hộ"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {cell.shifts.some((sh) => !sh.isCoveredByOther) && (
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
                     )}
                     {cell.studies.length > 0 && (
@@ -466,7 +516,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                 )}
 
                 {/* Desktop Compact Labels */}
-                {chips.length > 0 && (
+                {!compact && chips.length > 0 && (
                   <div className="hidden sm:flex flex-col gap-0.5 w-full mt-1 min-w-0">
                     {chips.slice(0, 2).map((chip) => (
                       <span
@@ -490,10 +540,10 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
       </div>
 
       {/* Selected Day Detail Drawer */}
-      <div className="border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/35 px-4 py-3 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
+      <div className={`border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/35 ${compact ? 'px-3 py-2.5' : 'px-4 py-3'} flex flex-col gap-2`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
+            <span className="text-[12.5px] sm:text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
               {WEEKDAY_DISPLAY[selectedDay.weekdayKey] || selectedDay.weekdayKey} ·{' '}
               <span className="font-mono tabular-nums">{formatFullDate(selectedDay.dateObj)}</span>
             </span>
@@ -511,36 +561,92 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
               </span>
             )}
           </div>
-          <span className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-            {selectedTotal} mục
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {onAddCoveredShift && (
+              <button
+                type="button"
+                onClick={() => {
+                  onHaptic?.();
+                  onAddCoveredShift(selectedDay.isoKey);
+                }}
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/35 text-[11px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  swap_horiz
+                </span>
+                <span>+ Ca làm hộ</span>
+              </button>
+            )}
+            <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+              {selectedTotal} mục
+            </span>
+          </div>
         </div>
 
         {selectedTotal === 0 ? (
-          <p className="text-[12.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant py-1">
+          <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant py-0.5">
             Không có lịch nào trong ngày này.
           </p>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {selectedDay.shifts.map((sh) => (
-              <div
-                key={`sel-sh-${sh.id}`}
-                className="rounded-[10px] border border-emerald-500/25 bg-light-surface dark:bg-dark-surface px-3 py-2 flex items-center justify-between gap-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full shrink-0 bg-emerald-500" aria-hidden="true" />
-                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
-                    Lịch làm
-                  </span>
-                  <span className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                    {sh.shiftName}
-                  </span>
-                </div>
-                <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
-                  {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
-                </span>
-              </div>
-            ))}
+            {selectedDay.shifts.map((sh) => {
+              const isCovered = Boolean(sh.isCoveredByOther);
+              const coveredLabel = formatCoveredShiftLabel(sh);
+              const Wrapper = onEditShift ? 'button' : 'div';
+              return (
+                <Wrapper
+                  key={`sel-sh-${sh.id}`}
+                  {...(onEditShift
+                    ? {
+                        type: 'button' as const,
+                        onClick: () => {
+                          onHaptic?.();
+                          onEditShift(sh);
+                        }
+                      }
+                    : {})}
+                  className={`w-full text-left rounded-[10px] border px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                    isCovered
+                      ? 'border-amber-500/40 bg-amber-500/[0.08] dark:bg-amber-400/[0.09] hover:border-amber-500/65'
+                      : 'border-emerald-500/25 bg-light-surface dark:bg-dark-surface hover:border-light-primary/55'
+                  } ${onEditShift ? 'cursor-pointer' : ''}`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isCovered ? 'bg-amber-500' : 'bg-emerald-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={`text-[11px] font-semibold shrink-0 ${
+                        isCovered
+                          ? 'text-amber-800 dark:text-amber-300'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {isCovered ? coveredLabel : 'Lịch làm'}
+                    </span>
+                    <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                      {sh.shiftName}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-mono text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                      {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
+                    </span>
+                    {onEditShift && (
+                      <span
+                        className="material-symbols-outlined text-[15px] text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        aria-hidden="true"
+                      >
+                        {isCovered ? 'edit' : 'swap_horiz'}
+                      </span>
+                    )}
+                  </div>
+                </Wrapper>
+              );
+            })}
 
             {selectedDay.studies.map((st) => (
               <button

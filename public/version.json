@@ -1,5 +1,5 @@
 {
-  "version": "1.5.20",
-  "releasedAt": "2026-12-16T06:10:00.000Z",
-  "notes": "Bổ sung lời chào theo khung giờ kèm câu nói truyền cảm hứng mỗi ngày và khu vực Ghi chú nhanh (ghim, lọc, đổi màu, sao chép, đồng bộ đám mây) trên trang Tổng quan."
+  "version": "1.5.21",
+  "releasedAt": "2026-12-17T04:05:00.000Z",
+  "notes": "Hỗ trợ thêm, đánh dấu và theo dõi ca người khác làm hộ trực tiếp trên danh sách, lịch theo tháng và lịch theo năm kèm thống kê theo người làm hộ."
 }

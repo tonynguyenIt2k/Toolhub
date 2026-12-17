@@ -21,10 +21,12 @@ import {
   computeStudySortOrder,
   dateStrToIsoInput,
   findConflictingWorkShift,
+  findNextUpcomingStudyEntry,
   formatStudyScheduleForCopy,
   formatStudyTimeRange,
   getRelativeDateLabel,
   inferSessionFromTime,
+  isStudyEntryPast,
   isStudyEntryToday,
   isoInputToDateInfo,
   parseFlexibleStudyDate,
@@ -39,6 +41,8 @@ import {
 } from './AnimatedIcons';
 import { PersonalEventsView } from './PersonalEventsView';
 import { MonthlyCalendarGrid, CalendarViewMode } from './MonthlyCalendarGrid';
+import { YearlyCalendarView } from './YearlyCalendarView';
+import { CoveredShiftModal } from './CoveredShiftModal';
 import { WeekNavigatorBar } from './WeekNavigatorBar';
 import { SwipeableRow } from './SwipeableRow';
 import { MultiSelectBar } from './MultiSelectBar';
@@ -67,6 +71,10 @@ interface StudyScheduleViewProps {
   ) => Promise<void> | void;
   onDeletePersonalEvent: (id: string) => Promise<void> | void;
   onBulkDeletePersonalEvents: (ids: string[], onDone?: () => void) => void;
+  onSaveSingleSchedule?: (
+    entry: Omit<ScheduleEntry, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onDeleteSchedule?: (id: string) => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -99,6 +107,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   onSavePastedPersonalEvents,
   onDeletePersonalEvent,
   onBulkDeletePersonalEvents,
+  onSaveSingleSchedule,
+  onDeleteSchedule,
   onCopyText,
   onHaptic
 }) => {
@@ -111,12 +121,35 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
 
   // View & Filter state (default to chronological list for date-based training schedules)
   const [viewMode, setViewMode] = useState<CalendarViewMode>('list');
+  const [jumpMonthTarget, setJumpMonthTarget] = useState<{ year: number; month: number } | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
   const [dayFilter, setDayFilter] = useState<'all' | string>('all');
   const [modeFilter, setModeFilter] = useState<'all' | StudyMode>('all');
   const [copiedSchedule, setCopiedSchedule] = useState(false);
   const [swipedStudyId, setSwipedStudyId] = useState<string | null>(null);
   const [selectedStudyIds, setSelectedStudyIds] = useState<string[]>([]);
+
+  // Covered Shift modal state (for study tab's month/year views)
+  const [isCoveredModalOpen, setIsCoveredModalOpen] = useState(false);
+  const [editingCoveredShift, setEditingCoveredShift] = useState<ScheduleEntry | null>(null);
+  const [coveredInitialIso, setCoveredInitialIso] = useState<string | undefined>(undefined);
+
+  const openAddCoveredShift = (isoDate?: string) => {
+    setEditingCoveredShift(null);
+    setCoveredInitialIso(isoDate);
+    setIsCoveredModalOpen(true);
+  };
+
+  const openEditCoveredShift = (entry: ScheduleEntry) => {
+    setEditingCoveredShift(entry);
+    setCoveredInitialIso(undefined);
+    setIsCoveredModalOpen(true);
+  };
+
+  const handleJumpToMonth = (year: number, monthIndex: number) => {
+    setJumpMonthTarget({ year, month: monthIndex });
+    setViewMode('month');
+  };
 
   // Add / Edit Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -180,19 +213,15 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
   const totalAllConflicts = totalConflictedStudies + personalEventConflictsCount;
 
   const todayEntries = useMemo(
-    () => sortedEntries.filter((e) => isStudyEntryToday(e)),
-    [sortedEntries]
+    () => sortedEntries.filter((e) => isStudyEntryToday(e, now) && !isStudyEntryPast(e, now)),
+    [sortedEntries, now]
   );
 
-  const upcomingEntry = useMemo(() => {
-    if (todayEntries.length > 0) return todayEntries[0];
-    return (
-      sortedEntries.find((e) => {
-        const rel = getRelativeDateLabel(e.dateStr);
-        return rel && rel.tone !== 'past';
-      }) || sortedEntries[0] || null
-    );
-  }, [todayEntries, sortedEntries]);
+  const upcomingInfo = useMemo(
+    () => findNextUpcomingStudyEntry(sortedEntries, now),
+    [sortedEntries, now]
+  );
+  const upcomingEntry = upcomingInfo?.entry || null;
 
   const onlineCount = useMemo(
     () => sortedEntries.filter((e) => e.mode === 'online').length,
@@ -429,8 +458,8 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             </div>
           ) : (
             <div className="flex items-baseline justify-between gap-1.5 min-w-0">
-              <span className="text-[12.5px] sm:text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                Chưa có lịch
+              <span className="text-[12.5px] sm:text-[14px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                {sortedEntries.length > 0 ? 'Không có buổi sắp tới' : 'Chưa có lịch'}
               </span>
               <button
                 type="button"
@@ -592,14 +621,16 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
                 ? 'view_agenda'
                 : viewMode === 'week'
                 ? 'view_week'
-                : 'calendar_view_month'}
+                : viewMode === 'month'
+                ? 'calendar_view_month'
+                : 'date_range'}
             </span>
             <select
               aria-label="Chế độ hiển thị lịch"
               value={viewMode}
               onChange={(e) => {
                 onHaptic();
-                setViewMode(e.target.value as 'list' | 'week' | 'month');
+                setViewMode(e.target.value as CalendarViewMode);
               }}
               className="w-full min-w-0 appearance-none bg-transparent border-0 py-2.5 pl-1.5 pr-7 text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface focus:outline-none truncate cursor-pointer"
             >
@@ -611,6 +642,9 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </option>
               <option value="month" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
                 Theo tháng
+              </option>
+              <option value="year" className="bg-white dark:bg-[#161C2A] text-light-on-surface dark:text-dark-on-surface">
+                Theo năm
               </option>
             </select>
             <span
@@ -741,6 +775,24 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </span>
               <span>Theo tháng</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                setViewMode('year');
+              }}
+              aria-pressed={viewMode === 'year'}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[9px] text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'year'
+                  ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                date_range
+              </span>
+              <span>Theo năm</span>
+            </button>
           </div>
         </div>
 
@@ -761,6 +813,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
           onSavePastedEvents={onSavePastedPersonalEvents}
           onDeleteEvent={onDeletePersonalEvent}
           onBulkDeleteEvents={onBulkDeletePersonalEvents}
+          onSaveSingleSchedule={onSaveSingleSchedule}
+          onDeleteSchedule={onDeleteSchedule}
+          onJumpToMonth={handleJumpToMonth}
+          initialCalendarMonth={jumpMonthTarget}
           onCopyText={onCopyText}
           onHaptic={onHaptic}
         />
@@ -1124,6 +1180,19 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </div>
             )}
           </div>
+        ) : viewMode === 'year' ? (
+          /* YEARLY CALENDAR VIEW — Study Schedule + Covered Shifts */
+          <YearlyCalendarView
+            mode="study"
+            workSchedules={workSchedules}
+            studyEntries={filteredEntries}
+            events={personalEvents}
+            onAddCoveredShift={onSaveSingleSchedule ? openAddCoveredShift : undefined}
+            onEditShift={onSaveSingleSchedule ? openEditCoveredShift : undefined}
+            onEditStudy={(item) => openAddModal(item.weekdayKey, item)}
+            onSelectMonthForMonthlyView={handleJumpToMonth}
+            onHaptic={onHaptic}
+          />
         ) : viewMode === 'month' ? (
           /* MONTHLY CALENDAR VIEW — Study Schedule */
           <MonthlyCalendarGrid
@@ -1131,6 +1200,10 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
             workSchedules={workSchedules}
             studyEntries={filteredEntries}
             events={personalEvents}
+            initialYear={jumpMonthTarget?.year}
+            initialMonth={jumpMonthTarget?.month}
+            onAddCoveredShift={onSaveSingleSchedule ? openAddCoveredShift : undefined}
+            onEditShift={onSaveSingleSchedule ? openEditCoveredShift : undefined}
             onEditStudy={(item) => openAddModal(item.weekdayKey, item)}
             onHaptic={onHaptic}
           />
@@ -1809,6 +1882,20 @@ export const StudyScheduleView: React.FC<StudyScheduleViewProps> = ({
               </button>
             </div>
       </BottomSheetModal>
+
+      {onSaveSingleSchedule && (
+        <CoveredShiftModal
+          isOpen={isCoveredModalOpen}
+          onClose={() => setIsCoveredModalOpen(false)}
+          existingSchedules={workSchedules}
+          editingShift={editingCoveredShift}
+          initialIsoDate={coveredInitialIso}
+          defaultCoveredOn={editingCoveredShift ? Boolean(editingCoveredShift.isCoveredByOther) : true}
+          onSave={onSaveSingleSchedule}
+          onDelete={onDeleteSchedule}
+          onHaptic={onHaptic}
+        />
+      )}
     </div>
   );
 };

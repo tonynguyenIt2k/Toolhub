@@ -40,6 +40,8 @@ export interface ScheduleEntry {
   shiftType: ShiftCategory;
   timeRange?: string;
   note?: string;
+  isCoveredByOther?: boolean;
+  coveredBy?: string;
   sortOrder?: number;
   createdAt?: string;
   updatedAt?: string;

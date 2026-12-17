@@ -165,6 +165,15 @@
           "maxLength": 200,
           "description": "Optional store code or note"
         },
+        "isCoveredByOther": {
+          "type": "boolean",
+          "description": "Whether this shift is covered by someone else"
+        },
+        "coveredBy": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Name of colleague covering the shift"
+        },
         "sortOrder": {
           "type": "number",
           "description": "Ordering index"

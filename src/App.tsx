@@ -1411,7 +1411,7 @@ export default function App() {
         const schedulesQuery = query(
           collection(db, 'schedules'),
           where('userId', '==', user.uid),
-          limit(100)
+          limit(365)
         );
         unsubSchedules = onSnapshot(
           schedulesQuery,
@@ -1437,6 +1437,8 @@ export default function App() {
                 shiftType: validType,
                 timeRange: data.timeRange || '',
                 note: data.note || '',
+                isCoveredByOther: Boolean(data.isCoveredByOther),
+                coveredBy: typeof data.coveredBy === 'string' ? data.coveredBy : '',
                 sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 0,
                 createdAt: data.createdAt,
                 updatedAt: data.updatedAt
@@ -2494,6 +2496,8 @@ export default function App() {
     const safeShiftName = (entry.shiftName || 'Ca làm').trim().slice(0, 80);
     const safeTimeRange = (entry.timeRange || '').trim().slice(0, 60);
     const safeNote = (entry.note || '').trim().slice(0, 200);
+    const safeIsCoveredByOther = Boolean(entry.isCoveredByOther);
+    const safeCoveredBy = safeIsCoveredByOther ? (entry.coveredBy || '').trim().slice(0, 60) : '';
     const safeSortOrder = Math.max(0, Math.min(1000, Math.floor(Number(entry.sortOrder) || 0)));
 
     if (currentUser) {
@@ -2509,10 +2513,12 @@ export default function App() {
             shiftType: entry.shiftType,
             timeRange: safeTimeRange,
             note: safeNote,
+            isCoveredByOther: safeIsCoveredByOther,
+            coveredBy: safeCoveredBy,
             sortOrder: safeSortOrder,
             updatedAt: now
           });
-          showToast('Đã cập nhật ca làm việc');
+          showToast(safeIsCoveredByOther ? 'Đã lưu ca người khác làm hộ' : 'Đã cập nhật ca làm việc');
         } else {
           await setDoc(docRef, {
             userId: currentUser.uid,
@@ -2523,11 +2529,13 @@ export default function App() {
             shiftType: entry.shiftType,
             timeRange: safeTimeRange,
             note: safeNote,
+            isCoveredByOther: safeIsCoveredByOther,
+            coveredBy: safeCoveredBy,
             sortOrder: safeSortOrder,
             createdAt: now,
             updatedAt: now
           });
-          showToast('Đã thêm ca làm việc');
+          showToast(safeIsCoveredByOther ? 'Đã thêm ca người khác làm hộ' : 'Đã thêm ca làm việc');
         }
       } catch (err) {
         handleFirestoreError(
@@ -2552,13 +2560,15 @@ export default function App() {
                   shiftType: entry.shiftType,
                   timeRange: safeTimeRange,
                   note: safeNote,
+                  isCoveredByOther: safeIsCoveredByOther,
+                  coveredBy: safeCoveredBy,
                   sortOrder: safeSortOrder,
                   updatedAt: now
                 }
               : s
           )
         );
-        showToast('Đã cập nhật ca làm việc');
+        showToast(safeIsCoveredByOther ? 'Đã lưu ca người khác làm hộ' : 'Đã cập nhật ca làm việc');
       } else {
         setSchedules((prev) => [
           ...prev,
@@ -2571,12 +2581,14 @@ export default function App() {
             shiftType: entry.shiftType,
             timeRange: safeTimeRange,
             note: safeNote,
+            isCoveredByOther: safeIsCoveredByOther,
+            coveredBy: safeCoveredBy,
             sortOrder: safeSortOrder,
             createdAt: now,
             updatedAt: now
           }
         ]);
-        showToast('Đã thêm ca làm việc');
+        showToast(safeIsCoveredByOther ? 'Đã thêm ca người khác làm hộ' : 'Đã thêm ca làm việc');
       }
     }
   };
@@ -4297,6 +4309,8 @@ export default function App() {
             onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
             onDeletePersonalEvent={handleDeletePersonalEvent}
             onBulkDeletePersonalEvents={handleBulkDeletePersonalEvents}
+            onSaveSingleSchedule={handleSaveSingleSchedule}
+            onDeleteSchedule={handleDeleteSchedule}
             onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />

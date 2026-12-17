@@ -669,13 +669,115 @@ export function parsePastedSchedule(rawText: string): ScheduleParseResult {
   };
 }
 
+export function resolveScheduleIsoDate(
+  entry: Pick<ScheduleEntry, 'dateStr' | 'dayLabel'>,
+  fallbackYear: number = new Date().getFullYear()
+): string | null {
+  const candidates = [entry.dateStr || '', entry.dayLabel || ''];
+  for (const raw of candidates) {
+    const cleaned = raw.trim();
+    if (!cleaned) continue;
+    // ISO YYYY-MM-DD
+    const isoMatch = cleaned.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (isoMatch) {
+      const y = Number(isoMatch[1]);
+      const m = Number(isoMatch[2]);
+      const d = Number(isoMatch[3]);
+      if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+    // DD/MM/YYYY or DD/MM/YY or DD/MM
+    const dmyMatch = cleaned.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/);
+    if (dmyMatch) {
+      const d = Number(dmyMatch[1]);
+      const m = Number(dmyMatch[2]);
+      if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
+        let y = fallbackYear;
+        if (dmyMatch[3]) {
+          const parsedY = Number(dmyMatch[3]);
+          y = parsedY < 100 ? 2000 + parsedY : parsedY;
+        }
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+    }
+  }
+  return null;
+}
+
+export function buildScheduleDateFieldsFromIso(isoDate: string): {
+  dateStr: string;
+  weekdayKey: string;
+  dayLabel: string;
+  sortOrder: number;
+} {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    const now = new Date();
+    const wk = getWeekdayKeyFromDate(now);
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return {
+      dateStr: `${dd}/${mm}/${yyyy}`,
+      weekdayKey: wk,
+      dayLabel: `${WEEKDAY_DISPLAY[wk] || wk} (${dd}/${mm})`,
+      sortOrder: WEEKDAY_ORDER[wk] ?? 0
+    };
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(y, m - 1, d);
+  const wk = getWeekdayKeyFromDate(dt);
+  const dd = String(d).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  const displayWk = wk === 'CN' ? 'CN' : WEEKDAY_DISPLAY[wk] || wk;
+  return {
+    dateStr: `${dd}/${mm}/${y}`,
+    weekdayKey: wk,
+    dayLabel: `${displayWk} (${dd}/${mm})`,
+    sortOrder: WEEKDAY_ORDER[wk] ?? 0
+  };
+}
+
+export function formatCoveredShiftLabel(entry: Pick<ScheduleEntry, 'isCoveredByOther' | 'coveredBy'>): string {
+  if (!entry.isCoveredByOther) return '';
+  const name = (entry.coveredBy || '').trim();
+  return name ? `Làm hộ · ${name}` : 'Người khác làm hộ';
+}
+
+export function collectRecentCoverNames(entries: ScheduleEntry[]): string[] {
+  const counts = new Map<string, number>();
+  for (const item of entries) {
+    if (!item.isCoveredByOther) continue;
+    const name = (item.coveredBy || '').trim();
+    if (!name) continue;
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'vi'))
+    .map(([name]) => name)
+    .slice(0, 8);
+}
+
 export function isScheduleEntryToday(entry: ScheduleEntry, now: Date = new Date()): boolean {
+  const todayY = now.getFullYear();
   const todayDd = String(now.getDate()).padStart(2, '0');
   const todayMm = String(now.getMonth() + 1).padStart(2, '0');
   const todayDateStr = `${todayDd}/${todayMm}`;
+  const todayIso = `${todayY}-${todayMm}-${todayDd}`;
   const todayWeekday = getWeekdayKeyFromDate(now);
 
   if (entry.dateStr && entry.dateStr.trim()) {
+    const fullMatch = entry.dateStr.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+    if (fullMatch) {
+      const d = String(Number(fullMatch[1])).padStart(2, '0');
+      const m = String(Number(fullMatch[2])).padStart(2, '0');
+      const rawY = Number(fullMatch[3]);
+      const y = rawY < 100 ? 2000 + rawY : rawY;
+      return `${y}-${m}-${d}` === todayIso;
+    }
     const normalized = normalizeDateStr(entry.dateStr);
     if (normalized) {
       return normalized === todayDateStr;
@@ -718,8 +820,13 @@ export function formatScheduleForCopy(entries: ScheduleEntry[]): string {
   const lines = ['Lịch làm việc:'];
   for (const item of sorted) {
     const timePart = item.timeRange ? ` (${item.timeRange})` : '';
+    const coverPart = item.isCoveredByOther
+      ? item.coveredBy?.trim()
+        ? ` [Làm hộ: ${item.coveredBy.trim()}]`
+        : ' [Người khác làm hộ]'
+      : '';
     const notePart = item.note ? ` - ${item.note}` : '';
-    lines.push(`${item.dayLabel}: ${item.shiftName}${timePart}${notePart}`);
+    lines.push(`${item.dayLabel}: ${item.shiftName}${timePart}${coverPart}${notePart}`);
   }
   return lines.join('\n');
 }

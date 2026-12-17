@@ -19,13 +19,15 @@ import {
   isScheduleEntryToday,
   sortScheduleEntries,
   formatScheduleForCopy,
+  formatCoveredShiftLabel,
   getWeekdayKeyFromDate,
   normalizeDateStr
 } from '../utils/scheduleParser';
 import {
   STUDY_SESSION_SHORT,
+  findNextUpcomingStudyEntry,
   formatStudyTimeRange,
-  getRelativeDateLabel,
+  isStudyEntryPast,
   isStudyEntryToday,
   sortStudyEntries
 } from '../utils/studyParser';
@@ -55,6 +57,9 @@ import { buildTaskAckKey, parseTaskDueTime } from '../utils/taskReminderHelpers'
 import { StepperControl } from './StepperControl';
 import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
+import { CoveredShiftModal } from './CoveredShiftModal';
+import { MonthlyCalendarGrid } from './MonthlyCalendarGrid';
+import { YearlyCalendarView } from './YearlyCalendarView';
 import { SwipeableRow } from './SwipeableRow';
 import { MultiSelectBar } from './MultiSelectBar';
 import { DailyGreetingCard } from './DailyGreetingCard';
@@ -261,6 +266,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [shiftName, setShiftName] = useState('Ca sáng');
   const [shiftTimeRange, setShiftTimeRange] = useState('');
   const [shiftNote, setShiftNote] = useState('');
+  const [shiftIsCoveredByOther, setShiftIsCoveredByOther] = useState(false);
+  const [shiftCoveredBy, setShiftCoveredBy] = useState('');
+
+  // Schedule card view mode (Danh sách | Tháng | Năm) & Covered Shift modal state
+  const [scheduleViewMode, setScheduleViewMode] = useState<'list' | 'month' | 'year'>('list');
+  const [scheduleMonthJump, setScheduleMonthJump] = useState<{ year: number; month: number } | null>(null);
+  const [isCoveredModalOpen, setIsCoveredModalOpen] = useState(false);
+  const [editingCoveredShift, setEditingCoveredShift] = useState<ScheduleEntry | null>(null);
+  const [coveredInitialIso, setCoveredInitialIso] = useState<string | undefined>(undefined);
+  const [coveredDefaultOn, setCoveredDefaultOn] = useState<boolean>(true);
+
+  const openAddCoveredShift = (isoDate?: string) => {
+    setEditingCoveredShift(null);
+    setCoveredInitialIso(isoDate);
+    setCoveredDefaultOn(true);
+    setIsCoveredModalOpen(true);
+  };
+
+  const openEditCoveredShift = (entry: ScheduleEntry, forceCoveredOn = false) => {
+    setEditingCoveredShift(entry);
+    setCoveredInitialIso(undefined);
+    setCoveredDefaultOn(forceCoveredOn || Boolean(entry.isCoveredByOther));
+    setIsCoveredModalOpen(true);
+  };
 
   // Personal Event modal state (embedded in Lịch làm việc)
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
@@ -299,6 +328,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Derived Schedule sorted list & today's shift + today's study classes
   const sortedSchedules = useMemo(() => sortScheduleEntries(schedules), [schedules]);
+  const coveredSchedulesCount = useMemo(
+    () => schedules.filter((s) => s.isCoveredByOther).length,
+    [schedules]
+  );
   const todayReportScope = useMemo(() => getTodayReportScope(schedules), [schedules]);
   const canFilterQuickSlots =
     todayReportScope.hasScheduleToday &&
@@ -339,18 +372,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
   const sortedStudyEntries = useMemo(() => sortStudyEntries(studyEntries), [studyEntries]);
   const todayStudyEntries = useMemo(
-    () => sortedStudyEntries.filter((entry) => isStudyEntryToday(entry)),
+    () => sortedStudyEntries.filter((entry) => isStudyEntryToday(entry) && !isStudyEntryPast(entry)),
     [sortedStudyEntries]
   );
   const nextUpcomingStudy = useMemo(() => {
     if (todayStudyEntries.length > 0) return null;
-    for (const entry of sortedStudyEntries) {
-      const rel = getRelativeDateLabel(entry.dateStr);
-      if (rel && rel.tone === 'upcoming') {
-        return { entry, rel };
-      }
-    }
-    return null;
+    const next = findNextUpcomingStudyEntry(sortedStudyEntries);
+    if (!next || next.isToday) return null;
+    return { entry: next.entry, rel: { label: next.label, tone: 'upcoming' as const } };
   }, [sortedStudyEntries, todayStudyEntries]);
 
   const upcomingPersonalEvents = useMemo(() => {
@@ -555,6 +584,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setShiftName(entry.shiftName);
       setShiftTimeRange(entry.timeRange || '');
       setShiftNote(entry.note || '');
+      setShiftIsCoveredByOther(Boolean(entry.isCoveredByOther));
+      setShiftCoveredBy(entry.coveredBy || '');
     } else {
       const todayWk = getWeekdayKeyFromDate(new Date());
       setEditingShiftId(null);
@@ -565,13 +596,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setShiftName('Ca sáng');
       setShiftTimeRange('');
       setShiftNote('');
+      setShiftIsCoveredByOther(false);
+      setShiftCoveredBy('');
     }
     setIsShiftModalOpen(true);
   };
 
   const handleSubmitManualShift = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanedDate = shiftDateStr.trim() ? normalizeDateStr(shiftDateStr) || shiftDateStr.trim() : '';
+    const rawDate = shiftDateStr.trim();
+    const hasYear = /\b20\d{2}\b/.test(rawDate);
+    const cleanedDate = rawDate
+      ? hasYear
+        ? rawDate
+        : normalizeDateStr(rawDate) || rawDate
+      : '';
     const autoLabel =
       shiftDayLabel.trim() ||
       (shiftWeekdayKey && cleanedDate
@@ -593,6 +632,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       shiftType,
       timeRange: shiftTimeRange.trim().slice(0, 60),
       note: shiftNote.trim().slice(0, 200),
+      isCoveredByOther: shiftIsCoveredByOther,
+      coveredBy: shiftIsCoveredByOther ? shiftCoveredBy.trim().slice(0, 60) : '',
       sortOrder: shiftWeekdayKey in WEEKDAY_ORDER ? WEEKDAY_ORDER[shiftWeekdayKey] : schedules.length
     });
     setIsShiftModalOpen(false);
@@ -630,11 +671,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <p className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
                   {todaySchedule.shiftName}
                 </p>
-                <span
-                  className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium border shrink-0 ${SHIFT_BADGE_STYLES[todaySchedule.shiftType]}`}
-                >
-                  Hôm nay
-                </span>
+                {todaySchedule.isCoveredByOther ? (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200 shrink-0 max-w-[120px] truncate">
+                    {formatCoveredShiftLabel(todaySchedule)}
+                  </span>
+                ) : (
+                  <span
+                    className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium border shrink-0 ${SHIFT_BADGE_STYLES[todaySchedule.shiftType]}`}
+                  >
+                    Hôm nay
+                  </span>
+                )}
               </div>
               {todaySchedule.timeRange ? (
                 <p className="font-mono text-[11px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 tabular-nums truncate">
@@ -1326,6 +1373,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  onHaptic();
+                  openAddCoveredShift();
+                }}
+                title="Thêm ca người khác làm hộ"
+                className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-[9px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/35 text-[11.5px] sm:text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  swap_horiz
+                </span>
+                <span>Làm hộ</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setClipboardError('');
                   setIsPasteModalOpen(true);
                 }}
@@ -1364,8 +1426,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
+          {/* Compact View Mode Switcher: Danh sách | Tháng | Năm */}
+          <div className="shrink-0 px-3.5 sm:px-4 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/35 flex items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Chế độ xem lịch làm việc"
+              className="inline-flex items-center p-0.5 rounded-[10px] bg-light-surface-variant/75 dark:bg-dark-surface-variant/75 gap-0.5"
+            >
+              {(
+                [
+                  { id: 'list', label: 'Danh sách' },
+                  { id: 'month', label: 'Tháng' },
+                  { id: 'year', label: 'Năm' }
+                ] as const
+              ).map((tab) => {
+                const active = scheduleViewMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      onHaptic();
+                      setScheduleViewMode(tab.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-light-surface dark:bg-dark-surface text-light-primary dark:text-dark-primary shadow-xs'
+                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {coveredSchedulesCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200 tabular-nums whitespace-nowrap">
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  swap_horiz
+                </span>
+                <span>{coveredSchedulesCount} ca làm hộ</span>
+              </span>
+            )}
+          </div>
+
           {/* Multi-Select Bulk Action Bar for Work Schedules */}
-          {isSelectingSchedules && (
+          {scheduleViewMode === 'list' && isSelectingSchedules && (
             <MultiSelectBar
               selectedCount={selectedScheduleIds.length}
               totalCount={displayedDashboardSchedules.length}
@@ -1381,13 +1490,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
           )}
 
-          {/* Scrollable Body: Schedule Rows + Personal Events */}
+          {/* Scrollable Body: Schedule Rows / Month / Year + Personal Events */}
           <div className="flex-1 min-h-0 overflow-y-auto soft-glass-scroll overscroll-contain flex flex-col">
-          {/* Schedule Rows */}
-          {sortedSchedules.length > 0 ? (
+          {scheduleViewMode === 'month' ? (
+            <MonthlyCalendarGrid
+              mode="work"
+              compact
+              workSchedules={schedules}
+              initialYear={scheduleMonthJump?.year}
+              initialMonth={scheduleMonthJump?.month}
+              onAddCoveredShift={(iso) => openAddCoveredShift(iso)}
+              onEditShift={(entry) => openEditCoveredShift(entry)}
+              onHaptic={onHaptic}
+            />
+          ) : scheduleViewMode === 'year' ? (
+            <YearlyCalendarView
+              mode="work"
+              compact
+              workSchedules={schedules}
+              onAddCoveredShift={(iso) => openAddCoveredShift(iso)}
+              onEditShift={(entry) => openEditCoveredShift(entry)}
+              onSelectMonthForMonthlyView={(year, month) => {
+                setScheduleMonthJump({ year, month });
+                setScheduleViewMode('month');
+              }}
+              onHaptic={onHaptic}
+            />
+          ) : sortedSchedules.length > 0 ? (
             <div className="p-3 flex flex-col gap-2">
               {displayedDashboardSchedules.map((entry) => {
                 const isToday = isScheduleEntryToday(entry);
+                const isCovered = Boolean(entry.isCoveredByOther);
+                const coveredLabel = formatCoveredShiftLabel(entry);
                 const dayEvents = findPersonalEventsOnWorkShiftDay(entry, personalEvents);
                 const dayStudies = findStudyEntriesOnWorkShiftDay(entry, studyEntries);
                 const hasOverlap =
@@ -1405,6 +1539,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onDelete={() => onDeleteSchedule(entry.id)}
                     menuTitle={`${entry.dayLabel}${entry.dateStr ? ` (${entry.dateStr})` : ''} · ${entry.shiftName}`}
                     menuDeleteLabel="Xóa ca làm việc"
+                    extraMenuItems={[
+                      {
+                        label: isCovered ? 'Sửa người làm hộ' : 'Đánh dấu người khác làm hộ',
+                        icon: 'swap_horiz',
+                        iconClassName: 'text-amber-600 dark:text-amber-300',
+                        onClick: () => openEditCoveredShift(entry, true),
+                        dividerAfter: !isCovered
+                      },
+                      ...(isCovered
+                        ? [
+                            {
+                              label: 'Bỏ đánh dấu làm hộ',
+                              icon: 'undo',
+                              onClick: () => {
+                                onHaptic();
+                                onSaveSingleSchedule({
+                                  ...entry,
+                                  isCoveredByOther: false,
+                                  coveredBy: ''
+                                });
+                              },
+                              dividerAfter: true
+                            }
+                          ]
+                        : [])
+                    ]}
                     onHaptic={onHaptic}
                     selectionMode={isSelectingSchedules}
                     isSelected={selectedScheduleSet.has(entry.id)}
@@ -1413,6 +1573,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     containerClassName={`rounded-[12px] border transition-colors group ${
                       hasOverlap
                         ? 'border-delete-red/45'
+                        : isCovered
+                        ? 'border-amber-500/45'
                         : isToday
                         ? 'border-light-primary dark:border-dark-primary'
                         : 'border-light-outline-variant dark:border-dark-outline-variant'
@@ -1420,6 +1582,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     contentClassName={`px-3.5 py-2.5 flex flex-col gap-1.5 ${
                       hasOverlap
                         ? 'bg-[#FFF5F5] dark:bg-[#241519]'
+                        : isCovered
+                        ? 'bg-amber-500/[0.07] dark:bg-amber-400/[0.08]'
                         : isToday
                         ? 'bg-[#F0F6FF] dark:bg-[#131F36]'
                         : 'bg-light-surface dark:bg-dark-surface'
@@ -1455,6 +1619,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                             <span>{entry.shiftName}</span>
                           </span>
+
+                          {isCovered && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] text-[11.5px] font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200">
+                              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                swap_horiz
+                              </span>
+                              <span>{coveredLabel}</span>
+                            </span>
+                          )}
 
                           {entry.timeRange && (
                             <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
@@ -1599,11 +1772,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 >
                   <span>Nhập tay</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => openAddCoveredShift()}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-[10px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/35 text-[13px] font-semibold transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    swap_horiz
+                  </span>
+                  <span>+ Ca làm hộ</span>
+                </button>
               </div>
             </div>
           )}
 
-          {/* Integrated Personal Events Section inside Lịch làm việc Card */}
+          {/* Integrated Personal Events Section inside Lịch làm việc Card (list view) */}
+          {scheduleViewMode === 'list' && (
           <div className="mt-auto border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/40 px-3.5 sm:px-4 py-3 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -1805,6 +1989,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             )}
           </div>
+          )}
           </div>
         </section>
       </div>
@@ -2190,6 +2375,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               />
             </label>
 
+            {/* Covered by someone else toggle + colleague name */}
+            <div className="rounded-[12px] border border-amber-500/30 bg-amber-500/[0.06] dark:bg-amber-400/[0.07] p-3 flex flex-col gap-2.5">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="material-symbols-outlined text-[17px] text-amber-700 dark:text-amber-300 shrink-0"
+                    aria-hidden="true"
+                  >
+                    swap_horiz
+                  </span>
+                  <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Người khác làm hộ ca này
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={shiftIsCoveredByOther}
+                  onChange={(e) => setShiftIsCoveredByOther(e.target.checked)}
+                  className="w-4 h-4 accent-amber-600 cursor-pointer shrink-0"
+                />
+              </label>
+
+              {shiftIsCoveredByOther && (
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={shiftCoveredBy}
+                  onChange={(e) => setShiftCoveredBy(e.target.value)}
+                  placeholder="Tên người làm hộ (VD: A Thành, Hùng...)"
+                  className="bg-light-surface dark:bg-dark-surface border border-amber-500/35 rounded-[9px] px-3 py-1.5 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-amber-500 focus:outline-none"
+                />
+              )}
+            </div>
+
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -2333,6 +2552,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         studyEntries={studyEntries}
         onClose={() => setIsPasteEventModalOpen(false)}
         onSavePasted={onSavePastedPersonalEvents}
+        onHaptic={onHaptic}
+      />
+
+      {/* COVERED SHIFT MODAL (DIRECT ADD/EDIT FROM LIST, MONTH & YEAR) */}
+      <CoveredShiftModal
+        isOpen={isCoveredModalOpen}
+        onClose={() => setIsCoveredModalOpen(false)}
+        existingSchedules={schedules}
+        editingShift={editingCoveredShift}
+        initialIsoDate={coveredInitialIso}
+        defaultCoveredOn={coveredDefaultOn}
+        onSave={onSaveSingleSchedule}
+        onDelete={onDeleteSchedule}
         onHaptic={onHaptic}
       />
     </div>

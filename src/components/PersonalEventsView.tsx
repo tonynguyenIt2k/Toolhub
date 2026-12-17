@@ -5,7 +5,7 @@ import {
   ScheduleEntry,
   StudyEntry
 } from '../types';
-import { WEEKDAY_DISPLAY } from '../utils/scheduleParser';
+import { WEEKDAY_DISPLAY, formatCoveredShiftLabel } from '../utils/scheduleParser';
 import { STUDY_SESSION_SHORT, formatStudyTimeRange } from '../utils/studyParser';
 import {
   EVENT_CATEGORY_MAP,
@@ -28,9 +28,11 @@ import {
 } from './AnimatedIcons';
 import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
+import { CoveredShiftModal } from './CoveredShiftModal';
 import { SwipeableRow } from './SwipeableRow';
 import { MultiSelectBar } from './MultiSelectBar';
 import { MonthlyCalendarGrid, CalendarViewMode } from './MonthlyCalendarGrid';
+import { YearlyCalendarView } from './YearlyCalendarView';
 import { WeekNavigatorBar } from './WeekNavigatorBar';
 import { buildWeekData, findNextUpcomingWeekHint } from '../utils/weekHelpers';
 
@@ -49,6 +51,12 @@ interface PersonalEventsViewProps {
   ) => Promise<void> | void;
   onDeleteEvent: (id: string) => Promise<void> | void;
   onBulkDeleteEvents: (ids: string[], onDone?: () => void) => void;
+  onSaveSingleSchedule?: (
+    entry: Omit<ScheduleEntry, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onDeleteSchedule?: (id: string) => void;
+  onJumpToMonth?: (year: number, monthIndex: number) => void;
+  initialCalendarMonth?: { year: number; month: number } | null;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -64,6 +72,10 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
   onSavePastedEvents,
   onDeleteEvent,
   onBulkDeleteEvents,
+  onSaveSingleSchedule,
+  onDeleteSchedule,
+  onJumpToMonth,
+  initialCalendarMonth,
   onCopyText,
   onHaptic
 }) => {
@@ -79,6 +91,23 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
   const [editingEvent, setEditingEvent] = useState<PersonalEvent | null>(null);
   const [presetCategory, setPresetCategory] = useState<PersonalEventCategory>('wedding');
   const [presetDateStr, setPresetDateStr] = useState<string>('');
+
+  // Covered Shift Modal state
+  const [isCoveredModalOpen, setIsCoveredModalOpen] = useState(false);
+  const [editingCoveredShift, setEditingCoveredShift] = useState<ScheduleEntry | null>(null);
+  const [coveredInitialIso, setCoveredInitialIso] = useState<string | undefined>(undefined);
+
+  const openAddCoveredShift = (isoDate?: string) => {
+    setEditingCoveredShift(null);
+    setCoveredInitialIso(isoDate);
+    setIsCoveredModalOpen(true);
+  };
+
+  const openEditCoveredShift = (entry: ScheduleEntry) => {
+    setEditingCoveredShift(entry);
+    setCoveredInitialIso(undefined);
+    setIsCoveredModalOpen(true);
+  };
 
   const sortedEvents = useMemo(() => sortPersonalEvents(events), [events]);
 
@@ -209,6 +238,23 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
+          {onSaveSingleSchedule && (
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                openAddCoveredShift();
+              }}
+              className="inline-flex items-center gap-1 h-8 px-2.5 sm:px-3 rounded-[9px] bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/35 text-[11.5px] sm:text-[12px] font-semibold active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                swap_horiz
+              </span>
+              <span className="sm:hidden">Làm hộ</span>
+              <span className="hidden sm:inline">+ Ca làm hộ</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setIsPasteModalOpen(true)}
@@ -387,6 +433,19 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
           <div className="py-10 px-6 text-center text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
             Không có sự kiện nào trong mục lọc này.
           </div>
+        ) : viewMode === 'year' ? (
+          /* EVENTS YEARLY CALENDAR VIEW */
+          <YearlyCalendarView
+            mode="events"
+            workSchedules={workSchedules}
+            studyEntries={studyEntries}
+            events={filteredEvents}
+            onAddCoveredShift={onSaveSingleSchedule ? openAddCoveredShift : undefined}
+            onEditShift={onSaveSingleSchedule ? openEditCoveredShift : undefined}
+            onEditEvent={openEditModal}
+            onSelectMonthForMonthlyView={onJumpToMonth}
+            onHaptic={onHaptic}
+          />
         ) : viewMode === 'month' ? (
           /* EVENTS MONTHLY CALENDAR VIEW */
           <MonthlyCalendarGrid
@@ -394,6 +453,10 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
             workSchedules={workSchedules}
             studyEntries={studyEntries}
             events={filteredEvents}
+            initialYear={initialCalendarMonth?.year}
+            initialMonth={initialCalendarMonth?.month}
+            onAddCoveredShift={onSaveSingleSchedule ? openAddCoveredShift : undefined}
+            onEditShift={onSaveSingleSchedule ? openEditCoveredShift : undefined}
             onEditEvent={openEditModal}
             onHaptic={onHaptic}
           />
@@ -755,6 +818,19 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
             )}
           </div>
         )
+      ) : viewMode === 'year' ? (
+        /* 3-IN-1 UNIFIED YEARLY CALENDAR VIEW */
+        <YearlyCalendarView
+          mode="unified"
+          workSchedules={workSchedules}
+          studyEntries={studyEntries}
+          events={sortedEvents}
+          onAddCoveredShift={onSaveSingleSchedule ? openAddCoveredShift : undefined}
+          onEditShift={onSaveSingleSchedule ? openEditCoveredShift : undefined}
+          onEditEvent={openEditModal}
+          onSelectMonthForMonthlyView={onJumpToMonth}
+          onHaptic={onHaptic}
+        />
       ) : viewMode === 'month' ? (
         /* 3-IN-1 UNIFIED MONTHLY CALENDAR VIEW */
         <MonthlyCalendarGrid
@@ -762,6 +838,10 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
           workSchedules={workSchedules}
           studyEntries={studyEntries}
           events={sortedEvents}
+          initialYear={initialCalendarMonth?.year}
+          initialMonth={initialCalendarMonth?.month}
+          onAddCoveredShift={onSaveSingleSchedule ? openAddCoveredShift : undefined}
+          onEditShift={onSaveSingleSchedule ? openEditCoveredShift : undefined}
           onEditEvent={openEditModal}
           onHaptic={onHaptic}
         />
@@ -870,25 +950,52 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                       </div>
                     ) : (
                       <>
-                        {day.shifts.map((sh) => (
-                          <div
-                            key={`wk-sh-${sh.id}`}
-                            className="rounded-[10px] border border-emerald-500/25 bg-light-surface dark:bg-dark-surface p-2 flex flex-col gap-0.5"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full shrink-0 bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
-                              <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                Lịch làm
-                              </span>
-                            </div>
-                            <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug">
-                              {sh.shiftName}
-                            </p>
-                            <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                              {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
-                            </p>
-                          </div>
-                        ))}
+                        {day.shifts.map((sh) => {
+                          const isCovered = Boolean(sh.isCoveredByOther);
+                          const coveredLabel = formatCoveredShiftLabel(sh);
+                          return (
+                            <button
+                              key={`wk-sh-${sh.id}`}
+                              type="button"
+                              onClick={() => {
+                                if (!onSaveSingleSchedule) return;
+                                onHaptic();
+                                openEditCoveredShift(sh);
+                              }}
+                              className={`text-left rounded-[10px] border p-2 flex flex-col gap-0.5 transition-colors ${
+                                isCovered
+                                  ? 'border-amber-500/40 bg-amber-500/[0.08] dark:bg-amber-400/[0.09] hover:border-amber-500/65'
+                                  : 'border-emerald-500/25 bg-light-surface dark:bg-dark-surface hover:border-light-primary/60'
+                              } ${onSaveSingleSchedule ? 'cursor-pointer' : ''}`}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
+                                    isCovered
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-600 dark:bg-emerald-400'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                                <span
+                                  className={`text-[10.5px] font-semibold truncate ${
+                                    isCovered
+                                      ? 'text-amber-800 dark:text-amber-200'
+                                      : 'text-emerald-700 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {isCovered ? coveredLabel : 'Lịch làm'}
+                                </span>
+                              </div>
+                              <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-snug">
+                                {sh.shiftName}
+                              </p>
+                              <p className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                                {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
+                              </p>
+                            </button>
+                          );
+                        })}
 
                         {day.studies.map((st) => (
                           <div
@@ -1017,25 +1124,51 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
                   </div>
 
                   <div className="flex-1 min-w-0 flex flex-col gap-2">
-                    {day.shifts.map((sh) => (
-                      <div
-                        key={`sh-${sh.id}`}
-                        className="flex flex-wrap items-center justify-between gap-2 text-[13px] py-0.5"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-2 h-2 rounded-full shrink-0 bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
-                          <span className="text-[11.5px] font-semibold shrink-0 text-emerald-700 dark:text-emerald-400">
-                            Lịch làm
-                          </span>
-                          <span className="font-medium text-light-on-surface dark:text-dark-on-surface truncate">
-                            {sh.shiftName}
+                    {day.shifts.map((sh) => {
+                      const isCovered = Boolean(sh.isCoveredByOther);
+                      const coveredLabel = formatCoveredShiftLabel(sh);
+                      return (
+                        <div
+                          key={`sh-${sh.id}`}
+                          onClick={() => {
+                            if (!onSaveSingleSchedule) return;
+                            onHaptic();
+                            openEditCoveredShift(sh);
+                          }}
+                          className={`flex flex-wrap items-center justify-between gap-2 text-[13px] py-0.5 rounded-[7px] transition-colors ${
+                            onSaveSingleSchedule
+                              ? 'cursor-pointer hover:bg-light-surface-variant/60 dark:hover:bg-dark-surface-variant/60 px-1.5 -mx-1.5'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isCovered
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-600 dark:bg-emerald-400'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className={`text-[11.5px] font-semibold shrink-0 ${
+                                isCovered
+                                  ? 'text-amber-800 dark:text-amber-300'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                              }`}
+                            >
+                              {isCovered ? coveredLabel : 'Lịch làm'}
+                            </span>
+                            <span className="font-medium text-light-on-surface dark:text-dark-on-surface truncate">
+                              {sh.shiftName}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
+                            {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
                           </span>
                         </div>
-                        <span className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
-                          {sh.timeRange || (sh.shiftType === 'off' ? 'Nghỉ OFF' : 'Theo ca')}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
 
                     {day.studies.map((st) => (
                       <div
@@ -1113,6 +1246,20 @@ export const PersonalEventsView: React.FC<PersonalEventsViewProps> = ({
         onSavePasted={onSavePastedEvents}
         onHaptic={onHaptic}
       />
+
+      {onSaveSingleSchedule && (
+        <CoveredShiftModal
+          isOpen={isCoveredModalOpen}
+          onClose={() => setIsCoveredModalOpen(false)}
+          existingSchedules={workSchedules}
+          editingShift={editingCoveredShift}
+          initialIsoDate={coveredInitialIso}
+          defaultCoveredOn={editingCoveredShift ? Boolean(editingCoveredShift.isCoveredByOther) : true}
+          onSave={onSaveSingleSchedule}
+          onDelete={onDeleteSchedule}
+          onHaptic={onHaptic}
+        />
+      )}
     </section>
   );
 };
