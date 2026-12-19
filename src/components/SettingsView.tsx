@@ -586,8 +586,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     aria-hidden="true"
                     className={`relative h-[68px] w-full rounded-[10px] overflow-hidden flex items-center justify-center px-3 ${
                       isDark
-                        ? 'bg-[radial-gradient(circle_at_20%_25%,rgba(59,130,246,0.34),transparent_55%),radial-gradient(circle_at_80%_75%,rgba(129,140,248,0.28),transparent_55%),#0B101B]'
-                        : 'bg-[radial-gradient(circle_at_20%_25%,rgba(147,197,253,0.60),transparent_55%),radial-gradient(circle_at_80%_75%,rgba(196,181,253,0.52),transparent_55%),#E8EFFA]'
+                        ? 'bg-[#0B101B] bg-[radial-gradient(circle_at_20%_25%,rgba(59,130,246,0.34),transparent_55%),radial-gradient(circle_at_80%_75%,rgba(129,140,248,0.28),transparent_55%)]'
+                        : 'bg-[#E8EFFA] bg-[radial-gradient(circle_at_20%_25%,rgba(147,197,253,0.62),transparent_58%),radial-gradient(circle_at_80%_75%,rgba(196,181,253,0.52),transparent_58%)]'
                     }`}
                   >
                     <div
@@ -624,7 +624,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-start justify-between gap-2 px-0.5">
+                  <div className="flex items-center justify-between gap-2.5 px-0.5">
                     <div className="min-w-0">
                       <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
                         Kính mờ chuẩn
@@ -634,16 +634,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </p>
                     </div>
                     <span
-                      className={`mt-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full border shrink-0 ${
+                      className={`inline-flex items-center justify-center w-5 h-5 rounded-full border shrink-0 transition-colors ${
                         glassStyle === 'soft'
                           ? 'bg-light-primary dark:bg-dark-primary border-light-primary dark:border-dark-primary text-light-on-primary dark:text-dark-on-primary'
-                          : 'border-light-outline dark:border-dark-outline'
+                          : 'border-light-outline dark:border-dark-outline bg-transparent'
                       }`}
                     >
                       {glassStyle === 'soft' && (
-                        <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                          check
-                        </span>
+                        <svg
+                          viewBox="0 0 12 12"
+                          className="w-3 h-3 block"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M2.5 6.2 4.9 8.6 9.5 3.6" />
+                        </svg>
                       )}
                     </span>
                   </div>
@@ -666,8 +675,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     aria-hidden="true"
                     className={`relative h-[68px] w-full rounded-[10px] overflow-hidden flex items-center justify-center px-3 ${
                       isDark
-                        ? 'bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.75),transparent_48%),radial-gradient(circle_at_85%_20%,rgba(168,85,247,0.68),transparent_48%),radial-gradient(circle_at_60%_90%,rgba(20,184,166,0.60),transparent_52%),#050B18]'
-                        : 'bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.85),transparent_50%),radial-gradient(circle_at_85%_20%,rgba(167,139,250,0.78),transparent_50%),radial-gradient(circle_at_55%_90%,rgba(45,212,191,0.70),transparent_52%),#D6E7FB]'
+                        ? 'bg-[#050B18] bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.75),transparent_48%),radial-gradient(circle_at_85%_20%,rgba(168,85,247,0.68),transparent_48%),radial-gradient(circle_at_60%_90%,rgba(20,184,166,0.60),transparent_52%)]'
+                        : 'bg-[#D6E7FB] bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.85),transparent_52%),radial-gradient(circle_at_85%_20%,rgba(167,139,250,0.78),transparent_52%),radial-gradient(circle_at_55%_90%,rgba(45,212,191,0.72),transparent_54%)]'
                     }`}
                   >
                     <div
@@ -708,7 +717,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-start justify-between gap-2 px-0.5">
+                  <div className="flex items-center justify-between gap-2.5 px-0.5">
                     <div className="min-w-0">
                       <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
                         Kính lỏng Apple
@@ -718,16 +727,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </p>
                     </div>
                     <span
-                      className={`mt-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full border shrink-0 ${
+                      className={`inline-flex items-center justify-center w-5 h-5 rounded-full border shrink-0 transition-colors ${
                         glassStyle === 'liquid'
                           ? 'bg-light-primary dark:bg-dark-primary border-light-primary dark:border-dark-primary text-light-on-primary dark:text-dark-on-primary'
-                          : 'border-light-outline dark:border-dark-outline'
+                          : 'border-light-outline dark:border-dark-outline bg-transparent'
                       }`}
                     >
                       {glassStyle === 'liquid' && (
-                        <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                          check
-                        </span>
+                        <svg
+                          viewBox="0 0 12 12"
+                          className="w-3 h-3 block"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M2.5 6.2 4.9 8.6 9.5 3.6" />
+                        </svg>
                       )}
                     </span>
                   </div>
