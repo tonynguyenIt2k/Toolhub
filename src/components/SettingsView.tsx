@@ -22,6 +22,8 @@ interface SettingsViewProps {
   onLogout: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  glassStyle?: 'soft' | 'liquid';
+  onChangeGlassStyle?: (style: 'soft' | 'liquid') => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   backgroundConfig: BackgroundConfig;
@@ -62,6 +64,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLogout,
   isDark,
   onToggleTheme,
+  glassStyle = 'soft',
+  onChangeGlassStyle,
   isFullscreen = false,
   onToggleFullscreen,
   backgroundConfig,
@@ -536,6 +540,201 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <ThemeSkySwitch isDark={isDark} onToggle={onToggleTheme} />
           </div>
+
+          {/* Glass Style Selector: Standard Soft Glass vs. Apple Liquid Glass */}
+          {onChangeGlassStyle && (
+            <div className="p-3 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-primary dark:text-dark-primary shrink-0">
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      water_drop
+                    </span>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                      Phong cách kính
+                    </p>
+                    <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {glassStyle === 'liquid'
+                        ? 'Đang bật Kính lỏng Apple — trong suốt khúc xạ & viền pha lê'
+                        : 'Đang bật Kính mờ chuẩn — mờ dịu, cân bằng dễ đọc'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Chọn phong cách kính giao diện"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              >
+                {/* Option 1: Standard Soft Glass */}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={glassStyle === 'soft'}
+                  onClick={() => onChangeGlassStyle('soft')}
+                  className={`group text-left rounded-[14px] p-2.5 border transition-all duration-150 cursor-pointer flex flex-col gap-2.5 ${
+                    glassStyle === 'soft'
+                      ? 'border-light-primary dark:border-dark-primary bg-light-primary-container/55 dark:bg-dark-primary-container/45 ring-1 ring-light-primary/35 dark:ring-dark-primary/35'
+                      : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface/40 dark:bg-dark-surface/40 hover:border-light-outline dark:hover:border-dark-outline'
+                  }`}
+                >
+                  {/* Visual Preview Thumbnail: Soft Glass */}
+                  <div
+                    aria-hidden="true"
+                    className={`relative h-[68px] w-full rounded-[10px] overflow-hidden flex items-center justify-center px-3 ${
+                      isDark
+                        ? 'bg-[radial-gradient(circle_at_20%_25%,rgba(59,130,246,0.34),transparent_55%),radial-gradient(circle_at_80%_75%,rgba(129,140,248,0.28),transparent_55%),#0B101B]'
+                        : 'bg-[radial-gradient(circle_at_20%_25%,rgba(147,197,253,0.60),transparent_55%),radial-gradient(circle_at_80%_75%,rgba(196,181,253,0.52),transparent_55%),#E8EFFA]'
+                    }`}
+                  >
+                    <div
+                      className={`w-full h-10 rounded-[10px] px-2.5 flex items-center justify-between border backdrop-blur-md ${
+                        isDark
+                          ? 'bg-[#1A2133]/75 border-white/12 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.14)]'
+                          : 'bg-white/80 border-white/85 shadow-[0_6px_16px_-6px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.95)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`w-5 h-5 rounded-md ${
+                            isDark ? 'bg-sky-400/25 border border-sky-300/30' : 'bg-blue-500/15 border border-blue-500/25'
+                          }`}
+                        />
+                        <div className="flex flex-col gap-1">
+                          <span
+                            className={`h-1.5 w-14 rounded-full ${
+                              isDark ? 'bg-white/75' : 'bg-slate-800/70'
+                            }`}
+                          />
+                          <span
+                            className={`h-1 w-9 rounded-full ${
+                              isDark ? 'bg-white/35' : 'bg-slate-500/45'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      <span
+                        className={`h-4 w-8 rounded-full ${
+                          isDark ? 'bg-white/12' : 'bg-slate-900/8'
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-2 px-0.5">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                        Kính mờ chuẩn
+                      </p>
+                      <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-snug mt-0.5">
+                        Mờ dịu cân bằng, tập trung nội dung
+                      </p>
+                    </div>
+                    <span
+                      className={`mt-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full border shrink-0 ${
+                        glassStyle === 'soft'
+                          ? 'bg-light-primary dark:bg-dark-primary border-light-primary dark:border-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                          : 'border-light-outline dark:border-dark-outline'
+                      }`}
+                    >
+                      {glassStyle === 'soft' && (
+                        <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                          check
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </button>
+
+                {/* Option 2: Apple Liquid Glass */}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={glassStyle === 'liquid'}
+                  onClick={() => onChangeGlassStyle('liquid')}
+                  className={`group text-left rounded-[14px] p-2.5 border transition-all duration-150 cursor-pointer flex flex-col gap-2.5 ${
+                    glassStyle === 'liquid'
+                      ? 'border-light-primary dark:border-dark-primary bg-light-primary-container/55 dark:bg-dark-primary-container/45 ring-1 ring-light-primary/35 dark:ring-dark-primary/35'
+                      : 'border-light-outline-variant dark:border-dark-outline-variant bg-light-surface/40 dark:bg-dark-surface/40 hover:border-light-outline dark:hover:border-dark-outline'
+                  }`}
+                >
+                  {/* Visual Preview Thumbnail: Apple Liquid Glass */}
+                  <div
+                    aria-hidden="true"
+                    className={`relative h-[68px] w-full rounded-[10px] overflow-hidden flex items-center justify-center px-3 ${
+                      isDark
+                        ? 'bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.75),transparent_48%),radial-gradient(circle_at_85%_20%,rgba(168,85,247,0.68),transparent_48%),radial-gradient(circle_at_60%_90%,rgba(20,184,166,0.60),transparent_52%),#050B18]'
+                        : 'bg-[radial-gradient(circle_at_15%_20%,rgba(56,189,248,0.85),transparent_50%),radial-gradient(circle_at_85%_20%,rgba(167,139,250,0.78),transparent_50%),radial-gradient(circle_at_55%_90%,rgba(45,212,191,0.70),transparent_52%),#D6E7FB]'
+                    }`}
+                  >
+                    <div
+                      className={`w-full h-10 rounded-full px-2.5 flex items-center justify-between border backdrop-blur-md backdrop-saturate-200 ${
+                        isDark
+                          ? 'bg-gradient-to-br from-white/24 via-slate-900/28 to-sky-300/18 border-white/35 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.75),inset_0_1.5px_1.5px_rgba(255,255,255,0.52),inset_0_-1.5px_3px_rgba(96,165,250,0.32)]'
+                          : 'bg-gradient-to-br from-white/62 via-white/22 to-sky-100/42 border-white/85 shadow-[0_10px_22px_-6px_rgba(15,23,42,0.22),inset_0_2px_1.5px_rgba(255,255,255,1),inset_0_-1.5px_3px_rgba(125,211,252,0.42)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`w-5 h-5 rounded-full border ${
+                            isDark
+                              ? 'bg-gradient-to-br from-white/40 to-sky-400/40 border-white/50 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)]'
+                              : 'bg-gradient-to-br from-white/95 to-sky-200/70 border-white shadow-[inset_0_1px_1px_rgba(255,255,255,1)]'
+                          }`}
+                        />
+                        <div className="flex flex-col gap-1">
+                          <span
+                            className={`h-1.5 w-14 rounded-full ${
+                              isDark ? 'bg-white/90' : 'bg-slate-900/80'
+                            }`}
+                          />
+                          <span
+                            className={`h-1 w-9 rounded-full ${
+                              isDark ? 'bg-white/50' : 'bg-slate-700/55'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      <span
+                        className={`h-5 w-9 rounded-full border ${
+                          isDark
+                            ? 'bg-white/22 border-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55)]'
+                            : 'bg-white/75 border-white shadow-[inset_0_1px_1px_rgba(255,255,255,1)]'
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-2 px-0.5">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                        Kính lỏng Apple
+                      </p>
+                      <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-snug mt-0.5">
+                        Trong suốt khúc xạ, viền sáng pha lê iOS 26
+                      </p>
+                    </div>
+                    <span
+                      className={`mt-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full border shrink-0 ${
+                        glassStyle === 'liquid'
+                          ? 'bg-light-primary dark:bg-dark-primary border-light-primary dark:border-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                          : 'border-light-outline dark:border-dark-outline'
+                      }`}
+                    >
+                      {glassStyle === 'liquid' && (
+                        <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                          check
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Fullscreen Mode Toggle (shown on web browsers supporting Fullscreen API) */}
           {onToggleFullscreen &&

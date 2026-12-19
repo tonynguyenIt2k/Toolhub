@@ -295,6 +295,14 @@ export default function App() {
     }
   });
 
+  const [glassStyle, setGlassStyle] = useState<'soft' | 'liquid'>(() => {
+    try {
+      return localStorage.getItem('toolhub_glass_style_v1') === 'liquid' ? 'liquid' : 'soft';
+    } catch {
+      return 'soft';
+    }
+  });
+
   const [backgroundConfig, setBackgroundConfig] = useState<BackgroundConfig>(() =>
     loadBackgroundConfig()
   );
@@ -1281,6 +1289,16 @@ export default function App() {
       themeMeta?.setAttribute('content', '#F8F9FB');
     }
   }, [isDark]);
+
+  // Glass style sync (Standard Soft Glass vs. Apple Liquid Glass)
+  useEffect(() => {
+    document.documentElement.classList.toggle('liquid-glass', glassStyle === 'liquid');
+    try {
+      localStorage.setItem('toolhub_glass_style_v1', glassStyle);
+    } catch {
+      // ignore
+    }
+  }, [glassStyle]);
 
   // Ctrl+K shortcut to open global app search
   useEffect(() => {
@@ -4556,6 +4574,17 @@ export default function App() {
             onLogout={handleLogout}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            glassStyle={glassStyle}
+            onChangeGlassStyle={(nextStyle) => {
+              if (nextStyle === glassStyle) return;
+              triggerHaptic();
+              setGlassStyle(nextStyle);
+              showToast(
+                nextStyle === 'liquid'
+                  ? 'Đã bật chế độ Kính lỏng kiểu Apple'
+                  : 'Đã chuyển về Kính mờ chuẩn'
+              );
+            }}
             isFullscreen={isFullscreen}
             onToggleFullscreen={handleToggleFullscreen}
             backgroundConfig={backgroundConfig}

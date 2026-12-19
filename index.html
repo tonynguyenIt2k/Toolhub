@@ -23,6 +23,16 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
     <script src="https://cdn.lordicon.com/lordicon.js" defer></script>
+    <script>
+      try {
+        if (localStorage.getItem('toolhub_theme_light_first') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+        if (localStorage.getItem('toolhub_glass_style_v1') === 'liquid') {
+          document.documentElement.classList.add('liquid-glass');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body class="bg-[#F8F9FB] dark:bg-[#0F1117] text-[#111827] dark:text-[#F9FAFB] antialiased selection:bg-[#EFF6FF] selection:text-[#1E40AF] dark:selection:bg-[#1E3A8A] dark:selection:text-[#DBEAFE] font-sans">
     <div id="root"></div>
