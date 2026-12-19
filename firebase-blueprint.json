@@ -223,6 +223,7 @@
         "completedSlots": { "type": "array", "description": "Bounded list of completed hourly slots today" },
         "completedShifts": { "type": "array", "description": "Bounded list of completed shift keys today" },
         "handledReminderIds": { "type": "array", "description": "Bounded list of handled reminder IDs today" },
+        "inProgressTaskKeys": { "type": "array", "description": "Bounded list of acknowledged task, study, event, and shift reminder keys today" },
         "updatedAt": { "type": "string", "maxLength": 50, "description": "Last update timestamp ISO string" }
       },
       "required": [

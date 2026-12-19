@@ -333,3 +333,61 @@ export function getNextQuoteIndex(currentIndex: number): number {
   }
   return next;
 }
+
+function formatVietnameseTimeRangeForSpeech(raw: string): string {
+  return raw
+    .replace(/(\d{1,2}):00\b/g, '$1 giờ')
+    .replace(/(\d{1,2}):(\d{2})\b/g, '$1 giờ $2')
+    .replace(/\s*[-–—]\s*/g, ' đến ');
+}
+
+function formatVietnameseDateLabelForSpeech(todayLabel: string): string {
+  // e.g. "Thứ 7, 19/12" -> "Thứ 7, ngày 19 tháng 12"
+  return todayLabel.replace(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/g, (_m, d, mo, y) =>
+    y ? `ngày ${Number(d)} tháng ${Number(mo)} năm ${y}` : `ngày ${Number(d)} tháng ${Number(mo)}`
+  );
+}
+
+/**
+ * Builds a natural, warm Vietnamese spoken welcome script combining:
+ * 1. Time-based greeting with user's short name
+ * 2. Today's date & work shift (if any)
+ * 3. Warm greeting subline
+ * 4. Today's inspirational quote
+ */
+export function buildWelcomeSpokenText(params: {
+  greeting: TimeGreeting;
+  todayLabel?: string;
+  todayShiftSummary?: string;
+  quote?: InspirationalQuote;
+}): string {
+  const parts: string[] = [];
+
+  if (params.greeting.headline) {
+    parts.push(`${params.greeting.headline}.`);
+  }
+
+  if (params.todayLabel) {
+    const spokenDate = formatVietnameseDateLabelForSpeech(params.todayLabel);
+    if (params.todayShiftSummary && params.todayShiftSummary.trim()) {
+      const spokenShift = formatVietnameseTimeRangeForSpeech(
+        params.todayShiftSummary.replace(/[()]/g, ', ').replace(/\s*,\s*,/g, ',')
+      );
+      parts.push(`Hôm nay là ${spokenDate}, ${spokenShift}.`);
+    } else {
+      parts.push(`Hôm nay là ${spokenDate}.`);
+    }
+  }
+
+  if (params.greeting.subline) {
+    parts.push(params.greeting.subline.replace(/[—–]/g, ', '));
+  }
+
+  if (params.quote?.text) {
+    const cleanedQuote = params.quote.text.replace(/[“”"]/g, '').replace(/[—–]/g, ', ');
+    parts.push(cleanedQuote);
+  }
+
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+

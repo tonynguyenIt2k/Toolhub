@@ -33,6 +33,8 @@ interface SettingsViewProps {
   onToggleOpenInNewTab: () => void;
   hapticEnabled: boolean;
   onToggleHaptic: () => void;
+  welcomeVoiceEnabled?: boolean;
+  onToggleWelcomeVoice?: () => void;
   categoryNamesPreview: string;
   onOpenCategoryManager: () => void;
   onOpenBackup: () => void;
@@ -75,6 +77,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToggleOpenInNewTab,
   hapticEnabled,
   onToggleHaptic,
+  welcomeVoiceEnabled = true,
+  onToggleWelcomeVoice,
   categoryNamesPreview,
   onOpenCategoryManager,
   onOpenBackup,
@@ -851,15 +855,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : 'bg-light-outline dark:bg-dark-outline justify-start'
               }`}
             >
-              <span
-                className={`w-5 h-5 rounded-full shadow-sm ${
-                  hapticEnabled
-                    ? 'bg-light-on-primary dark:bg-dark-on-primary'
-                    : 'bg-light-surface dark:bg-dark-surface'
+                <span
+                  className={`w-5 h-5 rounded-full shadow-sm ${
+                    hapticEnabled
+                      ? 'bg-light-on-primary dark:bg-dark-on-primary'
+                      : 'bg-light-surface dark:bg-dark-surface'
+                  }`}
+                />
+              </button>
+            </div>
+
+          {/* Welcome Voice Greeting on Launch Toggle */}
+          {onToggleWelcomeVoice && (
+            <div className="p-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    record_voice_over
+                  </span>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    Phát lời chào khi mở app
+                  </p>
+                  <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Tự động đọc câu chào &amp; câu nói truyền cảm hứng
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={welcomeVoiceEnabled}
+                aria-label="Phát lời chào khi mở app"
+                onClick={onToggleWelcomeVoice}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center shrink-0 cursor-pointer ${
+                  welcomeVoiceEnabled
+                    ? 'bg-light-primary dark:bg-dark-primary justify-end'
+                    : 'bg-light-outline dark:bg-dark-outline justify-start'
                 }`}
-              />
-            </button>
-          </div>
+              >
+                <span
+                  className={`w-5 h-5 rounded-full shadow-sm ${
+                    welcomeVoiceEnabled
+                      ? 'bg-light-on-primary dark:bg-dark-on-primary'
+                      : 'bg-light-surface dark:bg-dark-surface'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

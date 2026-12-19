@@ -61,7 +61,10 @@ import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { QuickAddModal } from './components/QuickAddModal';
 import { BottomSheetModal } from './components/BottomSheetModal';
 import { registerSW } from 'virtual:pwa-register';
-import { ParsedScheduleItem } from './utils/scheduleParser';
+import {
+  ParsedScheduleItem,
+  isScheduleEntryToday
+} from './utils/scheduleParser';
 import { ParsedStudyItem, STUDY_WEEKDAYS } from './utils/studyParser';
 import { ParsedPersonalEventItem, findEventConflicts } from './utils/eventHelpers';
 import {
@@ -72,6 +75,12 @@ import {
   loadTodayInProgressTaskKeys,
   saveTodayInProgressTaskKeys
 } from './utils/taskReminderHelpers';
+import {
+  INSPIRATIONAL_QUOTES,
+  buildWelcomeSpokenText,
+  getDailyQuoteIndex,
+  getTimeBasedGreeting
+} from './utils/inspirationalQuotes';
 import {
   BACKGROUND_PRESETS,
   BackgroundConfig,
@@ -90,7 +99,11 @@ import {
   sendImmediateNotification,
   syncAndroidScheduledReminders
 } from './utils/nativeNotifications';
-import { speakVietnameseAlert } from './utils/voiceAlert';
+import {
+  speakVietnameseAlert,
+  speakVietnameseWelcome,
+  stopVietnameseAlert
+} from './utils/voiceAlert';
 import {
   APP_VERSION,
   AppUpdateInfo,
@@ -341,6 +354,15 @@ export default function App() {
   const [hapticEnabled, setHapticEnabled] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('toolhub_haptic_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const [welcomeVoiceEnabled, setWelcomeVoiceEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_welcome_voice_v1');
       return saved === null ? true : saved === 'true';
     } catch {
       return true;
@@ -613,6 +635,9 @@ export default function App() {
   const [inProgressTaskKeys, setInProgressTaskKeys] = useState<string[]>(() =>
     loadTodayInProgressTaskKeys()
   );
+  const inProgressTaskKeysRef = useRef<string[]>(inProgressTaskKeys);
+  inProgressTaskKeysRef.current = inProgressTaskKeys;
+  const lastSyncedAckSigRef = useRef<string>('');
   const [activeTaskReminders, setActiveTaskReminders] = useState<ActiveTaskReminder[]>([]);
   const lastTaskAlertAtRef = useRef<Record<string, number>>({});
   const [reportSubTab, setReportSubTab] = useState<'hourly' | 'shift'>('hourly');
@@ -1300,6 +1325,89 @@ export default function App() {
     }
   }, [glassStyle]);
 
+  // Auto-speak welcome greeting & inspirational quote once on app launch
+  const hasSpokenWelcomeRef = useRef<boolean>(false);
+  const welcomeContextRef = useRef({
+    userDisplayName: currentUser?.displayName || null,
+    schedules,
+    hasActiveAlerts: activeTaskReminders.length > 0 || activeReminder !== null
+  });
+  welcomeContextRef.current = {
+    userDisplayName: currentUser?.displayName || null,
+    schedules,
+    hasActiveAlerts: activeTaskReminders.length > 0 || activeReminder !== null
+  };
+
+  useEffect(() => {
+    if (!welcomeVoiceEnabled || hasSpokenWelcomeRef.current) return;
+
+    let cancelled = false;
+    let fallbackCleanup: (() => void) | null = null;
+
+    // Brief delay lets Firebase Auth displayName & cached today's shift hydrate first
+    const launchTimer = window.setTimeout(() => {
+      if (cancelled || hasSpokenWelcomeRef.current) return;
+      hasSpokenWelcomeRef.current = true;
+
+      const ctx = welcomeContextRef.current;
+      // Don't talk over an urgent active reminder right when opening from a notification
+      if (ctx.hasActiveAlerts) return;
+
+      const nowDate = new Date();
+      const greeting = getTimeBasedGreeting(nowDate, ctx.userDisplayName);
+      const weekdayVi = [
+        'Chủ nhật',
+        'Thứ 2',
+        'Thứ 3',
+        'Thứ 4',
+        'Thứ 5',
+        'Thứ 6',
+        'Thứ 7'
+      ][nowDate.getDay()];
+      const todayLabel = `${weekdayVi}, ${String(nowDate.getDate()).padStart(2, '0')}/${String(
+        nowDate.getMonth() + 1
+      ).padStart(2, '0')}`;
+      const todayShift = ctx.schedules.find((s) => isScheduleEntryToday(s, nowDate));
+      const todayShiftSummary = todayShift
+        ? todayShift.isCoveredByOther
+          ? `${todayShift.shiftName}, có ${todayShift.coveredBy || 'đồng nghiệp'} làm hộ`
+          : `${todayShift.shiftName}${todayShift.timeRange ? ` (${todayShift.timeRange})` : ''}`
+        : undefined;
+      const dailyQuote =
+        INSPIRATIONAL_QUOTES[getDailyQuoteIndex(nowDate)] || INSPIRATIONAL_QUOTES[0];
+      const spokenText = buildWelcomeSpokenText({
+        greeting,
+        todayLabel,
+        todayShiftSummary,
+        quote: dailyQuote
+      });
+
+      void speakVietnameseWelcome(spokenText).then((status) => {
+        if (cancelled || status !== 'blocked') return;
+
+        // Web browsers may block autoplay speech before first gesture — replay smoothly on first tap/key
+        const onFirstInteraction = () => {
+          cleanupListeners();
+          if (cancelled || welcomeContextRef.current.hasActiveAlerts) return;
+          void speakVietnameseWelcome(spokenText);
+        };
+        const cleanupListeners = () => {
+          window.removeEventListener('pointerdown', onFirstInteraction);
+          window.removeEventListener('keydown', onFirstInteraction);
+        };
+        fallbackCleanup = cleanupListeners;
+        window.addEventListener('pointerdown', onFirstInteraction, { once: true, passive: true });
+        window.addEventListener('keydown', onFirstInteraction, { once: true });
+      });
+    }, 950);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(launchTimer);
+      fallbackCleanup?.();
+    };
+  }, [welcomeVoiceEnabled]);
+
   // Ctrl+K shortcut to open global app search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1663,8 +1771,20 @@ export default function App() {
                 /^\d{4}-\d{2}-\d{2}_/.test(s) &&
                 !s.startsWith(`${todayKey}_`)
             );
+          const hasStaleInProgressPrefix =
+            Array.isArray(data.inProgressTaskKeys) &&
+            data.inProgressTaskKeys.some((s: unknown) => {
+              if (typeof s !== 'string') return false;
+              const match = s.match(/(?:^|__)(\d{4}-\d{2}-\d{2})__/);
+              return Boolean(match && match[1] !== todayKey);
+            });
 
-          if (hasStaleDateStr || hasStaleShiftPrefix || hasStaleReminderPrefix) {
+          if (
+            hasStaleDateStr ||
+            hasStaleShiftPrefix ||
+            hasStaleReminderPrefix ||
+            hasStaleInProgressPrefix
+          ) {
             const activeScope = todayReportScopeRef.current;
             const freshSlot: HourlySlot =
               activeScope.hasScheduleToday &&
@@ -1682,6 +1802,7 @@ export default function App() {
               typeof data.storeCode === 'string' && data.storeCode ? data.storeCode : '679VX';
 
             lastSyncedReportSigRef.current = '__auto_heal_stale_doc__';
+            lastSyncedAckSigRef.current = '';
             setActiveHourlySlot(freshSlot);
             setHourlySlots(createDefaultHourlySlots());
             setActiveShift(freshShift);
@@ -1690,6 +1811,7 @@ export default function App() {
             setCompletedSlotsToday([]);
             setCompletedShiftsToday([]);
             setHandledReminderIds([]);
+            setInProgressTaskKeys([]);
             setReportSyncReady(true);
             return;
           }
@@ -1746,6 +1868,26 @@ export default function App() {
           const nextHandledIds = Array.isArray(data.handledReminderIds)
             ? data.handledReminderIds.filter((s: unknown): s is string => typeof s === 'string')
             : [];
+          const hasRemoteInProgressField = Array.isArray(data.inProgressTaskKeys);
+          const nextInProgressKeys: string[] = hasRemoteInProgressField
+            ? Array.from(
+                new Set<string>(
+                  data.inProgressTaskKeys
+                    .filter((s: unknown): s is string => typeof s === 'string')
+                    .map((s: string) => s.slice(0, 160))
+                )
+              ).slice(-100)
+            : inProgressTaskKeysRef.current;
+
+          const receivedNewRemoteAck =
+            hasRemoteInProgressField &&
+            nextInProgressKeys.some((k) => !inProgressTaskKeysRef.current.includes(k));
+          if (receivedNewRemoteAck) {
+            for (const key of nextInProgressKeys) {
+              delete lastTaskAlertAtRef.current[key];
+            }
+            void stopVietnameseAlert();
+          }
 
           lastSyncedReportSigRef.current = JSON.stringify({
             dateKey: todayKey,
@@ -1756,7 +1898,12 @@ export default function App() {
             shiftReports: nextShiftReports,
             completedSlots: nextCompletedSlots,
             completedShifts: nextCompletedShifts,
-            handledReminderIds: nextHandledIds
+            handledReminderIds: nextHandledIds,
+            inProgressTaskKeys: hasRemoteInProgressField ? nextInProgressKeys : []
+          });
+          lastSyncedAckSigRef.current = JSON.stringify({
+            handledReminderIds: nextHandledIds,
+            inProgressTaskKeys: hasRemoteInProgressField ? nextInProgressKeys : []
           });
           setReportSyncReady(true);
 
@@ -1768,6 +1915,9 @@ export default function App() {
           setCompletedSlotsToday(nextCompletedSlots);
           setCompletedShiftsToday(nextCompletedShifts);
           setHandledReminderIds(nextHandledIds);
+          if (hasRemoteInProgressField) {
+            setInProgressTaskKeys(nextInProgressKeys);
+          }
         } else {
           setReportSyncReady(true);
         }
@@ -1796,6 +1946,9 @@ export default function App() {
     const safeCompletedSlots = Array.from(new Set(completedSlotsToday)).slice(0, 10);
     const safeCompletedShifts = Array.from(new Set(completedShiftsToday)).slice(0, 5);
     const safeHandledIds = Array.from(new Set(handledReminderIds)).slice(-20);
+    const safeInProgressTaskKeys = Array.from(new Set(inProgressTaskKeys))
+      .map((k) => String(k).slice(0, 160))
+      .slice(-100);
 
     const normalizedHourlySlots = sanitizeHourlySlotsMap(hourlySlots);
     const normalizedShiftReports = sanitizeShiftReportsByShift(shiftReports);
@@ -1815,7 +1968,12 @@ export default function App() {
       shiftReports: normalizedShiftReports,
       completedSlots: safeCompletedSlots,
       completedShifts: safeCompletedShifts,
-      handledReminderIds: safeHandledIds
+      handledReminderIds: safeHandledIds,
+      inProgressTaskKeys: safeInProgressTaskKeys
+    });
+    const ackSig = JSON.stringify({
+      handledReminderIds: safeHandledIds,
+      inProgressTaskKeys: safeInProgressTaskKeys
     });
 
     if (sig === lastSyncedReportSigRef.current) return;
@@ -1824,6 +1982,7 @@ export default function App() {
       safeCompletedSlots.length > 0 ||
       safeCompletedShifts.length > 0 ||
       safeHandledIds.length > 0 ||
+      safeInProgressTaskKeys.length > 0 ||
       HOURLY_SLOTS.some((s) => hasHourlySlotActivity(normalizedHourlySlots[s])) ||
       hasShiftCountersActivity(normalizedShiftReports.morning) ||
       hasShiftCountersActivity(normalizedShiftReports.afternoon);
@@ -1837,11 +1996,16 @@ export default function App() {
       }
     }
 
+    // Sync discrete reminder confirmations almost immediately (150ms) so other devices silence right away
+    const ackChanged = ackSig !== lastSyncedAckSigRef.current;
+    const syncDelayMs = ackChanged ? 150 : 1000;
+
     const reportDocId = `${currentUser.uid}_${todayKey}`;
     const timer = window.setTimeout(async () => {
       if (getTodayDateKey() !== todayKey || currentDateKeyRef.current !== todayKey) return;
       try {
         lastSyncedReportSigRef.current = sig;
+        lastSyncedAckSigRef.current = ackSig;
         await setDoc(doc(db, 'dailyReports', reportDocId), {
           userId: currentUser.uid,
           dateKey: todayKey,
@@ -1868,13 +2032,15 @@ export default function App() {
           completedSlots: safeCompletedSlots,
           completedShifts: safeCompletedShifts,
           handledReminderIds: safeHandledIds,
+          inProgressTaskKeys: safeInProgressTaskKeys,
           updatedAt: new Date().toISOString()
         });
       } catch (err) {
         lastSyncedReportSigRef.current = '';
+        lastSyncedAckSigRef.current = '';
         handleFirestoreError(err, OperationType.WRITE, `dailyReports/${reportDocId}`);
       }
-    }, 1000);
+    }, syncDelayMs);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -1888,7 +2054,8 @@ export default function App() {
     shiftReports,
     completedSlotsToday,
     completedShiftsToday,
-    handledReminderIds
+    handledReminderIds,
+    inProgressTaskKeys
   ]);
 
   // Save local cache fallback
@@ -3471,6 +3638,7 @@ export default function App() {
   const handleConfirmTaskInProgress = (task: TaskItem) => {
     const ackKey = buildTaskAckKey(task);
     triggerHaptic();
+    void stopVietnameseAlert();
     setInProgressTaskKeys((prev) => (prev.includes(ackKey) ? prev : [...prev, ackKey]));
     delete lastTaskAlertAtRef.current[ackKey];
     showToast(`Đã xác nhận đang làm: ${task.title}`);
@@ -3482,6 +3650,7 @@ export default function App() {
       return;
     }
     triggerHaptic();
+    void stopVietnameseAlert();
     setInProgressTaskKeys((prev) =>
       prev.includes(reminder.ackKey) ? prev : [...prev, reminder.ackKey]
     );
@@ -3491,6 +3660,7 @@ export default function App() {
 
   const handleCompleteTaskFromReminder = (reminder: ActiveTaskReminder) => {
     triggerHaptic();
+    void stopVietnameseAlert();
     setInProgressTaskKeys((prev) =>
       prev.includes(reminder.ackKey) ? prev : [...prev, reminder.ackKey]
     );
@@ -4605,6 +4775,26 @@ export default function App() {
                 const next = !prev;
                 localStorage.setItem('toolhub_haptic_v1', String(next));
                 showToast(next ? 'Đã bật rung phản hồi' : 'Đã tắt rung phản hồi');
+                return next;
+              });
+            }}
+            welcomeVoiceEnabled={welcomeVoiceEnabled}
+            onToggleWelcomeVoice={() => {
+              setWelcomeVoiceEnabled((prev) => {
+                const next = !prev;
+                try {
+                  localStorage.setItem('toolhub_welcome_voice_v1', String(next));
+                } catch {
+                  // ignore
+                }
+                if (!next) {
+                  void stopVietnameseAlert();
+                }
+                showToast(
+                  next
+                    ? 'Đã bật tự động đọc lời chào khi mở app'
+                    : 'Đã tắt tự động đọc lời chào khi mở app'
+                );
                 return next;
               });
             }}

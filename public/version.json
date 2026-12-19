@@ -1,5 +1,5 @@
 {
-  "version": "1.5.22",
-  "releasedAt": "2026-12-18T08:06:00.000Z",
-  "notes": "Thêm chế độ Kính lỏng kiểu Apple (Liquid Glass) trong phần Cài đặt > Giao diện với hiệu ứng trong suốt khúc xạ, viền sáng pha lê cho cả nền Sáng, Tối và hình nền cá nhân."
+  "version": "1.5.23",
+  "releasedAt": "2026-12-19T00:44:00.000Z",
+  "notes": "Tự động phát giọng nói lời chào mừng & câu nói truyền cảm hứng khi mở app, đồng thời đồng bộ trạng thái Xác nhận đang làm / tắt nhắc theo thời gian thực giữa tất cả các thiết bị qua Firebase."
 }

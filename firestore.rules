@@ -144,7 +144,7 @@ service cloud.firestore {
           'storeCode', 'valuationCount', 'successCount', 'missCount',
           'returnCount', 'ggMapsCount', 'buyerCount', 'totalHtktCount',
           'hourlySlots', 'shiftReports',
-          'completedSlots', 'completedShifts', 'handledReminderIds', 'updatedAt'
+          'completedSlots', 'completedShifts', 'handledReminderIds', 'inProgressTaskKeys', 'updatedAt'
         ])
         && data.userId is string && data.userId == request.auth.uid
         && data.dateKey is string && data.dateKey.size() > 0 && data.dateKey.size() <= 20
@@ -168,6 +168,11 @@ service cloud.firestore {
         && data.completedSlots is list && data.completedSlots.size() <= 10
         && data.completedShifts is list && data.completedShifts.size() <= 5
         && (!('handledReminderIds' in data) || (data.handledReminderIds is list && data.handledReminderIds.size() <= 20))
+        && (!('inProgressTaskKeys' in data) || (
+          data.inProgressTaskKeys is list
+          && data.inProgressTaskKeys.size() <= 100
+          && (data.inProgressTaskKeys.size() == 0 || (data.inProgressTaskKeys[0] is string && data.inProgressTaskKeys[0].size() <= 160))
+        ))
         && data.updatedAt is string && data.updatedAt.size() <= 50;
     }
 

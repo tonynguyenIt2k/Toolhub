@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   INSPIRATIONAL_QUOTES,
+  buildWelcomeSpokenText,
   getDailyQuoteIndex,
   getNextQuoteIndex,
   getTimeBasedGreeting
 } from '../utils/inspirationalQuotes';
+import { speakVietnameseWelcome, stopVietnameseAlert } from '../utils/voiceAlert';
 
 interface DailyGreetingCardProps {
   userDisplayName?: string | null;
@@ -24,6 +26,7 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
   const [now, setNow] = useState<Date>(() => new Date());
   const [quoteIdx, setQuoteIdx] = useState<number>(() => getDailyQuoteIndex(new Date()));
   const [isSwapping, setIsSwapping] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
 
   // Refresh greeting clock every 5 minutes so morning -> noon -> afternoon -> evening stays live
   useEffect(() => {
@@ -35,6 +38,30 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
 
   const greeting = getTimeBasedGreeting(now, userDisplayName);
   const quote = INSPIRATIONAL_QUOTES[quoteIdx] || INSPIRATIONAL_QUOTES[0];
+
+  const handleToggleSpeak = () => {
+    onHaptic();
+    if (isSpeaking) {
+      setIsSpeaking(false);
+      void stopVietnameseAlert();
+      return;
+    }
+    const spokenText = buildWelcomeSpokenText({
+      greeting,
+      todayLabel,
+      todayShiftSummary,
+      quote
+    });
+    setIsSpeaking(true);
+    void speakVietnameseWelcome(spokenText, {
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false)
+    }).then((status) => {
+      if (status !== 'spoken') {
+        setIsSpeaking(false);
+      }
+    });
+  };
 
   const handleShuffleQuote = () => {
     onHaptic();
@@ -85,7 +112,7 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
         className="h-px w-full lg:h-11 lg:w-px bg-light-outline-variant/80 dark:bg-dark-outline-variant/80 shrink-0"
       />
 
-      {/* Right: Inspirational Quote + Shuffle & Copy Controls */}
+      {/* Right: Inspirational Quote + Speak, Shuffle & Copy Controls */}
       <div className="flex items-start justify-between gap-3 min-w-0 flex-1">
         <div
           className={`min-w-0 flex-1 transition-all duration-150 ${
@@ -105,6 +132,21 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0 mt-0.5">
+          <button
+            type="button"
+            onClick={handleToggleSpeak}
+            title={isSpeaking ? 'Dừng đọc lời chào' : 'Phát lời chào mừng'}
+            aria-label={isSpeaking ? 'Dừng đọc lời chào' : 'Phát lời chào mừng bằng giọng nói'}
+            className={`w-8 h-8 rounded-[10px] inline-flex items-center justify-center active:scale-[0.95] transition-all cursor-pointer ${
+              isSpeaking
+                ? 'text-light-primary dark:text-dark-primary bg-light-primary-container/80 dark:bg-dark-primary-container/70'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant/80 dark:hover:bg-dark-surface-variant/80'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              {isSpeaking ? 'stop_circle' : 'volume_up'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={handleShuffleQuote}

@@ -118,6 +118,121 @@ export async function stopVietnameseAlert(): Promise<void> {
 }
 
 /**
+ * Speaks the app launch welcome greeting in Vietnamese.
+ * - On Android APK: invokes native Android TextToSpeech immediately (no autoplay block).
+ * - On Web / PWA: attempts Web Speech API; if browser autoplay policy blocks unprompted
+ *   speech on cold load, returns `'blocked'` so the caller can replay on the first user tap.
+ */
+export async function speakVietnameseWelcome(
+  rawText: string,
+  options?: { onStart?: () => void; onEnd?: () => void }
+): Promise<'spoken' | 'blocked' | 'unsupported'> {
+  const text = formatSpokenVietnameseText(rawText);
+  if (!text) return 'unsupported';
+
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    try {
+      options?.onStart?.();
+      await VoiceAlert.speak({ text });
+      // Native plugin resolves right after queuing TTS; estimate end gently for UI icon reset
+      if (options?.onEnd) {
+        const approxMs = Math.min(24000, Math.max(4500, text.length * 72));
+        window.setTimeout(() => options.onEnd?.(), approxMs);
+      }
+      return 'spoken';
+    } catch {
+      // Fall through to Web Speech API
+    }
+  }
+
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return 'unsupported';
+  }
+
+  return new Promise<'spoken' | 'blocked' | 'unsupported'>((resolve) => {
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+
+      const startSpeaking = () => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'vi-VN';
+        utterance.rate = 0.98;
+        utterance.pitch = 1.02;
+        utterance.volume = 1.0;
+
+        const voices = synth.getVoices();
+        const viVoice =
+          voices.find((v) => v.lang.toLowerCase() === 'vi-vn') ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
+        if (viVoice) {
+          utterance.voice = viVoice;
+        }
+
+        let settled = false;
+        let started = false;
+
+        const finishResolve = (status: 'spoken' | 'blocked') => {
+          if (settled) return;
+          settled = true;
+          resolve(status);
+        };
+
+        utterance.onstart = () => {
+          started = true;
+          options?.onStart?.();
+          finishResolve('spoken');
+        };
+        utterance.onend = () => {
+          options?.onEnd?.();
+          finishResolve('spoken');
+        };
+        utterance.onerror = () => {
+          options?.onEnd?.();
+          finishResolve(started ? 'spoken' : 'blocked');
+        };
+
+        synth.speak(utterance);
+
+        // If browser silently blocks autoplay before user interaction, onstart won't fire
+        window.setTimeout(() => {
+          if (!started && !synth.speaking) {
+            try {
+              synth.cancel();
+            } catch {
+              // ignore
+            }
+            finishResolve('blocked');
+          } else if (synth.speaking && !started) {
+            started = true;
+            options?.onStart?.();
+            finishResolve('spoken');
+          }
+        }, 420);
+      };
+
+      const existingVoices = synth.getVoices();
+      if (existingVoices.length > 0) {
+        startSpeaking();
+      } else {
+        let ran = false;
+        const runOnce = () => {
+          if (ran) return;
+          ran = true;
+          synth.removeEventListener?.('voiceschanged', runOnce);
+          startSpeaking();
+        };
+        synth.addEventListener?.('voiceschanged', runOnce);
+        window.setTimeout(runOnce, 300);
+      }
+    } catch {
+      options?.onEnd?.();
+      resolve('blocked');
+    }
+  });
+}
+
+/**
  * Posts an immediate native Android VISIBILITY_PUBLIC lock-screen notification via VoiceAlertPlugin.
  * Returns true if handled natively on Android.
  */
