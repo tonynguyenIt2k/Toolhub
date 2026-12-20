@@ -5,6 +5,23 @@ export interface BackgroundAlarmStatus {
   ignoringBatteryOptimizations: boolean;
 }
 
+export interface AndroidPermissionsStatus {
+  microphone: boolean;
+  location: boolean;
+  notifications: boolean;
+  exactAlarm: boolean;
+  ignoringBatteryOptimizations: boolean;
+  installPackages: boolean;
+}
+
+export type AndroidSettingsTarget =
+  | 'auto'
+  | 'battery'
+  | 'exact_alarm'
+  | 'notifications'
+  | 'install_packages'
+  | 'app_settings';
+
 export interface ScheduledAndroidLockScreenAlarm {
   id: number;
   title: string;
@@ -24,9 +41,11 @@ interface VoiceAlertNativePlugin {
     kind?: string;
   }): Promise<void>;
   consumePendingNotificationKind(): Promise<{ kind: string }>;
+  getAllPermissionsStatus(): Promise<AndroidPermissionsStatus>;
+  requestCorePermissions(): Promise<{ requestedCount: number }>;
   getBackgroundAlarmStatus(): Promise<BackgroundAlarmStatus>;
   openBackgroundAlarmSettings(options?: {
-    target?: 'auto' | 'battery' | 'exact_alarm' | 'notifications';
+    target?: AndroidSettingsTarget;
   }): Promise<void>;
   scheduleVoiceAlert(options: {
     id: number;
@@ -265,6 +284,29 @@ export async function consumePendingAndroidNotificationKind(): Promise<string> {
   }
 }
 
+export async function getAndroidPermissionsStatus(): Promise<AndroidPermissionsStatus | null> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return null;
+  }
+  try {
+    return await VoiceAlert.getAllPermissionsStatus();
+  } catch {
+    return null;
+  }
+}
+
+export async function requestAndroidCorePermissions(): Promise<number> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return 0;
+  }
+  try {
+    const res = await VoiceAlert.requestCorePermissions();
+    return typeof res?.requestedCount === 'number' ? res.requestedCount : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function getAndroidBackgroundAlarmStatus(): Promise<BackgroundAlarmStatus | null> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
     return null;
@@ -277,7 +319,7 @@ export async function getAndroidBackgroundAlarmStatus(): Promise<BackgroundAlarm
 }
 
 export async function openAndroidBackgroundAlarmSettings(
-  target: 'auto' | 'battery' | 'exact_alarm' | 'notifications' = 'auto'
+  target: AndroidSettingsTarget = 'auto'
 ): Promise<void> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
     return;

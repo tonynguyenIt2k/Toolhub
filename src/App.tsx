@@ -110,11 +110,14 @@ import {
 import {
   getUnifiedNotificationPermissionStatus,
   initNativeNotifications,
+  isAndroidNativeApp,
   requestUnifiedNotificationPermission,
   sendImmediateNotification,
   syncAndroidScheduledReminders
 } from './utils/nativeNotifications';
 import {
+  getAndroidPermissionsStatus,
+  requestAndroidCorePermissions,
   speakVietnameseAlert,
   speakVietnameseWelcome,
   stopVietnameseAlert
@@ -1112,13 +1115,54 @@ export default function App() {
       }
     });
 
-    void getUnifiedNotificationPermissionStatus().then((status) => {
-      if (status === 'granted') {
-        setReminderConfig((prev) =>
-          prev.browserNotifyEnabled ? prev : { ...prev, browserNotifyEnabled: true }
-        );
+    const syncPermissionState = () => {
+      void getUnifiedNotificationPermissionStatus().then((status) => {
+        if (status === 'granted') {
+          setReminderConfig((prev) =>
+            prev.browserNotifyEnabled ? prev : { ...prev, browserNotifyEnabled: true }
+          );
+        }
+      });
+    };
+    syncPermissionState();
+
+    // On Android APK, proactively request core runtime permissions (Notifications, Mic, Location) once
+    let androidPermTimer: number | null = null;
+    if (isAndroidNativeApp()) {
+      androidPermTimer = window.setTimeout(() => {
+        void getAndroidPermissionsStatus().then((perms) => {
+          if (!perms) return;
+          const missingCore = !perms.notifications || !perms.microphone || !perms.location;
+          if (!missingCore) return;
+          const promptKey = 'toolhub_android_core_perms_prompted_v2';
+          let alreadyPrompted = false;
+          try {
+            alreadyPrompted = localStorage.getItem(promptKey) === '1';
+          } catch {
+            // ignore
+          }
+          if (!alreadyPrompted) {
+            try {
+              localStorage.setItem(promptKey, '1');
+            } catch {
+              // ignore
+            }
+            void requestAndroidCorePermissions();
+          }
+        });
+      }, 900);
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncPermissionState();
       }
-    });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (androidPermTimer !== null) window.clearTimeout(androidPermTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   // Sync background scheduled Android lock-screen alarms whenever schedule/study/events/tasks/config change
@@ -2530,19 +2574,25 @@ export default function App() {
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
-        if (currentUser) {
-          try {
-            await deleteDoc(doc(db, 'tasks', id));
-            showToast('Đã xóa công việc');
-          } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `tasks/${id}`);
-          }
-        } else {
-          setTasks((prev) => prev.filter((t) => t.id !== id));
-          showToast('Đã xóa công việc');
-        }
+        await handleDirectDeleteTask(id);
       }
     });
+  };
+
+  const handleDirectDeleteTask = async (id: string) => {
+    const target = tasks.find((t) => t.id === id);
+    if (!target) return;
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'tasks', id));
+        showToast('Đã xóa công việc');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `tasks/${id}`);
+      }
+    } else {
+      setTasks((prev) => prev.filter((t) => t.id !== id));
+      showToast('Đã xóa công việc');
+    }
   };
 
   const handleBulkDeleteTasks = (ids: string[], onDone?: () => void) => {
@@ -2830,19 +2880,25 @@ export default function App() {
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
-        if (currentUser) {
-          try {
-            await deleteDoc(doc(db, 'schedules', id));
-            showToast('Đã xóa ca khỏi lịch');
-          } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `schedules/${id}`);
-          }
-        } else {
-          setSchedules((prev) => prev.filter((s) => s.id !== id));
-          showToast('Đã xóa ca khỏi lịch');
-        }
+        await handleDirectDeleteSchedule(id);
       }
     });
+  };
+
+  const handleDirectDeleteSchedule = async (id: string) => {
+    const target = schedules.find((s) => s.id === id);
+    if (!target) return;
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'schedules', id));
+        showToast('Đã xóa ca khỏi lịch');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `schedules/${id}`);
+      }
+    } else {
+      setSchedules((prev) => prev.filter((s) => s.id !== id));
+      showToast('Đã xóa ca khỏi lịch');
+    }
   };
 
   const handleBulkDeleteSchedules = (ids: string[], onDone?: () => void) => {
@@ -3122,19 +3178,25 @@ export default function App() {
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
-        if (currentUser) {
-          try {
-            await deleteDoc(doc(db, 'studySchedules', id));
-            showToast('Đã xóa buổi học');
-          } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `studySchedules/${id}`);
-          }
-        } else {
-          setStudyEntries((prev) => prev.filter((item) => item.id !== id));
-          showToast('Đã xóa buổi học');
-        }
+        await handleDirectDeleteStudy(id);
       }
     });
+  };
+
+  const handleDirectDeleteStudy = async (id: string) => {
+    const target = studyEntries.find((item) => item.id === id);
+    if (!target) return;
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'studySchedules', id));
+        showToast('Đã xóa buổi học');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `studySchedules/${id}`);
+      }
+    } else {
+      setStudyEntries((prev) => prev.filter((item) => item.id !== id));
+      showToast('Đã xóa buổi học');
+    }
   };
 
   const handleBulkDeleteStudy = (ids: string[], onDone?: () => void) => {
@@ -3403,19 +3465,25 @@ export default function App() {
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
-        if (currentUser) {
-          try {
-            await deleteDoc(doc(db, 'personalEvents', id));
-            showToast('Đã xóa sự kiện cá nhân');
-          } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `personalEvents/${id}`);
-          }
-        } else {
-          setPersonalEvents((prev) => prev.filter((item) => item.id !== id));
-          showToast('Đã xóa sự kiện cá nhân');
-        }
+        await handleDirectDeletePersonalEvent(id);
       }
     });
+  };
+
+  const handleDirectDeletePersonalEvent = async (id: string) => {
+    const target = personalEvents.find((item) => item.id === id);
+    if (!target) return;
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'personalEvents', id));
+        showToast('Đã xóa sự kiện cá nhân');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `personalEvents/${id}`);
+      }
+    } else {
+      setPersonalEvents((prev) => prev.filter((item) => item.id !== id));
+      showToast('Đã xóa sự kiện cá nhân');
+    }
   };
 
   const handleBulkDeletePersonalEvents = (ids: string[], onDone?: () => void) => {
@@ -3592,19 +3660,25 @@ export default function App() {
       destructive: true,
       onConfirm: async () => {
         setConfirmDialog(null);
-        if (currentUser) {
-          try {
-            await deleteDoc(doc(db, 'quickNotes', id));
-            showToast('Đã xóa ghi chú');
-          } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `quickNotes/${id}`);
-          }
-        } else {
-          setQuickNotes((prev) => prev.filter((note) => note.id !== id));
-          showToast('Đã xóa ghi chú');
-        }
+        await handleDirectDeleteQuickNote(id);
       }
     });
+  };
+
+  const handleDirectDeleteQuickNote = async (id: string) => {
+    const target = quickNotes.find((n) => n.id === id);
+    if (!target) return;
+    if (currentUser) {
+      try {
+        await deleteDoc(doc(db, 'quickNotes', id));
+        showToast('Đã xóa ghi chú');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `quickNotes/${id}`);
+      }
+    } else {
+      setQuickNotes((prev) => prev.filter((note) => note.id !== id));
+      showToast('Đã xóa ghi chú');
+    }
   };
 
   // Copy Quick Report (Hourly)
@@ -5145,11 +5219,18 @@ export default function App() {
           return `HTKT: ${totals.htkt}, Tư vấn thêm: ${totals.consult}, Thu cũ vào: ${totals.tradeVisit}, Thu cũ thành công: ${totals.tradeOk}, Đã báo ${completedSlotsToday.length} khung giờ & ${completedShiftsToday.length} ca.`;
         })()}
         onAddTask={handleAddTask}
+        onUpdateTask={handleUpdateTask}
+        onDeleteTaskDirect={handleDirectDeleteTask}
         onToggleTask={handleToggleTask}
         onSaveSingleSchedule={handleSaveSingleSchedule}
+        onDeleteScheduleDirect={handleDirectDeleteSchedule}
         onSavePersonalEvent={handleSavePersonalEvent}
+        onDeletePersonalEventDirect={handleDirectDeletePersonalEvent}
         onSaveSingleStudy={handleSaveSingleStudy}
+        onDeleteStudyDirect={handleDirectDeleteStudy}
         onAddQuickNote={handleAddQuickNote}
+        onUpdateQuickNote={handleUpdateQuickNote}
+        onDeleteQuickNoteDirect={handleDirectDeleteQuickNote}
         onSelectWeatherLocation={(loc) => {
           setWeatherLocation(loc);
           saveWeatherLocation(loc);

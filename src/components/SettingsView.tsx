@@ -10,9 +10,12 @@ import {
 import { APP_VERSION, AppUpdateInfo } from '../utils/appUpdater';
 import { getAppRuntimeLabel, isAndroidNativeApp } from '../utils/nativeNotifications';
 import {
+  AndroidPermissionsStatus,
   BackgroundAlarmStatus,
   getAndroidBackgroundAlarmStatus,
-  openAndroidBackgroundAlarmSettings
+  getAndroidPermissionsStatus,
+  openAndroidBackgroundAlarmSettings,
+  requestAndroidCorePermissions
 } from '../utils/voiceAlert';
 import { ThemeSkySwitch, FullscreenSwitch, MinimalDownloadIcon } from './AnimatedControls';
 
@@ -109,24 +112,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [repoInput, setRepoInput] = useState(githubRepo);
   const [showApkGuide, setShowApkGuide] = useState(false);
   const [bgAlarmStatus, setBgAlarmStatus] = useState<BackgroundAlarmStatus | null>(null);
+  const [androidPerms, setAndroidPerms] = useState<AndroidPermissionsStatus | null>(null);
+  const [isRequestingPerms, setIsRequestingPerms] = useState(false);
   const runtimeLabel = getAppRuntimeLabel();
   const isAndroidApk = isAndroidNativeApp();
 
+  const refreshAndroidPermissions = async () => {
+    if (!isAndroidApk) return;
+    const [alarmStatus, permsStatus] = await Promise.all([
+      getAndroidBackgroundAlarmStatus(),
+      getAndroidPermissionsStatus()
+    ]);
+    if (alarmStatus) setBgAlarmStatus(alarmStatus);
+    if (permsStatus) setAndroidPerms(permsStatus);
+  };
+
   useEffect(() => {
     if (!isAndroidApk) return;
-    const refreshStatus = async () => {
-      const status = await getAndroidBackgroundAlarmStatus();
-      if (status) setBgAlarmStatus(status);
-    };
-    void refreshStatus();
-    const onVisible = () => {
+    void refreshAndroidPermissions();
+    const onResume = () => {
       if (document.visibilityState === 'visible') {
-        void refreshStatus();
+        void refreshAndroidPermissions();
       }
     };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    const onFocus = () => {
+      void refreshAndroidPermissions();
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [isAndroidApk]);
+
+  const handleRequestAllAndroidPermissions = async () => {
+    if (!isAndroidApk || isRequestingPerms) return;
+    setIsRequestingPerms(true);
+    try {
+      const requestedCount = await requestAndroidCorePermissions();
+      if (requestedCount === 0) {
+        // Runtime permissions already handled or denied permanently -> open next needed system setting
+        const latest = (await getAndroidPermissionsStatus()) || androidPerms;
+        if (latest) {
+          if (!latest.ignoringBatteryOptimizations) {
+            await openAndroidBackgroundAlarmSettings('battery');
+          } else if (!latest.exactAlarm) {
+            await openAndroidBackgroundAlarmSettings('exact_alarm');
+          } else if (!latest.installPackages) {
+            await openAndroidBackgroundAlarmSettings('install_packages');
+          } else if (!latest.notifications) {
+            await openAndroidBackgroundAlarmSettings('notifications');
+          } else if (!latest.microphone || !latest.location) {
+            await openAndroidBackgroundAlarmSettings('app_settings');
+          } else {
+            await openAndroidBackgroundAlarmSettings('app_settings');
+          }
+        } else {
+          await openAndroidBackgroundAlarmSettings('auto');
+        }
+      }
+      window.setTimeout(() => {
+        void refreshAndroidPermissions();
+      }, 900);
+    } finally {
+      setIsRequestingPerms(false);
+    }
+  };
 
   const handleSelectCustomWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1184,40 +1236,172 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            {isAndroidApk && (
-              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[12px] bg-light-background/70 dark:bg-dark-background/55 border border-light-outline-variant/70 dark:border-dark-outline-variant/70">
-                <div className="min-w-0">
-                  <p className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                    Thông báo khi khóa màn hình &amp; Chạy nền
-                  </p>
-                  <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                    {bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
-                      ? 'Đã tối ưu chạy nền & hẹn giờ chính xác khi khóa máy'
-                      : 'Cần cho phép chạy nền không tối ưu pin để chuông kêu khi tắt màn hình'}
-                  </p>
+            {isAndroidApk && (() => {
+              const permItems: Array<{
+                key: string;
+                icon: string;
+                label: string;
+                desc: string;
+                granted: boolean;
+                action: () => void;
+                actionLabel: string;
+              }> = [
+                {
+                  key: 'notifications',
+                  icon: 'notifications_active',
+                  label: 'Thông báo',
+                  desc: 'Nhắc lịch làm, việc cần làm, sự kiện và báo cáo',
+                  granted: androidPerms ? androidPerms.notifications : browserNotifyEnabled,
+                  action: () => {
+                    void requestAndroidCorePermissions().then((n) => {
+                      if (n === 0) void openAndroidBackgroundAlarmSettings('notifications');
+                      window.setTimeout(() => void refreshAndroidPermissions(), 800);
+                    });
+                  },
+                  actionLabel: 'Bật'
+                },
+                {
+                  key: 'microphone',
+                  icon: 'mic',
+                  label: 'Micro (Giọng nói)',
+                  desc: 'Nói chuyện trực tiếp với Trợ lý mini AI',
+                  granted: Boolean(androidPerms?.microphone),
+                  action: () => {
+                    void requestAndroidCorePermissions().then((n) => {
+                      if (n === 0) void openAndroidBackgroundAlarmSettings('app_settings');
+                      window.setTimeout(() => void refreshAndroidPermissions(), 800);
+                    });
+                  },
+                  actionLabel: 'Cấp quyền'
+                },
+                {
+                  key: 'location',
+                  icon: 'my_location',
+                  label: 'Vị trí (GPS)',
+                  desc: 'Tự động cập nhật thời tiết nơi bạn đang ở',
+                  granted: Boolean(androidPerms?.location),
+                  action: () => {
+                    void requestAndroidCorePermissions().then((n) => {
+                      if (n === 0) void openAndroidBackgroundAlarmSettings('app_settings');
+                      window.setTimeout(() => void refreshAndroidPermissions(), 800);
+                    });
+                  },
+                  actionLabel: 'Cấp quyền'
+                },
+                {
+                  key: 'battery',
+                  icon: 'battery_charging_full',
+                  label: 'Chạy nền không tối ưu pin',
+                  desc: 'Chuông nhắc lịch kêu ổn định khi khóa màn hình',
+                  granted: Boolean(
+                    androidPerms?.ignoringBatteryOptimizations ??
+                      bgAlarmStatus?.ignoringBatteryOptimizations
+                  ),
+                  action: () => void openAndroidBackgroundAlarmSettings('battery'),
+                  actionLabel: 'Bật'
+                },
+                {
+                  key: 'exact_alarm',
+                  icon: 'alarm',
+                  label: 'Báo thức chính xác',
+                  desc: 'Hẹn giờ đọc giọng nói và nhắc việc đúng phút',
+                  granted: Boolean(androidPerms?.exactAlarm ?? bgAlarmStatus?.exactAlarmAllowed),
+                  action: () => void openAndroidBackgroundAlarmSettings('exact_alarm'),
+                  actionLabel: 'Bật'
+                },
+                {
+                  key: 'install_packages',
+                  icon: 'system_update',
+                  label: 'Cài đặt cập nhật APK',
+                  desc: 'Cho phép cập nhật ToolHub bản mới ngay trong app',
+                  granted: Boolean(androidPerms?.installPackages),
+                  action: () => void openAndroidBackgroundAlarmSettings('install_packages'),
+                  actionLabel: 'Bật'
+                }
+              ];
+
+              const grantedCount = permItems.filter((item) => item.granted).length;
+              const allGranted = grantedCount === permItems.length;
+
+              return (
+                <div className="p-3 rounded-[14px] bg-light-background/75 dark:bg-dark-background/60 border border-light-outline-variant/75 dark:border-dark-outline-variant/75 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                        Quyền ứng dụng Android ({grantedCount}/{permItems.length})
+                      </p>
+                      <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                        {allGranted
+                          ? 'Đã cấp đủ tất cả quyền cần thiết để app hoạt động trọn vẹn'
+                          : 'Cấp đủ quyền để Micro, Thời tiết, Nhắc lịch chạy nền và Cập nhật hoạt động ổn định'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isRequestingPerms}
+                      onClick={() => void handleRequestAllAndroidPermissions()}
+                      className={`inline-flex items-center gap-1 h-8 px-3 rounded-[10px] text-[12px] font-semibold border shrink-0 transition-colors cursor-pointer ${
+                        allGranted
+                          ? 'bg-sync-green/12 text-sync-green border-sync-green/30'
+                          : 'bg-[#2563EB] text-white border-[#2563EB] hover:bg-[#1D4ED8]'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        {allGranted ? 'verified_user' : 'shield_person'}
+                      </span>
+                      <span>{allGranted ? 'Mở cài đặt quyền' : 'Xin đủ quyền ngay'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {permItems.map((item) => (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] bg-light-surface/85 dark:bg-dark-surface/75 border border-light-outline-variant/60 dark:border-dark-outline-variant/60"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`material-symbols-outlined text-[17px] shrink-0 ${
+                              item.granted
+                                ? 'text-sync-green'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            {item.icon}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                              {item.label}
+                            </p>
+                            <p className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                              {item.desc}
+                            </p>
+                          </div>
+                        </div>
+
+                        {item.granted ? (
+                          <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-sync-green shrink-0">
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              check_circle
+                            </span>
+                            <span>Đã cấp</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={item.action}
+                            className="h-7 px-2.5 rounded-[8px] text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35 shrink-0 cursor-pointer hover:bg-amber-500/25 transition-colors"
+                          >
+                            {item.actionLabel}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void openAndroidBackgroundAlarmSettings('auto')}
-                  className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] text-[11.5px] font-semibold border shrink-0 transition-colors cursor-pointer ${
-                    bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
-                      ? 'bg-sync-green/12 text-sync-green border-sync-green/30'
-                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    {bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
-                      ? 'verified_user'
-                      : 'battery_charging_full'}
-                  </span>
-                  <span>
-                    {bgAlarmStatus?.exactAlarmAllowed && bgAlarmStatus?.ignoringBatteryOptimizations
-                      ? 'Cài đặt màn hình khóa'
-                      : 'Bật chạy nền ngay'}
-                  </span>
-                </button>
-              </div>
-            )}
+              );
+            })()}
 
             {onTestNotification && (
               <div className="flex flex-wrap items-center gap-1.5">

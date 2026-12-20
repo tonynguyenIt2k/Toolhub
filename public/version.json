@@ -1,5 +1,5 @@
 {
-  "version": "1.5.25",
-  "releasedAt": "2026-12-20T13:00:00.000Z",
-  "notes": "Khắc phục kết nối Trợ lý mini AI trên cả Web và App Android APK, tối ưu hạn mức gọi AI, đồng thời bổ sung hẹn ngày cho việc phải làm (đến ngày mới hiện, hết ngày tự xoá)."
+  "version": "1.5.27",
+  "releasedAt": "2026-12-20T15:30:00.000Z",
+  "notes": "Bổ sung đầy đủ quyền trên app Android (Micro cho Trợ lý mini, Thông báo, Vị trí GPS thời tiết, Chạy nền không tối ưu pin, Báo thức chính xác, Cài đặt cập nhật APK) cùng màn hình xin quyền 1 chạm trong Cài đặt."
 }

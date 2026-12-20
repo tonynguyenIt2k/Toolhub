@@ -29,6 +29,11 @@ function patchManifest() {
   let xml = fs.readFileSync(MANIFEST_PATH, 'utf-8');
   const requiredPermissions = [
     'android.permission.INTERNET',
+    'android.permission.ACCESS_NETWORK_STATE',
+    'android.permission.RECORD_AUDIO',
+    'android.permission.MODIFY_AUDIO_SETTINGS',
+    'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_FINE_LOCATION',
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.SCHEDULE_EXACT_ALARM',
     'android.permission.USE_EXACT_ALARM',
@@ -40,9 +45,19 @@ function patchManifest() {
     'android.permission.USE_FULL_SCREEN_INTENT'
   ];
 
-  const missingLines = requiredPermissions
-    .filter((perm) => !xml.includes(perm))
-    .map((perm) => `    <uses-permission android:name="${perm}" />`);
+  const optionalFeatures = [
+    'android.hardware.microphone',
+    'android.hardware.location.gps'
+  ];
+
+  const missingLines = [
+    ...requiredPermissions
+      .filter((perm) => !xml.includes(perm))
+      .map((perm) => `    <uses-permission android:name="${perm}" />`),
+    ...optionalFeatures
+      .filter((feat) => !xml.includes(feat))
+      .map((feat) => `    <uses-feature android:name="${feat}" android:required="false" />`)
+  ];
 
   let modified = false;
 
@@ -52,9 +67,9 @@ function patchManifest() {
       `${missingLines.join('\n')}\n\n    <application`
     );
     modified = true;
-    console.log(`Patched AndroidManifest.xml with ${missingLines.length} notification permissions.`);
+    console.log(`Patched AndroidManifest.xml with ${missingLines.length} permissions/features.`);
   } else {
-    console.log('AndroidManifest.xml already contains all notification permissions.');
+    console.log('AndroidManifest.xml already contains all required permissions and features.');
   }
 
   if (!xml.includes('android:scheme="toolhub"')) {
@@ -396,10 +411,13 @@ public class VoiceAlarmReceiver extends BroadcastReceiver {
 
   const pluginCode = `package ${pkgName};
 
+import android.Manifest;
+import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -408,12 +426,17 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 @CapacitorPlugin(name = "VoiceAlert")
@@ -539,6 +562,116 @@ public class VoiceAlertPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getAllPermissionsStatus(PluginCall call) {
+        Context ctx = getContext();
+        boolean microphone = false;
+        boolean location = false;
+        boolean notifications = true;
+        boolean exactAlarm = true;
+        boolean ignoringBatteryOptimizations = true;
+        boolean installPackages = true;
+
+        if (ctx != null) {
+            microphone = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED;
+
+            boolean fineLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            boolean coarseLoc = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            location = fineLoc || coarseLoc;
+
+            try {
+                boolean notifEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    boolean postGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                            == PackageManager.PERMISSION_GRANTED;
+                    notifications = postGranted && notifEnabled;
+                } else {
+                    notifications = notifEnabled;
+                }
+            } catch (Exception ignored) {
+            }
+
+            try {
+                AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    exactAlarm = am.canScheduleExactAlarms();
+                }
+            } catch (Exception ignored) {
+            }
+
+            try {
+                PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+                if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    ignoringBatteryOptimizations = pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+                }
+            } catch (Exception ignored) {
+            }
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    installPackages = ctx.getPackageManager().canRequestPackageInstalls();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("microphone", microphone);
+        ret.put("location", location);
+        ret.put("notifications", notifications);
+        ret.put("exactAlarm", exactAlarm);
+        ret.put("ignoringBatteryOptimizations", ignoringBatteryOptimizations);
+        ret.put("installPackages", installPackages);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestCorePermissions(PluginCall call) {
+        Context ctx = getContext();
+        Activity activity = getActivity();
+        if (ctx == null || activity == null) {
+            JSObject ret = new JSObject();
+            ret.put("requestedCount", 0);
+            call.resolve(ret);
+            return;
+        }
+
+        List<String> toRequest = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                toRequest.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            toRequest.add(Manifest.permission.RECORD_AUDIO);
+        }
+        boolean hasFine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean hasCoarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        if (!hasFine && !hasCoarse) {
+            toRequest.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            toRequest.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+
+        if (!toRequest.isEmpty()) {
+            ActivityCompat.requestPermissions(
+                    activity,
+                    toRequest.toArray(new String[0]),
+                    9001
+            );
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("requestedCount", toRequest.size());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void getBackgroundAlarmStatus(PluginCall call) {
         Context ctx = getContext();
         boolean exactAlarmAllowed = true;
@@ -577,6 +710,7 @@ public class VoiceAlertPlugin extends Plugin {
 
         boolean exactAlarmAllowed = true;
         boolean ignoringBatteryOptimizations = true;
+        boolean installPackagesAllowed = true;
         try {
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
             if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -591,9 +725,18 @@ public class VoiceAlertPlugin extends Plugin {
             }
         } catch (Exception ignored) {
         }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                installPackagesAllowed = ctx.getPackageManager().canRequestPackageInstalls();
+            }
+        } catch (Exception ignored) {
+        }
 
         Intent intent = null;
-        if ("battery".equals(target) || ("auto".equals(target) && !ignoringBatteryOptimizations)) {
+        if ("app_settings".equals(target)) {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + pkg));
+        } else if ("battery".equals(target) || ("auto".equals(target) && !ignoringBatteryOptimizations)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                 intent.setData(Uri.parse("package:" + pkg));
@@ -601,6 +744,11 @@ public class VoiceAlertPlugin extends Plugin {
         } else if ("exact_alarm".equals(target) || ("auto".equals(target) && !exactAlarmAllowed)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                intent.setData(Uri.parse("package:" + pkg));
+            }
+        } else if ("install_packages".equals(target) || ("auto".equals(target) && !installPackagesAllowed)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
                 intent.setData(Uri.parse("package:" + pkg));
             }
         } else if ("notifications".equals(target) || "auto".equals(target)) {

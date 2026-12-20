@@ -36,7 +36,11 @@ import {
 } from '../utils/weatherService';
 import { Capacitor } from '@capacitor/core';
 import { getAuthBridgeBaseUrl } from '../firebase';
-import { speakVietnameseWelcome, stopVietnameseAlert } from '../utils/voiceAlert';
+import {
+  openAndroidBackgroundAlarmSettings,
+  speakVietnameseWelcome,
+  stopVietnameseAlert
+} from '../utils/voiceAlert';
 import {
   isTaskScheduledForToday,
   normalizeTaskDueDate
@@ -70,11 +74,21 @@ function getAssistantApiUrl(path: string): string {
 interface AssistantActionPayload {
   type:
     | 'add_work_shift'
+    | 'update_work_shift'
+    | 'delete_work_shift'
     | 'add_personal_event'
+    | 'update_personal_event'
+    | 'delete_personal_event'
     | 'add_task'
+    | 'update_task'
+    | 'delete_task'
     | 'complete_task'
     | 'add_study_entry'
+    | 'update_study_entry'
+    | 'delete_study_entry'
     | 'add_quick_note'
+    | 'update_quick_note'
+    | 'delete_quick_note'
     | 'change_weather_city';
   payload: Record<string, any>;
   summary: string;
@@ -105,22 +119,46 @@ interface MiniAssistantWidgetProps {
     dueTime?: string;
     note?: string;
   }) => Promise<void> | void;
+  onUpdateTask: (
+    id: string,
+    data: {
+      title: string;
+      priority: TaskPriority;
+      dueDate?: string;
+      dueTime?: string;
+      note?: string;
+    }
+  ) => Promise<void> | void;
+  onDeleteTaskDirect: (id: string) => Promise<void> | void;
   onToggleTask: (id: string) => Promise<void> | void;
   onSaveSingleSchedule: (
     entry: Omit<ScheduleEntry, 'id'> & { id?: string }
   ) => Promise<void> | void;
+  onDeleteScheduleDirect: (id: string) => Promise<void> | void;
   onSavePersonalEvent: (
     event: Omit<PersonalEvent, 'id'> & { id?: string }
   ) => Promise<void> | void;
+  onDeletePersonalEventDirect: (id: string) => Promise<void> | void;
   onSaveSingleStudy: (
     entry: Omit<StudyEntry, 'id'> & { id?: string }
   ) => Promise<void> | void;
+  onDeleteStudyDirect: (id: string) => Promise<void> | void;
   onAddQuickNote: (data: {
     title?: string;
     content: string;
     color: QuickNoteColor;
     isPinned?: boolean;
   }) => Promise<void> | void;
+  onUpdateQuickNote: (
+    id: string,
+    data: {
+      title?: string;
+      content: string;
+      color: QuickNoteColor;
+      isPinned: boolean;
+    }
+  ) => Promise<void> | void;
+  onDeleteQuickNoteDirect: (id: string) => Promise<void> | void;
   onSelectWeatherLocation?: (loc: WeatherLocation) => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
@@ -280,11 +318,18 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   quickNotes,
   todayReportSummary,
   onAddTask,
+  onUpdateTask,
+  onDeleteTaskDirect,
   onToggleTask,
   onSaveSingleSchedule,
+  onDeleteScheduleDirect,
   onSavePersonalEvent,
+  onDeletePersonalEventDirect,
   onSaveSingleStudy,
+  onDeleteStudyDirect,
   onAddQuickNote,
+  onUpdateQuickNote,
+  onDeleteQuickNoteDirect,
   onSelectWeatherLocation,
   onCopyText,
   onHaptic
@@ -454,13 +499,49 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       .filter((t) => !t.completed)
       .slice(0, 10)
       .map((t) => ({
+        id: t.id,
         title: t.title,
         priority: t.priority,
+        dueDate: t.dueDate || undefined,
         dueTime: t.dueTime || undefined
       }));
     const completedTasksCount = todayTasks.filter((t) => t.completed).length;
 
-    const upcomingStudy = sortStudyEntries(studyEntries)
+    const allTasks = tasks.slice(0, 25).map((t) => ({
+      id: t.id,
+      title: t.title,
+      priority: t.priority,
+      dueDate: t.dueDate || undefined,
+      dueTime: t.dueTime || undefined,
+      completed: t.completed,
+      note: t.note || undefined
+    }));
+
+    const workShifts = schedules.slice(0, 30).map((s) => ({
+      id: s.id,
+      dateStr: s.dateStr || '',
+      dayLabel: s.dayLabel || undefined,
+      shiftName: s.shiftName,
+      timeRange: s.timeRange || undefined,
+      shiftType: s.shiftType,
+      isCoveredByOther: Boolean(s.isCoveredByOther),
+      coveredBy: s.coveredBy || undefined,
+      note: s.note || undefined
+    }));
+
+    const sortedStudies = sortStudyEntries(studyEntries);
+    const studyItems = sortedStudies.slice(0, 20).map((s) => ({
+      id: s.id,
+      subject: s.subject,
+      dateStr: s.dateStr || undefined,
+      weekdayKey: s.weekdayKey || undefined,
+      startTime: s.startTime || undefined,
+      endTime: s.endTime || undefined,
+      room: s.room || undefined,
+      mode: s.mode
+    }));
+
+    const upcomingStudy = sortedStudies
       .filter((s) => !isStudyEntryPast(s, now))
       .slice(0, 5)
       .map(
@@ -470,7 +551,18 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           }`
       );
 
-    const upcomingEvents = sortPersonalEvents(personalEvents)
+    const sortedEvents = sortPersonalEvents(personalEvents);
+    const eventItems = sortedEvents.slice(0, 20).map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      dateStr: ev.dateStr,
+      startTime: ev.allDay ? undefined : ev.startTime || undefined,
+      endTime: ev.allDay ? undefined : ev.endTime || undefined,
+      category: ev.category,
+      location: ev.location || undefined
+    }));
+
+    const upcomingEvents = sortedEvents
       .filter((ev) => {
         const eff = getEffectiveEventDate(ev, now);
         return eff ? eff.diffDays >= 0 : true;
@@ -482,6 +574,13 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
             formatEventTimeDisplay(ev) ? ` · ${formatEventTimeDisplay(ev)}` : ''
           })`
       );
+
+    const noteItems = quickNotes.slice(0, 15).map((n) => ({
+      id: n.id,
+      title: n.title || undefined,
+      content: n.content.slice(0, 120),
+      isPinned: Boolean(n.isPinned)
+    }));
 
     // Build a 10-day calendar reference so relative dates ("ngày mai", "thứ 4 tới") are 100% accurate
     const calParts: string[] = [];
@@ -503,6 +602,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       currentTimeLabel,
       calendarReference,
       todayShift,
+      workShifts,
       weather: weather
         ? {
             locationName: weather.locationName,
@@ -516,12 +616,162 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           }
         : null,
       pendingTasks,
+      allTasks,
       completedTasksCount,
+      studyItems,
       upcomingStudy,
+      eventItems,
       upcomingEvents,
+      noteItems,
       todayReportSummary,
       quickNotesCount: quickNotes.length
     };
+  };
+
+  const normalizeDateComparable = (raw?: string): string => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return '';
+    const iso = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (iso) {
+      return `${String(Number(iso[3])).padStart(2, '0')}/${String(Number(iso[2])).padStart(2, '0')}/${iso[1]}`;
+    }
+    const dmy = trimmed.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
+    if (dmy) {
+      const dd = String(Number(dmy[1])).padStart(2, '0');
+      const mm = String(Number(dmy[2])).padStart(2, '0');
+      if (dmy[3]) {
+        const yyyy = Number(dmy[3]) < 100 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+        return `${dd}/${mm}/${yyyy}`;
+      }
+      return `${dd}/${mm}`;
+    }
+    return trimmed;
+  };
+
+  const datesMatch = (a?: string, b?: string): boolean => {
+    const na = normalizeDateComparable(a);
+    const nb = normalizeDateComparable(b);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    return na.slice(0, 5) === nb.slice(0, 5);
+  };
+
+  const findMatchingSchedule = (p: Record<string, any>): ScheduleEntry | undefined => {
+    const id = String(p.id || '').trim();
+    if (id) {
+      const exact = schedules.find((s) => s.id === id);
+      if (exact) return exact;
+    }
+    const targetDate = String(p.targetDateStr || p.dateStr || '').trim();
+    const targetNameNorm = normalizeVietnameseForMatch(String(p.targetShiftName || ''));
+    const byDate = targetDate
+      ? schedules.filter(
+          (s) =>
+            datesMatch(s.dateStr, targetDate) ||
+            (s.dayLabel && datesMatch(s.dayLabel.split(',').pop(), targetDate))
+        )
+      : schedules;
+    if (targetNameNorm) {
+      const matchWithName = byDate.find(
+        (s) =>
+          normalizeVietnameseForMatch(s.shiftName).includes(targetNameNorm) ||
+          targetNameNorm.includes(normalizeVietnameseForMatch(s.shiftName))
+      );
+      if (matchWithName) return matchWithName;
+    }
+    if (targetDate && byDate.length > 0) return byDate[0];
+    if (targetNameNorm) {
+      return schedules.find((s) =>
+        normalizeVietnameseForMatch(s.shiftName).includes(targetNameNorm)
+      );
+    }
+    return undefined;
+  };
+
+  const findMatchingTask = (p: Record<string, any>, onlyIncomplete = false): TaskItem | undefined => {
+    const pool = onlyIncomplete ? tasks.filter((t) => !t.completed) : tasks;
+    const id = String(p.id || '').trim();
+    if (id) {
+      const exact = pool.find((t) => t.id === id) || tasks.find((t) => t.id === id);
+      if (exact) return exact;
+    }
+    const queryNorm = normalizeVietnameseForMatch(String(p.targetTitle || p.taskTitle || ''));
+    if (!queryNorm) return undefined;
+    return pool.find(
+      (t) =>
+        normalizeVietnameseForMatch(t.title).includes(queryNorm) ||
+        queryNorm.includes(normalizeVietnameseForMatch(t.title))
+    );
+  };
+
+  const findMatchingEvent = (p: Record<string, any>): PersonalEvent | undefined => {
+    const id = String(p.id || '').trim();
+    if (id) {
+      const exact = personalEvents.find((ev) => ev.id === id);
+      if (exact) return exact;
+    }
+    const targetTitleNorm = normalizeVietnameseForMatch(String(p.targetTitle || ''));
+    const targetDate = String(p.targetDateStr || '').trim();
+    const byDate = targetDate
+      ? personalEvents.filter((ev) => datesMatch(ev.dateStr, targetDate))
+      : personalEvents;
+    if (targetTitleNorm) {
+      const withTitle = byDate.find(
+        (ev) =>
+          normalizeVietnameseForMatch(ev.title).includes(targetTitleNorm) ||
+          targetTitleNorm.includes(normalizeVietnameseForMatch(ev.title))
+      );
+      if (withTitle) return withTitle;
+    }
+    if (targetDate && byDate.length > 0) return byDate[0];
+    if (targetTitleNorm) {
+      return personalEvents.find((ev) =>
+        normalizeVietnameseForMatch(ev.title).includes(targetTitleNorm)
+      );
+    }
+    return undefined;
+  };
+
+  const findMatchingStudy = (p: Record<string, any>): StudyEntry | undefined => {
+    const id = String(p.id || '').trim();
+    if (id) {
+      const exact = studyEntries.find((st) => st.id === id);
+      if (exact) return exact;
+    }
+    const targetSubjNorm = normalizeVietnameseForMatch(String(p.targetSubject || ''));
+    const targetDate = String(p.targetDateStr || '').trim();
+    const byDate = targetDate
+      ? studyEntries.filter((st) => datesMatch(st.dateStr, targetDate))
+      : studyEntries;
+    if (targetSubjNorm) {
+      const withSubj = byDate.find(
+        (st) =>
+          normalizeVietnameseForMatch(st.subject).includes(targetSubjNorm) ||
+          targetSubjNorm.includes(normalizeVietnameseForMatch(st.subject))
+      );
+      if (withSubj) return withSubj;
+    }
+    if (targetDate && byDate.length > 0) return byDate[0];
+    if (targetSubjNorm) {
+      return studyEntries.find((st) =>
+        normalizeVietnameseForMatch(st.subject).includes(targetSubjNorm)
+      );
+    }
+    return undefined;
+  };
+
+  const findMatchingNote = (p: Record<string, any>): QuickNote | undefined => {
+    const id = String(p.id || '').trim();
+    if (id) {
+      const exact = quickNotes.find((n) => n.id === id);
+      if (exact) return exact;
+    }
+    const queryNorm = normalizeVietnameseForMatch(String(p.targetQuery || ''));
+    if (!queryNorm) return undefined;
+    return quickNotes.find((n) => {
+      const hay = normalizeVietnameseForMatch(`${n.title || ''} ${n.content || ''}`);
+      return hay.includes(queryNorm) || queryNorm.includes(normalizeVietnameseForMatch(n.title || '___'));
+    });
   };
 
   const executeAssistantActions = async (
@@ -554,6 +804,73 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
                   : schedules.length
             });
             executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'update_work_shift': {
+            const existing = findMatchingSchedule(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy ca làm phù hợp để sửa');
+              break;
+            }
+            const parsedNewDate = p.newDateStr
+              ? parseAssistantDateStr(String(p.newDateStr))
+              : null;
+            const nextShiftName =
+              typeof p.shiftName === 'string' && p.shiftName.trim()
+                ? p.shiftName.trim()
+                : existing.shiftName;
+            const nextTimeRange =
+              typeof p.timeRange === 'string' ? p.timeRange.trim() : existing.timeRange || '';
+            const nextShiftType =
+              p.shiftType !== undefined || p.shiftName !== undefined || p.timeRange !== undefined
+                ? inferShiftType(p.shiftType, nextShiftName, nextTimeRange)
+                : existing.shiftType;
+            const nextCovered =
+              typeof p.isCoveredByOther === 'boolean'
+                ? p.isCoveredByOther
+                : Boolean(existing.isCoveredByOther);
+            const nextCoveredBy = nextCovered
+              ? typeof p.coveredBy === 'string'
+                ? p.coveredBy.trim()
+                : existing.coveredBy || ''
+              : '';
+            const nextDateStr = parsedNewDate ? parsedNewDate.dateStr : existing.dateStr;
+            const nextDayLabel = parsedNewDate ? parsedNewDate.dayLabel : existing.dayLabel;
+            const nextWeekdayKey = parsedNewDate ? parsedNewDate.weekdayKey : existing.weekdayKey;
+            await onSaveSingleSchedule({
+              id: existing.id,
+              dayLabel: nextDayLabel,
+              dateStr: nextDateStr,
+              weekdayKey: nextWeekdayKey,
+              shiftName: nextShiftName,
+              shiftType: nextShiftType,
+              timeRange: nextTimeRange,
+              note: typeof p.note === 'string' ? p.note.trim() : existing.note || '',
+              isCoveredByOther: nextCovered,
+              coveredBy: nextCoveredBy,
+              sortOrder: existing.sortOrder
+            });
+            executedSummaries.push(
+              `Đã sửa lịch làm: ${nextShiftName} (${nextDateStr}${
+                nextTimeRange ? ` · ${nextTimeRange}` : ''
+              })`
+            );
+            break;
+          }
+
+          case 'delete_work_shift': {
+            const existing = findMatchingSchedule(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy ca làm phù hợp để xóa');
+              break;
+            }
+            await onDeleteScheduleDirect(existing.id);
+            executedSummaries.push(
+              `Đã xóa lịch làm: ${existing.shiftName}${
+                existing.dateStr ? ` (${existing.dateStr})` : ''
+              }`
+            );
             break;
           }
 
@@ -592,6 +909,67 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
             break;
           }
 
+          case 'update_personal_event': {
+            const existing = findMatchingEvent(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy sự kiện phù hợp để sửa');
+              break;
+            }
+            const parsedNewDate = p.dateStr ? parseAssistantDateStr(String(p.dateStr)) : null;
+            const rawCat = String(p.category || existing.category);
+            const category: PersonalEventCategory =
+              rawCat === 'wedding' ||
+              rawCat === 'birthday' ||
+              rawCat === 'family' ||
+              rawCat === 'travel' ||
+              rawCat === 'health'
+                ? rawCat
+                : 'other';
+            const nextStartTime =
+              typeof p.startTime === 'string' ? p.startTime.trim() : existing.startTime || '';
+            const nextAllDay =
+              typeof p.allDay === 'boolean'
+                ? p.allDay
+                : typeof p.startTime === 'string'
+                ? nextStartTime.length === 0
+                : existing.allDay;
+            const nextTitle =
+              typeof p.title === 'string' && p.title.trim() ? p.title.trim() : existing.title;
+            const nextDateStr = parsedNewDate ? parsedNewDate.dateStr : existing.dateStr;
+            await onSavePersonalEvent({
+              id: existing.id,
+              title: nextTitle,
+              category,
+              dateStr: nextDateStr,
+              weekdayKey: parsedNewDate ? parsedNewDate.weekdayKey : existing.weekdayKey,
+              allDay: nextAllDay,
+              startTime: nextAllDay ? '' : nextStartTime,
+              endTime: nextAllDay
+                ? ''
+                : typeof p.endTime === 'string'
+                ? p.endTime.trim()
+                : existing.endTime || '',
+              location:
+                typeof p.location === 'string' ? p.location.trim() : existing.location || '',
+              repeatYearly:
+                typeof p.repeatYearly === 'boolean' ? p.repeatYearly : existing.repeatYearly,
+              note: typeof p.note === 'string' ? p.note.trim() : existing.note || ''
+            });
+            executedSummaries.push(`Đã sửa sự kiện: ${nextTitle} (${nextDateStr})`);
+            break;
+          }
+
+          case 'delete_personal_event': {
+            const existing = findMatchingEvent(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy sự kiện phù hợp để xóa');
+              break;
+            }
+            await onDeletePersonalEventDirect(existing.id);
+            executedSummaries.push(`Đã xóa sự kiện: ${existing.title} (${existing.dateStr})`);
+            break;
+          }
+
           case 'add_task': {
             const title = String(p.title || '').trim();
             if (!title) break;
@@ -610,18 +988,56 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
             break;
           }
 
-          case 'complete_task': {
-            const queryNorm = normalizeVietnameseForMatch(String(p.taskTitle || ''));
-            if (!queryNorm) break;
-            const match = tasks.find(
-              (t) =>
-                !t.completed &&
-                (normalizeVietnameseForMatch(t.title).includes(queryNorm) ||
-                  queryNorm.includes(normalizeVietnameseForMatch(t.title)))
+          case 'update_task': {
+            const existing = findMatchingTask(p, false);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy việc cần làm phù hợp để sửa');
+              break;
+            }
+            const nextTitle =
+              typeof p.title === 'string' && p.title.trim() ? p.title.trim() : existing.title;
+            const nextPriority: TaskPriority =
+              p.priority === 'high' || p.priority === 'medium' || p.priority === 'low'
+                ? p.priority
+                : existing.priority;
+            const nextDueDate =
+              typeof p.dueDate === 'string' && p.dueDate.trim()
+                ? normalizeTaskDueDate(p.dueDate.trim()) || existing.dueDate
+                : existing.dueDate;
+            const nextDueTime =
+              typeof p.dueTime === 'string' ? p.dueTime.trim() : existing.dueTime || '';
+            const nextNote = typeof p.note === 'string' ? p.note.trim() : existing.note || '';
+            await onUpdateTask(existing.id, {
+              title: nextTitle,
+              priority: nextPriority,
+              dueDate: nextDueDate,
+              dueTime: nextDueTime,
+              note: nextNote
+            });
+            executedSummaries.push(
+              `Đã sửa việc cần làm: ${nextTitle}${nextDueTime ? ` (${nextDueTime})` : ''}`
             );
+            break;
+          }
+
+          case 'delete_task': {
+            const existing = findMatchingTask(p, false);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy việc cần làm phù hợp để xóa');
+              break;
+            }
+            await onDeleteTaskDirect(existing.id);
+            executedSummaries.push(`Đã xóa việc cần làm: ${existing.title}`);
+            break;
+          }
+
+          case 'complete_task': {
+            const match = findMatchingTask(p, true);
             if (match) {
               await onToggleTask(match.id);
               executedSummaries.push(`Đã đánh dấu xong: ${match.title}`);
+            } else {
+              executedSummaries.push('Chưa tìm thấy công việc phù hợp để đánh dấu xong');
             }
             break;
           }
@@ -657,6 +1073,62 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
             break;
           }
 
+          case 'update_study_entry': {
+            const existing = findMatchingStudy(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy buổi học phù hợp để sửa');
+              break;
+            }
+            const parsedNewDate = p.dateStr ? parseAssistantDateStr(String(p.dateStr)) : null;
+            const nextSubject =
+              typeof p.subject === 'string' && p.subject.trim()
+                ? p.subject.trim()
+                : existing.subject;
+            const nextStartTime =
+              typeof p.startTime === 'string' ? p.startTime.trim() : existing.startTime || '';
+            const nextMode: StudyMode =
+              p.mode === 'online' || p.mode === 'exam' || p.mode === 'offline'
+                ? p.mode
+                : existing.mode;
+            const nextSession =
+              p.session !== undefined || p.startTime !== undefined
+                ? inferStudySession(p.session, nextStartTime)
+                : existing.session;
+            await onSaveSingleStudy({
+              id: existing.id,
+              subject: nextSubject,
+              weekdayKey:
+                parsedNewDate?.weekdayKey ||
+                (typeof p.weekdayKey === 'string' && p.weekdayKey.trim()
+                  ? p.weekdayKey.trim().toUpperCase()
+                  : existing.weekdayKey),
+              session: nextSession,
+              startTime: nextStartTime,
+              endTime: typeof p.endTime === 'string' ? p.endTime.trim() : existing.endTime || '',
+              room: typeof p.room === 'string' ? p.room.trim() : existing.room || '',
+              mode: nextMode,
+              dateStr: parsedNewDate ? parsedNewDate.dateStr : existing.dateStr || '',
+              note: typeof p.note === 'string' ? p.note.trim() : existing.note || '',
+              color: existing.color,
+              sortOrder: existing.sortOrder
+            });
+            executedSummaries.push(`Đã sửa lịch học: ${nextSubject}`);
+            break;
+          }
+
+          case 'delete_study_entry': {
+            const existing = findMatchingStudy(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy buổi học phù hợp để xóa');
+              break;
+            }
+            await onDeleteStudyDirect(existing.id);
+            executedSummaries.push(
+              `Đã xóa lịch học: ${existing.subject}${existing.dateStr ? ` (${existing.dateStr})` : ''}`
+            );
+            break;
+          }
+
           case 'add_quick_note': {
             const content = String(p.content || '').trim();
             if (!content) break;
@@ -675,6 +1147,52 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
               isPinned: Boolean(p.isPinned)
             });
             executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'update_quick_note': {
+            const existing = findMatchingNote(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy ghi chú phù hợp để sửa');
+              break;
+            }
+            const rawColor = typeof p.color === 'string' ? p.color.trim() : existing.color;
+            const nextColor: QuickNoteColor =
+              rawColor === 'amber' ||
+              rawColor === 'sky' ||
+              rawColor === 'emerald' ||
+              rawColor === 'rose' ||
+              rawColor === 'default'
+                ? rawColor
+                : existing.color;
+            const nextTitle =
+              typeof p.title === 'string' ? p.title.trim() : existing.title || '';
+            const nextContent =
+              typeof p.content === 'string' && p.content.trim()
+                ? p.content.trim()
+                : existing.content;
+            const nextPinned =
+              typeof p.isPinned === 'boolean' ? p.isPinned : Boolean(existing.isPinned);
+            await onUpdateQuickNote(existing.id, {
+              title: nextTitle,
+              content: nextContent,
+              color: nextColor,
+              isPinned: nextPinned
+            });
+            executedSummaries.push(`Đã sửa ghi chú${nextTitle ? `: ${nextTitle}` : ''}`);
+            break;
+          }
+
+          case 'delete_quick_note': {
+            const existing = findMatchingNote(p);
+            if (!existing) {
+              executedSummaries.push('Chưa tìm thấy ghi chú phù hợp để xóa');
+              break;
+            }
+            await onDeleteQuickNoteDirect(existing.id);
+            executedSummaries.push(
+              `Đã xóa ghi chú${existing.title ? `: ${existing.title}` : ''}`
+            );
             break;
           }
 
@@ -1068,7 +1586,14 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         cleanupMediaStream();
         const errName = err?.name || '';
         if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-          showVoiceFeedback('Hãy bật quyền Micro cho trang này trong cài đặt trình duyệt.');
+          if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+            showVoiceFeedback(
+              'App chưa có quyền Micro. Hãy bật quyền Micro trong Cài đặt ứng dụng rồi thử lại.'
+            );
+            void openAndroidBackgroundAlarmSettings('app_settings');
+          } else {
+            showVoiceFeedback('Hãy bật quyền Micro cho trang này trong cài đặt trình duyệt.');
+          }
           return;
         }
         if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
