@@ -64,6 +64,7 @@ import { SwipeableRow } from './SwipeableRow';
 import { MultiSelectBar } from './MultiSelectBar';
 import { DailyGreetingCard } from './DailyGreetingCard';
 import { QuickNotesSection } from './QuickNotesSection';
+import { WeatherLocation, WeatherSnapshot } from '../utils/weatherService';
 import {
   AnimatedGaugeIcon,
   AnimatedCheckCircleIcon,
@@ -125,6 +126,12 @@ interface DashboardViewProps {
   dueTaskIds?: string[];
   onConfirmTaskInProgress?: (task: TaskItem) => void;
   userDisplayName?: string | null;
+  weather?: WeatherSnapshot | null;
+  weatherLoading?: boolean;
+  weatherLocation?: WeatherLocation;
+  onSelectWeatherLocation?: (loc: WeatherLocation) => void;
+  onDetectGpsLocation?: () => Promise<void> | void;
+  onRefreshWeather?: () => void;
   quickNotes: QuickNote[];
   onAddQuickNote: (data: {
     title?: string;
@@ -223,6 +230,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   dueTaskIds = [],
   onConfirmTaskInProgress,
   userDisplayName,
+  weather,
+  weatherLoading,
+  weatherLocation,
+  onSelectWeatherLocation,
+  onDetectGpsLocation,
+  onRefreshWeather,
   quickNotes,
   onAddQuickNote,
   onUpdateQuickNote,
@@ -650,6 +663,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ? `${todaySchedule.shiftName}${todaySchedule.timeRange ? ` (${todaySchedule.timeRange})` : ''}`
             : undefined
         }
+        weather={weather}
+        weatherLoading={weatherLoading}
+        weatherLocation={weatherLocation}
+        onSelectWeatherLocation={onSelectWeatherLocation}
+        onDetectGpsLocation={onDetectGpsLocation}
+        onRefreshWeather={onRefreshWeather}
         onCopyText={onCopyText}
         onHaptic={onHaptic}
       />

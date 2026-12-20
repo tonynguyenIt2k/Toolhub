@@ -359,6 +359,7 @@ export function buildWelcomeSpokenText(params: {
   greeting: TimeGreeting;
   todayLabel?: string;
   todayShiftSummary?: string;
+  weatherSpokenSummary?: string;
   quote?: InspirationalQuote;
 }): string {
   const parts: string[] = [];
@@ -379,6 +380,10 @@ export function buildWelcomeSpokenText(params: {
     }
   }
 
+  if (params.weatherSpokenSummary && params.weatherSpokenSummary.trim()) {
+    parts.push(params.weatherSpokenSummary.trim());
+  }
+
   if (params.greeting.subline) {
     parts.push(params.greeting.subline.replace(/[—–]/g, ', '));
   }
@@ -390,4 +395,3 @@ export function buildWelcomeSpokenText(params: {
 
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
-

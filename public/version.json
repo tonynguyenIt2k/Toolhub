@@ -1,5 +1,5 @@
 {
-  "version": "1.5.23",
-  "releasedAt": "2026-12-19T00:44:00.000Z",
-  "notes": "Tự động phát giọng nói lời chào mừng & câu nói truyền cảm hứng khi mở app, đồng thời đồng bộ trạng thái Xác nhận đang làm / tắt nhắc theo thời gian thực giữa tất cả các thiết bị qua Firebase."
+  "version": "1.5.24",
+  "releasedAt": "2026-12-19T19:00:00.000Z",
+  "notes": "Bổ sung thời tiết thực tế kèm gợi ý mặc áo ấm / mang ô áo mưa ngay trên thẻ chào mừng & giọng nói mở app, đồng thời tích hợp Trợ lý mini AI nổi hỗ trợ hỏi nhanh lịch làm, việc cần làm, báo cáo và soạn tin nhắn."
 }

@@ -60,6 +60,17 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { QuickAddModal } from './components/QuickAddModal';
 import { BottomSheetModal } from './components/BottomSheetModal';
+import { MiniAssistantWidget } from './components/MiniAssistantWidget';
+import {
+  WeatherLocation,
+  WeatherSnapshot,
+  detectCurrentGpsLocation,
+  fetchWeatherForLocation,
+  isWeatherCacheFresh,
+  loadCachedWeather,
+  loadWeatherLocation,
+  saveWeatherLocation
+} from './utils/weatherService';
 import { registerSW } from 'virtual:pwa-register';
 import {
   ParsedScheduleItem,
@@ -368,6 +379,40 @@ export default function App() {
       return true;
     }
   });
+
+  // Live Local Weather (Open-Meteo, cached in localStorage)
+  const [weatherLocation, setWeatherLocation] = useState<WeatherLocation>(() =>
+    loadWeatherLocation()
+  );
+  const [weatherData, setWeatherData] = useState<WeatherSnapshot | null>(() =>
+    loadCachedWeather(loadWeatherLocation())
+  );
+  const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
+
+  const loadWeather = useCallback(async (loc: WeatherLocation, forceRefresh = false) => {
+    const cached = loadCachedWeather(loc);
+    if (cached && !forceRefresh && isWeatherCacheFresh(cached)) {
+      setWeatherData(cached);
+      return;
+    }
+    setWeatherLoading(true);
+    try {
+      const fresh = await fetchWeatherForLocation(loc);
+      setWeatherData(fresh);
+    } catch {
+      if (cached) setWeatherData(cached);
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWeather(weatherLocation, false);
+    const interval = window.setInterval(() => {
+      void loadWeather(weatherLocation, true);
+    }, 20 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [weatherLocation, loadWeather]);
 
   // Backup history persisted in localStorage
   const [backupHistory, setBackupHistory] = useState<BackupRecord[]>(() => {
@@ -1325,16 +1370,18 @@ export default function App() {
     }
   }, [glassStyle]);
 
-  // Auto-speak welcome greeting & inspirational quote once on app launch
+  // Auto-speak welcome greeting, weather advice & inspirational quote once on app launch
   const hasSpokenWelcomeRef = useRef<boolean>(false);
   const welcomeContextRef = useRef({
     userDisplayName: currentUser?.displayName || null,
     schedules,
+    weather: weatherData,
     hasActiveAlerts: activeTaskReminders.length > 0 || activeReminder !== null
   });
   welcomeContextRef.current = {
     userDisplayName: currentUser?.displayName || null,
     schedules,
+    weather: weatherData,
     hasActiveAlerts: activeTaskReminders.length > 0 || activeReminder !== null
   };
 
@@ -1344,7 +1391,7 @@ export default function App() {
     let cancelled = false;
     let fallbackCleanup: (() => void) | null = null;
 
-    // Brief delay lets Firebase Auth displayName & cached today's shift hydrate first
+    // Brief delay lets Firebase Auth displayName, shift, and Open-Meteo weather hydrate first
     const launchTimer = window.setTimeout(() => {
       if (cancelled || hasSpokenWelcomeRef.current) return;
       hasSpokenWelcomeRef.current = true;
@@ -1379,6 +1426,7 @@ export default function App() {
         greeting,
         todayLabel,
         todayShiftSummary,
+        weatherSpokenSummary: ctx.weather?.spokenSummary,
         quote: dailyQuote
       });
 
@@ -1389,7 +1437,15 @@ export default function App() {
         const onFirstInteraction = () => {
           cleanupListeners();
           if (cancelled || welcomeContextRef.current.hasActiveAlerts) return;
-          void speakVietnameseWelcome(spokenText);
+          const latestCtx = welcomeContextRef.current;
+          const latestSpoken = buildWelcomeSpokenText({
+            greeting,
+            todayLabel,
+            todayShiftSummary,
+            weatherSpokenSummary: latestCtx.weather?.spokenSummary,
+            quote: dailyQuote
+          });
+          void speakVietnameseWelcome(latestSpoken);
         };
         const cleanupListeners = () => {
           window.removeEventListener('pointerdown', onFirstInteraction);
@@ -1399,7 +1455,7 @@ export default function App() {
         window.addEventListener('pointerdown', onFirstInteraction, { once: true, passive: true });
         window.addEventListener('keydown', onFirstInteraction, { once: true });
       });
-    }, 950);
+    }, 1250);
 
     return () => {
       cancelled = true;
@@ -4473,6 +4529,33 @@ export default function App() {
               .map((r) => r.task!.id)}
             onConfirmTaskInProgress={handleConfirmTaskInProgress}
             userDisplayName={currentUser?.displayName}
+            weather={weatherData}
+            weatherLoading={weatherLoading}
+            weatherLocation={weatherLocation}
+            onSelectWeatherLocation={(loc) => {
+              setWeatherLocation(loc);
+              saveWeatherLocation(loc);
+              void loadWeather(loc, true);
+              showToast(`Đã chuyển thời tiết sang ${loc.name}`);
+            }}
+            onDetectGpsLocation={async () => {
+              try {
+                const gpsLoc = await detectCurrentGpsLocation();
+                setWeatherLocation(gpsLoc);
+                saveWeatherLocation(gpsLoc);
+                await loadWeather(gpsLoc, true);
+                showToast(`Đã cập nhật vị trí: ${gpsLoc.name}`);
+              } catch (err: any) {
+                showToast(
+                  err?.code === 1
+                    ? 'Vui lòng cấp quyền vị trí để tự động định vị'
+                    : 'Không thể lấy vị trí GPS lúc này'
+                );
+              }
+            }}
+            onRefreshWeather={() => {
+              void loadWeather(weatherLocation, true);
+            }}
             quickNotes={quickNotes}
             onAddQuickNote={handleAddQuickNote}
             onUpdateQuickNote={handleUpdateQuickNote}
@@ -5045,6 +5128,34 @@ export default function App() {
             </div>
         </BottomSheetModal>
       )}
+
+      {/* Floating Mini AI Assistant */}
+      <MiniAssistantWidget
+        userDisplayName={currentUser?.displayName}
+        weather={weatherData}
+        tasks={tasks}
+        schedules={schedules}
+        studyEntries={studyEntries}
+        personalEvents={personalEvents}
+        quickNotes={quickNotes}
+        todayReportSummary={(() => {
+          const totals = HOURLY_SLOTS.reduce(
+            (acc, slot) => {
+              const s = hourlySlots[slot];
+              if (!s) return acc;
+              acc.htkt += s.htktCount || 0;
+              acc.consult += s.consultExtraCount || 0;
+              acc.tradeVisit += s.tradeInVisitCount || 0;
+              acc.tradeOk += s.tradeInSuccessCount || 0;
+              return acc;
+            },
+            { htkt: 0, consult: 0, tradeVisit: 0, tradeOk: 0 }
+          );
+          return `HTKT: ${totals.htkt}, Tư vấn thêm: ${totals.consult}, Thu cũ vào: ${totals.tradeVisit}, Thu cũ thành công: ${totals.tradeOk}, Đã báo ${completedSlotsToday.length} khung giờ & ${completedShiftsToday.length} ca.`;
+        })()}
+        onCopyText={handleCopyText}
+        onHaptic={triggerHaptic}
+      />
 
       {/* Minimalist Soft-Glass Pill Toast Feedback */}
       <div
