@@ -1,5 +1,5 @@
 {
-  "version": "1.5.28",
-  "releasedAt": "2026-12-20T16:15:00.000Z",
-  "notes": "Sắp xếp Lịch làm việc theo đúng thứ tự ngày tháng và giờ bắt đầu ca (hỗ trợ qua năm mới), khắc phục giọng đọc tiếng Việt trên trình duyệt iOS/macOS cũ (không bị đọc sang tiếng Anh), và tối ưu giao diện hàng nút thêm nhanh công việc trên di động."
+  "version": "1.5.29",
+  "releasedAt": "2026-12-20T16:35:00.000Z",
+  "notes": "Đồng bộ giọng đọc tiếng Việt tự nhiên giống trên Mac/iOS cho cả Android (app APK lẫn trình duyệt web), tự dự phòng giọng máy khi mất mạng, kèm sắp xếp Lịch làm việc theo đúng thứ tự ngày giờ."
 }

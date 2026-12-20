@@ -62,10 +62,12 @@ interface VoiceAlertNativePlugin {
 const VoiceAlert = registerPlugin<VoiceAlertNativePlugin>('VoiceAlert');
 
 const SCHEDULED_VOICE_IDS_KEY = 'toolhub_scheduled_voice_ids_v1';
-const MAX_TTS_CACHE_ITEMS = 16;
+const MAX_TTS_CACHE_ITEMS = 32;
+const CLOUD_TTS_TIMEOUT_MS = 12000;
 
 let activeCloudAudio: HTMLAudioElement | null = null;
 let activeCloudOnEnd: (() => void) | null = null;
+let activeTtsAbortController: AbortController | null = null;
 let playbackToken = 0;
 const ttsBlobUrlCache = new Map<string, string>();
 
@@ -91,7 +93,19 @@ function getTtsApiUrl(): string {
   return '/api/assistant/tts';
 }
 
+function abortInFlightCloudTts(): void {
+  if (activeTtsAbortController) {
+    try {
+      activeTtsAbortController.abort();
+    } catch {
+      // ignore
+    }
+    activeTtsAbortController = null;
+  }
+}
+
 function stopActiveCloudAudio(): void {
+  abortInFlightCloudTts();
   if (activeCloudAudio) {
     try {
       activeCloudAudio.pause();
@@ -225,9 +239,8 @@ function cacheTtsBlobUrl(key: string, url: string): void {
 }
 
 /**
- * Fallback for older iOS / macOS / Linux browsers that have NO Vietnamese system voice installed
- * (which otherwise fall back to speaking Vietnamese text in a broken English accent).
- * Generates authentic Vietnamese WAV audio via `/api/assistant/tts` and caches it in memory.
+ * Primary neural Vietnamese voice via `/api/assistant/tts` (consistent natural voice across
+ * Android APK, Android Web, iOS, macOS, and Desktop) with in-memory WAV blob caching.
  */
 async function playCloudVietnameseTts(
   text: string,
@@ -242,12 +255,33 @@ async function playCloudVietnameseTts(
   let audioUrl = ttsBlobUrlCache.get(cacheKey);
 
   if (!audioUrl) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'unsupported';
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timeoutId: number | null = null;
+    if (controller) {
+      activeTtsAbortController = controller;
+      timeoutId = window.setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {
+          // ignore
+        }
+      }, CLOUD_TTS_TIMEOUT_MS);
+    }
+
     try {
       const response = await fetch(getTtsApiUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: cacheKey })
+        body: JSON.stringify({ text: cacheKey }),
+        signal: controller?.signal
       });
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      if (activeTtsAbortController === controller) {
+        activeTtsAbortController = null;
+      }
       if (myToken !== playbackToken) {
         return 'unsupported';
       }
@@ -265,6 +299,10 @@ async function playCloudVietnameseTts(
       audioUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
       cacheTtsBlobUrl(cacheKey, audioUrl);
     } catch {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      if (activeTtsAbortController === controller) {
+        activeTtsAbortController = null;
+      }
       return 'unsupported';
     }
   }
@@ -289,26 +327,28 @@ async function playCloudVietnameseTts(
         resolve(status);
       };
 
-      const cleanupDone = () => {
+      const cleanupDone = (invokeOnEnd: boolean) => {
         if (activeCloudAudio === audio) {
           activeCloudAudio = null;
         }
         const endCb = activeCloudOnEnd;
         activeCloudOnEnd = null;
-        try {
-          endCb?.();
-        } catch {
-          // ignore
+        if (invokeOnEnd && endCb) {
+          try {
+            endCb();
+          } catch {
+            // ignore
+          }
         }
       };
 
       audio.onended = () => {
-        cleanupDone();
+        cleanupDone(true);
         finish('spoken');
       };
 
       audio.onerror = () => {
-        cleanupDone();
+        cleanupDone(settled);
         finish('unsupported');
       };
 
@@ -325,15 +365,11 @@ async function playCloudVietnameseTts(
             finish('spoken');
           })
           .catch((err: any) => {
-            if (activeCloudAudio === audio) {
-              activeCloudAudio = null;
-            }
-            activeCloudOnEnd = null;
+            cleanupDone(false);
             const errName = String(err?.name || '');
             if (errName === 'NotAllowedError' || errName === 'AbortError') {
               finish('blocked');
             } else {
-              options?.onEnd?.();
               finish('unsupported');
             }
           });
@@ -342,7 +378,6 @@ async function playCloudVietnameseTts(
         finish('spoken');
       }
     } catch {
-      options?.onEnd?.();
       resolve('unsupported');
     }
   });
@@ -391,12 +426,13 @@ export async function stopVietnameseAlert(): Promise<void> {
 }
 
 /**
- * Speaks Vietnamese text out loud with strict Vietnamese voice guarantees:
- * - On Android APK: invokes native Android TextToSpeech (vi-VN) immediately.
- * - On Web / PWA: checks if the OS/browser actually has a Vietnamese voice (including `vi_VN` / `Linh` on Apple devices).
- *   - If YES: uses local Web Speech API (instant, offline).
- *   - If NO (e.g. older iOS/macOS Safari without Vietnamese voice pack): uses server-side Vietnamese WAV TTS
- *     so it NEVER speaks Vietnamese text in a broken English accent.
+ * Speaks Vietnamese text out loud using the unified natural cloud Vietnamese voice on ALL platforms
+ * (Android APK, Android Chrome, iOS, macOS, Desktop) so Android sounds just as natural as Mac/iOS:
+ * 1. Tries cached/live neural Vietnamese WAV TTS (`/api/assistant/tts`) first.
+ * 2. If offline or cloud TTS is temporarily unavailable, seamlessly falls back to:
+ *    - Native Android TextToSpeech (`vi-VN`) on Android APK, or
+ *    - Local browser `speechSynthesis` ONLY when a genuine Vietnamese voice is installed
+ *      (never falls back to an English voice).
  */
 export async function speakVietnameseWelcome(
   rawText: string,
@@ -408,6 +444,40 @@ export async function speakVietnameseWelcome(
   const myToken = ++playbackToken;
   stopActiveCloudAudio();
 
+  if (typeof window === 'undefined') {
+    return 'unsupported';
+  }
+
+  // Stop any ongoing local speech before playing the new clip
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    try {
+      await VoiceAlert.stop();
+    } catch {
+      // ignore
+    }
+  }
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+
+  if (myToken !== playbackToken) {
+    return 'unsupported';
+  }
+
+  // 1. Primary: natural neural Vietnamese voice (same voice across Android, iOS, macOS, Desktop)
+  const cloudStatus = await playCloudVietnameseTts(text, myToken, options);
+  if (myToken !== playbackToken) {
+    return 'unsupported';
+  }
+  if (cloudStatus === 'spoken' || cloudStatus === 'blocked') {
+    return cloudStatus;
+  }
+
+  // 2. Fallback on Android APK when offline or cloud TTS is unavailable: native Android TTS (vi-VN)
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
     try {
       options?.onStart?.();
@@ -422,15 +492,11 @@ export async function speakVietnameseWelcome(
       }
       return 'spoken';
     } catch {
-      // Fall through to web path
+      // Fall through to web Vietnamese speechSynthesis if available
     }
   }
 
-  if (typeof window === 'undefined') {
-    return 'unsupported';
-  }
-
-  // Check if browser has a genuine Vietnamese voice installed
+  // 3. Offline web fallback: ONLY use browser speechSynthesis if a genuine Vietnamese voice exists
   let viVoice: SpeechSynthesisVoice | null = null;
   const hasSpeechSynth = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
@@ -445,10 +511,9 @@ export async function speakVietnameseWelcome(
     }
   }
 
-  // If device has NO Vietnamese voice (common on older iOS/macOS Safari), use authentic cloud Vietnamese TTS
-  // instead of letting Safari fall back to English ("Samantha" / "Alex").
   if (!viVoice) {
-    return playCloudVietnameseTts(text, myToken, options);
+    options?.onEnd?.();
+    return 'unsupported';
   }
 
   return new Promise<'spoken' | 'blocked' | 'unsupported'>((resolve) => {

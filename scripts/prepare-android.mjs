@@ -1321,6 +1321,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(LocalAuthServerPlugin.class);
         super.onCreate(savedInstanceState);
+        try {
+            if (this.bridge != null && this.bridge.getWebView() != null) {
+                this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+            }
+        } catch (Exception ignored) {
+        }
         captureNotificationIntent(getIntent());
         EdgeToEdge.enable(
                 this,
