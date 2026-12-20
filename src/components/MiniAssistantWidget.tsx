@@ -34,11 +34,29 @@ import {
   WeatherSnapshot,
   searchCitiesVi
 } from '../utils/weatherService';
+import { Capacitor } from '@capacitor/core';
+import { getAuthBridgeBaseUrl } from '../firebase';
 import { speakVietnameseWelcome, stopVietnameseAlert } from '../utils/voiceAlert';
 import {
   isTaskScheduledForToday,
   normalizeTaskDueDate
 } from '../utils/taskReminderHelpers';
+
+function getAssistantApiUrl(path: string): string {
+  const explicitEnv =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    typeof import.meta.env.VITE_API_BASE_URL === 'string'
+      ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
+      : '';
+  if (explicitEnv && /^https?:\/\//i.test(explicitEnv)) {
+    return `${explicitEnv}${path}`;
+  }
+  if (Capacitor.isNativePlatform()) {
+    return `${getAuthBridgeBaseUrl()}${path}`;
+  }
+  return path;
+}
 
 interface AssistantActionPayload {
   type:
@@ -720,7 +738,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
     setIsSending(true);
 
     try {
-      const response = await fetch('/api/assistant/chat', {
+      const response = await fetch(getAssistantApiUrl('/api/assistant/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -730,11 +748,16 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         })
       });
 
-      const data = await response.json().catch(() => ({}));
+      const contentType = response.headers.get('content-type') || '';
+      const data = contentType.includes('application/json')
+        ? await response.json().catch(() => ({}))
+        : {};
       if (!response.ok || typeof data?.reply !== 'string' || !data.reply.trim()) {
         throw new Error(
           typeof data?.error === 'string' && data.error.trim()
             ? data.error
+            : !contentType.includes('application/json')
+            ? 'Máy chủ Trợ lý AI chưa được cập nhật bản mới (chưa có /api/assistant/chat). Hãy deploy lại bản web mới lên Vercel kèm biến GEMINI_API_KEY nhé.'
             : 'Không thể kết nối Trợ lý mini lúc này.'
         );
       }
@@ -931,7 +954,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           setVoiceMode('transcribing');
           try {
             const audioBase64 = await blobToBase64(audioBlob);
-            const res = await fetch('/api/assistant/transcribe', {
+            const res = await fetch(getAssistantApiUrl('/api/assistant/transcribe'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -939,11 +962,16 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
                 mimeType: finalMime
               })
             });
-            const data = await res.json().catch(() => ({}));
+            const contentType = res.headers.get('content-type') || '';
+            const data = contentType.includes('application/json')
+              ? await res.json().catch(() => ({}))
+              : {};
             if (!res.ok || typeof data?.text !== 'string' || !data.text.trim()) {
               throw new Error(
                 typeof data?.error === 'string' && data.error.trim()
                   ? data.error
+                  : !contentType.includes('application/json')
+                  ? 'Máy chủ chưa có API nhận diện giọng nói. Hãy deploy lại bản web mới lên Vercel kèm GEMINI_API_KEY.'
                   : 'Không nghe rõ giọng nói, bạn thử nói lại nhé.'
               );
             }
