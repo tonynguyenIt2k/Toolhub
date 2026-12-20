@@ -82,8 +82,12 @@ import {
   ActiveTaskReminder,
   buildTaskAckKey,
   findAllDueUpcomingReminders,
+  formatTaskDateLabel,
   getUpcomingReminderCopy,
+  isTaskExpired,
+  isTaskScheduledForToday,
   loadTodayInProgressTaskKeys,
+  normalizeTaskDueDate,
   saveTodayInProgressTaskKeys
 } from './utils/taskReminderHelpers';
 import {
@@ -759,76 +763,35 @@ export default function App() {
     };
   }, []);
 
-  // Automatic daily checklist reset: any task marked completed on a previous calendar day
-  // is automatically unchecked (completed: false) when a new day starts, across both local & Firestore.
-  const taskResetInFlightRef = useRef<boolean>(false);
+  // Automatic end-of-day task cleanup: any task whose scheduled date (or createdAt for legacy tasks)
+  // is strictly before today is automatically deleted across both local state and Firestore.
+  const taskCleanupInFlightRef = useRef<boolean>(false);
   useEffect(() => {
     if (currentDateKey !== getTodayDateKey()) return;
-    if (taskResetInFlightRef.current || tasks.length === 0) return;
+    if (taskCleanupInFlightRef.current || tasks.length === 0) return;
 
-    let lastMarkerDate = '';
-    try {
-      lastMarkerDate = localStorage.getItem('toolhub_tasks_reset_date_v1') || '';
-    } catch {
-      // ignore
-    }
+    const expiredTasks = tasks.filter((t) => isTaskExpired(t, currentDateKey));
+    if (expiredTasks.length === 0) return;
 
-    const staleCompletedTasks = tasks.filter((t) => {
-      if (!t.completed) return false;
-      const ts = t.updatedAt || t.createdAt;
-      if (ts) {
-        const parsed = new Date(ts);
-        if (!Number.isNaN(parsed.getTime())) {
-          return getTodayDateKey(parsed) < currentDateKey;
-        }
-      }
-      return lastMarkerDate !== currentDateKey;
-    });
-
-    if (staleCompletedTasks.length === 0) {
-      if (lastMarkerDate !== currentDateKey) {
-        try {
-          localStorage.setItem('toolhub_tasks_reset_date_v1', currentDateKey);
-        } catch {
-          // ignore
-        }
-      }
-      return;
-    }
-
-    const nowIso = new Date().toISOString();
-    const staleIdSet = new Set(staleCompletedTasks.map((t) => t.id));
-
-    try {
-      localStorage.setItem('toolhub_tasks_reset_date_v1', currentDateKey);
-    } catch {
-      // ignore
-    }
+    const expiredIdSet = new Set(expiredTasks.map((t) => t.id));
 
     if (currentUser) {
-      taskResetInFlightRef.current = true;
+      taskCleanupInFlightRef.current = true;
       (async () => {
         try {
           const batch = writeBatch(db);
-          staleCompletedTasks.slice(0, 450).forEach((t) => {
-            batch.update(doc(db, 'tasks', t.id), {
-              completed: false,
-              updatedAt: nowIso
-            });
+          expiredTasks.slice(0, 450).forEach((t) => {
+            batch.delete(doc(db, 'tasks', t.id));
           });
           await batch.commit();
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, 'tasks');
+          handleFirestoreError(err, OperationType.DELETE, 'tasks');
         } finally {
-          taskResetInFlightRef.current = false;
+          taskCleanupInFlightRef.current = false;
         }
       })();
     } else {
-      setTasks((prev) =>
-        prev.map((t) =>
-          staleIdSet.has(t.id) ? { ...t, completed: false, updatedAt: nowIso } : t
-        )
-      );
+      setTasks((prev) => prev.filter((t) => !expiredIdSet.has(t.id)));
     }
   }, [tasks, currentDateKey, currentUser]);
 
@@ -1577,6 +1540,7 @@ export default function App() {
                 completed: !!data.completed,
                 priority:
                   data.priority === 'high' || data.priority === 'low' ? data.priority : 'medium',
+                dueDate: typeof data.dueDate === 'string' ? data.dueDate : '',
                 dueTime: data.dueTime || '',
                 note: data.note || '',
                 createdAt: data.createdAt,
@@ -2426,15 +2390,22 @@ export default function App() {
   const handleAddTask = async (data: {
     title: string;
     priority: TaskPriority;
+    dueDate?: string;
     dueTime?: string;
     note?: string;
   }) => {
     const cleanTitle = data.title.trim().slice(0, 200);
     if (!cleanTitle) return;
     const now = new Date().toISOString();
+    const todayKey = getTodayDateKey();
     const taskId = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const cleanDueDate = normalizeTaskDueDate(data.dueDate) || todayKey;
     const cleanDue = (data.dueTime || '').trim().slice(0, 40);
     const cleanNote = (data.note || '').trim().slice(0, 300);
+    const successToast =
+      cleanDueDate > todayKey
+        ? `Đã hẹn việc cho ${formatTaskDateLabel(cleanDueDate, todayKey)} (đến ngày sẽ tự hiện)`
+        : 'Đã thêm công việc';
 
     if (currentUser) {
       try {
@@ -2444,12 +2415,13 @@ export default function App() {
           title: cleanTitle,
           completed: false,
           priority: data.priority,
+          dueDate: cleanDueDate,
           dueTime: cleanDue,
           note: cleanNote,
           createdAt: now,
           updatedAt: now
         });
-        showToast('Đã thêm công việc');
+        showToast(successToast);
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `tasks/${taskId}`);
       } finally {
@@ -2461,13 +2433,14 @@ export default function App() {
         title: cleanTitle,
         completed: false,
         priority: data.priority,
+        dueDate: cleanDueDate,
         dueTime: cleanDue,
         note: cleanNote,
         createdAt: now,
         updatedAt: now
       };
       setTasks((prev) => [newTask, ...prev]);
-      showToast('Đã thêm công việc');
+      showToast(successToast);
     }
   };
 
@@ -2495,11 +2468,17 @@ export default function App() {
 
   const handleUpdateTask = async (
     id: string,
-    data: { title: string; priority: TaskPriority; dueTime?: string; note?: string }
+    data: { title: string; priority: TaskPriority; dueDate?: string; dueTime?: string; note?: string }
   ) => {
     const cleanTitle = data.title.trim().slice(0, 200);
     if (!cleanTitle) return;
     const now = new Date().toISOString();
+    const todayKey = getTodayDateKey();
+    const existingTask = tasks.find((t) => t.id === id);
+    const cleanDueDate =
+      data.dueDate !== undefined
+        ? normalizeTaskDueDate(data.dueDate) || todayKey
+        : normalizeTaskDueDate(existingTask?.dueDate) || todayKey;
     const cleanDue = (data.dueTime || '').trim().slice(0, 40);
     const cleanNote = (data.note || '').trim().slice(0, 300);
 
@@ -2509,6 +2488,7 @@ export default function App() {
         await updateDoc(doc(db, 'tasks', id), {
           title: cleanTitle,
           priority: data.priority,
+          dueDate: cleanDueDate,
           dueTime: cleanDue,
           note: cleanNote,
           updatedAt: now
@@ -2527,6 +2507,7 @@ export default function App() {
                 ...t,
                 title: cleanTitle,
                 priority: data.priority,
+                dueDate: cleanDueDate,
                 dueTime: cleanDue,
                 note: cleanNote,
                 updatedAt: now
@@ -2599,7 +2580,9 @@ export default function App() {
   };
 
   const handleClearCompletedTasks = () => {
-    const completed = tasks.filter((t) => t.completed);
+    const completed = tasks.filter(
+      (t) => t.completed && isTaskScheduledForToday(t, currentDateKey)
+    );
     if (completed.length === 0) return;
 
     const completedIds = completed.map((t) => t.id);
@@ -4025,7 +4008,14 @@ export default function App() {
 
   // Derived lists
   const pinnedTools = useMemo(() => tools.filter((t) => t.isPinned), [tools]);
-  const pendingTasksCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
+  const todayTasks = useMemo(
+    () => tasks.filter((t) => isTaskScheduledForToday(t, currentDateKey)),
+    [tasks, currentDateKey]
+  );
+  const pendingTasksCount = useMemo(
+    () => todayTasks.filter((t) => !t.completed).length,
+    [todayTasks]
+  );
   const hasScheduleConflict = useMemo(
     () =>
       personalEvents.some(
@@ -4498,6 +4488,7 @@ export default function App() {
         {activeTab === 'dashboard' && (
           <DashboardView
             tasks={tasks}
+            currentDateKey={currentDateKey}
             schedules={schedules}
             studyEntries={studyEntries}
             personalEvents={personalEvents}
@@ -5153,6 +5144,18 @@ export default function App() {
           );
           return `HTKT: ${totals.htkt}, Tư vấn thêm: ${totals.consult}, Thu cũ vào: ${totals.tradeVisit}, Thu cũ thành công: ${totals.tradeOk}, Đã báo ${completedSlotsToday.length} khung giờ & ${completedShiftsToday.length} ca.`;
         })()}
+        onAddTask={handleAddTask}
+        onToggleTask={handleToggleTask}
+        onSaveSingleSchedule={handleSaveSingleSchedule}
+        onSavePersonalEvent={handleSavePersonalEvent}
+        onSaveSingleStudy={handleSaveSingleStudy}
+        onAddQuickNote={handleAddQuickNote}
+        onSelectWeatherLocation={(loc) => {
+          setWeatherLocation(loc);
+          saveWeatherLocation(loc);
+          void loadWeather(loc, true);
+          showToast(`Đã chuyển thời tiết sang ${loc.name}`);
+        }}
         onCopyText={handleCopyText}
         onHaptic={triggerHaptic}
       />

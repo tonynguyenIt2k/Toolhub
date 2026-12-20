@@ -89,6 +89,12 @@
           "enum": ["low", "medium", "high"],
           "description": "Task priority level"
         },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+          "description": "Optional scheduled date YYYY-MM-DD (only shown on this day; auto-deleted after day ends)"
+        },
         "dueTime": {
           "type": "string",
           "maxLength": 40,

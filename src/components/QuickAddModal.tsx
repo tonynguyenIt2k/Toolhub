@@ -29,6 +29,7 @@ import { ParsedPersonalEventItem } from '../utils/eventHelpers';
 import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
 import { AppTab } from './HeaderBar';
+import { getTodayDateKey } from '../utils/reportHelpers';
 
 type QuickAddSection = 'menu' | 'task' | 'schedule' | 'study';
 
@@ -42,6 +43,7 @@ interface QuickAddModalProps {
   onAddTask: (data: {
     title: string;
     priority: TaskPriority;
+    dueDate?: string;
     dueTime?: string;
     note?: string;
   }) => Promise<void> | void;
@@ -117,6 +119,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   // Task quick form
   const [taskTitle, setTaskTitle] = useState('');
   const [taskPriority, setTaskPriority] = useState<TaskPriority>('medium');
+  const [taskDueDate, setTaskDueDate] = useState<string>(() => getTodayDateKey());
   const [taskDueTime, setTaskDueTime] = useState('');
   const [taskNote, setTaskNote] = useState('');
 
@@ -149,6 +152,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       setSection('menu');
       setTaskTitle('');
       setTaskPriority('medium');
+      setTaskDueDate(getTodayDateKey());
       setTaskDueTime('');
       setTaskNote('');
       setScheduleMode('single');
@@ -196,6 +200,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     await onAddTask({
       title: taskTitle.trim(),
       priority: taskPriority,
+      dueDate: taskDueDate || getTodayDateKey(),
       dueTime: taskDueTime.trim(),
       note: taskNote.trim()
     });
@@ -506,6 +511,55 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       className="w-full h-9 rounded-[10px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-background dark:bg-dark-background px-3 text-[13px] text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
                     />
                   </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Ngày hiện việc (đến ngày mới hiện, hết ngày tự xoá)
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {(() => {
+                        const todayKey = getTodayDateKey();
+                        const tomorrowDate = new Date();
+                        tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+                        const tomorrowKey = getTodayDateKey(tomorrowDate);
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setTaskDueDate(todayKey)}
+                              className={`px-2 py-0.5 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors ${
+                                taskDueDate === todayKey
+                                  ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant'
+                              }`}
+                            >
+                              Hôm nay
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTaskDueDate(tomorrowKey)}
+                              className={`px-2 py-0.5 rounded-[7px] text-[11px] font-semibold cursor-pointer transition-colors ${
+                                taskDueDate === tomorrowKey
+                                  ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF]'
+                                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant'
+                              }`}
+                            >
+                              Ngày mai
+                            </button>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                  <input
+                    type="date"
+                    min={getTodayDateKey()}
+                    value={taskDueDate}
+                    onChange={(e) => setTaskDueDate(e.target.value || getTodayDateKey())}
+                    className="w-full h-9 rounded-[10px] border border-light-outline-variant dark:border-dark-outline-variant bg-light-background dark:bg-dark-background px-3 text-[13px] text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
+                  />
                 </div>
 
                 <div className="flex flex-col gap-1">

@@ -1,12 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PersonalEvent,
+  PersonalEventCategory,
   QuickNote,
+  QuickNoteColor,
   ScheduleEntry,
+  ShiftCategory,
   StudyEntry,
-  TaskItem
+  StudyMode,
+  StudySession,
+  TaskItem,
+  TaskPriority
 } from '../types';
-import { isScheduleEntryToday } from '../utils/scheduleParser';
+import {
+  WEEKDAY_DISPLAY,
+  WEEKDAY_ORDER,
+  getWeekdayKeyFromDate,
+  isScheduleEntryToday
+} from '../utils/scheduleParser';
 import {
   formatStudyTimeRange,
   isStudyEntryPast,
@@ -17,8 +28,30 @@ import {
   getEffectiveEventDate,
   sortPersonalEvents
 } from '../utils/eventHelpers';
-import { WeatherSnapshot } from '../utils/weatherService';
+import {
+  VIETNAM_CITIES,
+  WeatherLocation,
+  WeatherSnapshot,
+  searchCitiesVi
+} from '../utils/weatherService';
 import { speakVietnameseWelcome, stopVietnameseAlert } from '../utils/voiceAlert';
+import {
+  isTaskScheduledForToday,
+  normalizeTaskDueDate
+} from '../utils/taskReminderHelpers';
+
+interface AssistantActionPayload {
+  type:
+    | 'add_work_shift'
+    | 'add_personal_event'
+    | 'add_task'
+    | 'complete_task'
+    | 'add_study_entry'
+    | 'add_quick_note'
+    | 'change_weather_city';
+  payload: Record<string, any>;
+  summary: string;
+}
 
 interface AssistantMessage {
   id: string;
@@ -26,6 +59,7 @@ interface AssistantMessage {
   text: string;
   timestamp: number;
   isError?: boolean;
+  actionSummaries?: string[];
 }
 
 interface MiniAssistantWidgetProps {
@@ -37,6 +71,30 @@ interface MiniAssistantWidgetProps {
   personalEvents: PersonalEvent[];
   quickNotes: QuickNote[];
   todayReportSummary: string;
+  onAddTask: (data: {
+    title: string;
+    priority: TaskPriority;
+    dueDate?: string;
+    dueTime?: string;
+    note?: string;
+  }) => Promise<void> | void;
+  onToggleTask: (id: string) => Promise<void> | void;
+  onSaveSingleSchedule: (
+    entry: Omit<ScheduleEntry, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onSavePersonalEvent: (
+    event: Omit<PersonalEvent, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onSaveSingleStudy: (
+    entry: Omit<StudyEntry, 'id'> & { id?: string }
+  ) => Promise<void> | void;
+  onAddQuickNote: (data: {
+    title?: string;
+    content: string;
+    color: QuickNoteColor;
+    isPinned?: boolean;
+  }) => Promise<void> | void;
+  onSelectWeatherLocation?: (loc: WeatherLocation) => void;
   onCopyText: (text: string, toastMsg: string) => void;
   onHaptic: () => void;
 }
@@ -98,6 +156,93 @@ function cleanPlainText(raw: string): string {
     .trim();
 }
 
+function parseAssistantDateStr(raw: string): {
+  dateStr: string;
+  shortDate: string;
+  weekdayKey: string;
+  dayLabel: string;
+} {
+  const now = new Date();
+  let dateObj: Date | null = null;
+  const trimmed = (raw || '').trim();
+
+  const isoMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/](\d{2,4}))?$/);
+
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const mo = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    dateObj = new Date(y, mo - 1, d);
+  } else if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const mo = Number(dmyMatch[2]);
+    let y = dmyMatch[3] ? Number(dmyMatch[3]) : now.getFullYear();
+    if (y < 100) y += 2000;
+    dateObj = new Date(y, mo - 1, d);
+  }
+
+  if (!dateObj || Number.isNaN(dateObj.getTime())) {
+    dateObj = now;
+  }
+
+  const dd = String(dateObj.getDate()).padStart(2, '0');
+  const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const yyyy = dateObj.getFullYear();
+  const weekdayKey = getWeekdayKeyFromDate(dateObj);
+  const shortDate = `${dd}/${mm}`;
+  const dateStr = `${dd}/${mm}/${yyyy}`;
+  const dayLabel = `${WEEKDAY_DISPLAY[weekdayKey] || weekdayKey}, ${shortDate}`;
+  return { dateStr, shortDate, weekdayKey, dayLabel };
+}
+
+function inferShiftType(rawType: unknown, shiftName: string, timeRange: string): ShiftCategory {
+  if (
+    rawType === 'morning' ||
+    rawType === 'afternoon' ||
+    rawType === 'full' ||
+    rawType === 'off' ||
+    rawType === 'other'
+  ) {
+    return rawType;
+  }
+  const combined = `${shiftName} ${timeRange}`.toLowerCase();
+  if (/\boff\b|nghỉ/.test(combined)) return 'off';
+  if (/full|cả ngày/.test(combined)) return 'full';
+  if (/sáng/.test(combined)) return 'morning';
+  if (/chiều|tối/.test(combined)) return 'afternoon';
+  const startMatch = timeRange.match(/(\d{1,2})[:h]/);
+  if (startMatch) {
+    const startH = Number(startMatch[1]);
+    if (startH < 12) return 'morning';
+    if (startH >= 12) return 'afternoon';
+  }
+  return 'other';
+}
+
+function inferStudySession(rawSession: unknown, startTime: string): StudySession {
+  if (rawSession === 'morning' || rawSession === 'afternoon' || rawSession === 'evening') {
+    return rawSession;
+  }
+  const match = startTime.match(/(\d{1,2})/);
+  if (match) {
+    const h = Number(match[1]);
+    if (h >= 18) return 'evening';
+    if (h >= 12) return 'afternoon';
+  }
+  return 'morning';
+}
+
+function normalizeVietnameseForMatch(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   userDisplayName,
   weather,
@@ -107,6 +252,13 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   personalEvents,
   quickNotes,
   todayReportSummary,
+  onAddTask,
+  onToggleTask,
+  onSaveSingleSchedule,
+  onSavePersonalEvent,
+  onSaveSingleStudy,
+  onAddQuickNote,
+  onSelectWeatherLocation,
   onCopyText,
   onHaptic
 }) => {
@@ -270,7 +422,8 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           }`
       : undefined;
 
-    const pendingTasks = tasks
+    const todayTasks = tasks.filter((t) => isTaskScheduledForToday(t));
+    const pendingTasks = todayTasks
       .filter((t) => !t.completed)
       .slice(0, 10)
       .map((t) => ({
@@ -278,7 +431,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         priority: t.priority,
         dueTime: t.dueTime || undefined
       }));
-    const completedTasksCount = tasks.filter((t) => t.completed).length;
+    const completedTasksCount = todayTasks.filter((t) => t.completed).length;
 
     const upcomingStudy = sortStudyEntries(studyEntries)
       .filter((s) => !isStudyEntryPast(s, now))
@@ -303,9 +456,25 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           })`
       );
 
+    // Build a 10-day calendar reference so relative dates ("ngày mai", "thứ 4 tới") are 100% accurate
+    const calParts: string[] = [];
+    for (let offset = 0; offset < 10; offset++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+      const dStr = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}/${d.getFullYear()}`;
+      const prefix =
+        offset === 0 ? 'Hôm nay' : offset === 1 ? 'Ngày mai' : offset === 2 ? 'Ngày kia' : '';
+      const wkName = WEEKDAYS_VI[d.getDay()];
+      calParts.push(prefix ? `${prefix} (${wkName} ${dStr})` : `${wkName} ${dStr}`);
+    }
+    const calendarReference = calParts.join(' | ');
+
     return {
       userName: shortName || undefined,
       currentTimeLabel,
+      calendarReference,
       todayShift,
       weather: weather
         ? {
@@ -326,6 +495,190 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       todayReportSummary,
       quickNotesCount: quickNotes.length
     };
+  };
+
+  const executeAssistantActions = async (
+    actions: AssistantActionPayload[]
+  ): Promise<string[]> => {
+    const executedSummaries: string[] = [];
+
+    for (const action of actions) {
+      const p = action?.payload || {};
+      try {
+        switch (action.type) {
+          case 'add_work_shift': {
+            const parsed = parseAssistantDateStr(String(p.dateStr || ''));
+            const shiftName = String(p.shiftName || 'Ca làm').trim();
+            const timeRange = String(p.timeRange || '').trim();
+            const shiftType = inferShiftType(p.shiftType, shiftName, timeRange);
+            await onSaveSingleSchedule({
+              dayLabel: parsed.dayLabel,
+              dateStr: parsed.dateStr,
+              weekdayKey: parsed.weekdayKey,
+              shiftName,
+              shiftType,
+              timeRange,
+              note: String(p.note || '').trim(),
+              isCoveredByOther: Boolean(p.isCoveredByOther),
+              coveredBy: p.isCoveredByOther ? String(p.coveredBy || '').trim() : '',
+              sortOrder:
+                parsed.weekdayKey in WEEKDAY_ORDER
+                  ? WEEKDAY_ORDER[parsed.weekdayKey]
+                  : schedules.length
+            });
+            executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'add_personal_event': {
+            const parsed = parseAssistantDateStr(String(p.dateStr || ''));
+            const title = String(p.title || '').trim();
+            if (!title) break;
+            const rawCat = String(p.category || 'other');
+            const category: PersonalEventCategory =
+              rawCat === 'wedding' ||
+              rawCat === 'birthday' ||
+              rawCat === 'family' ||
+              rawCat === 'travel' ||
+              rawCat === 'health'
+                ? rawCat
+                : 'other';
+            const startTime = String(p.startTime || '').trim();
+            const allDay =
+              typeof p.allDay === 'boolean' ? p.allDay : startTime.length === 0;
+            await onSavePersonalEvent({
+              title,
+              category,
+              dateStr: parsed.dateStr,
+              weekdayKey: parsed.weekdayKey,
+              allDay,
+              startTime: allDay ? '' : startTime,
+              endTime: allDay ? '' : String(p.endTime || '').trim(),
+              location: String(p.location || '').trim(),
+              repeatYearly:
+                typeof p.repeatYearly === 'boolean'
+                  ? p.repeatYearly
+                  : category === 'birthday',
+              note: String(p.note || '').trim()
+            });
+            executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'add_task': {
+            const title = String(p.title || '').trim();
+            if (!title) break;
+            const priority: TaskPriority =
+              p.priority === 'high' || p.priority === 'low' ? p.priority : 'medium';
+            const rawDueDate = String(p.dueDate || '').trim();
+            const normalizedDueDate = rawDueDate ? normalizeTaskDueDate(rawDueDate) : '';
+            await onAddTask({
+              title,
+              priority,
+              dueDate: normalizedDueDate || undefined,
+              dueTime: String(p.dueTime || '').trim() || undefined,
+              note: String(p.note || '').trim() || undefined
+            });
+            executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'complete_task': {
+            const queryNorm = normalizeVietnameseForMatch(String(p.taskTitle || ''));
+            if (!queryNorm) break;
+            const match = tasks.find(
+              (t) =>
+                !t.completed &&
+                (normalizeVietnameseForMatch(t.title).includes(queryNorm) ||
+                  queryNorm.includes(normalizeVietnameseForMatch(t.title)))
+            );
+            if (match) {
+              await onToggleTask(match.id);
+              executedSummaries.push(`Đã đánh dấu xong: ${match.title}`);
+            }
+            break;
+          }
+
+          case 'add_study_entry': {
+            const subject = String(p.subject || '').trim();
+            if (!subject) break;
+            const rawDate = String(p.dateStr || '').trim();
+            const parsed = rawDate ? parseAssistantDateStr(rawDate) : null;
+            const weekdayKey =
+              parsed?.weekdayKey ||
+              (typeof p.weekdayKey === 'string' && p.weekdayKey.trim()
+                ? p.weekdayKey.trim().toUpperCase()
+                : getWeekdayKeyFromDate(new Date()));
+            const startTime = String(p.startTime || '').trim();
+            const mode: StudyMode =
+              p.mode === 'online' || p.mode === 'exam' ? p.mode : 'offline';
+            const session = inferStudySession(p.session, startTime);
+            await onSaveSingleStudy({
+              subject,
+              weekdayKey,
+              session,
+              startTime,
+              endTime: String(p.endTime || '').trim(),
+              room: String(p.room || '').trim(),
+              mode,
+              dateStr: parsed ? parsed.dateStr : '',
+              note: String(p.note || '').trim(),
+              color: mode === 'exam' ? 'rose' : mode === 'online' ? 'emerald' : 'cobalt',
+              sortOrder: studyEntries.length
+            });
+            executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'add_quick_note': {
+            const content = String(p.content || '').trim();
+            if (!content) break;
+            const rawColor = String(p.color || 'default');
+            const color: QuickNoteColor =
+              rawColor === 'amber' ||
+              rawColor === 'sky' ||
+              rawColor === 'emerald' ||
+              rawColor === 'rose'
+                ? rawColor
+                : 'default';
+            await onAddQuickNote({
+              title: String(p.title || '').trim() || undefined,
+              content,
+              color,
+              isPinned: Boolean(p.isPinned)
+            });
+            executedSummaries.push(action.summary);
+            break;
+          }
+
+          case 'change_weather_city': {
+            const cityName = String(p.cityName || '').trim();
+            if (!cityName || !onSelectWeatherLocation) break;
+            const normTarget = normalizeVietnameseForMatch(cityName);
+            const preset = VIETNAM_CITIES.find(
+              (c) =>
+                normalizeVietnameseForMatch(c.name).includes(normTarget) ||
+                normTarget.includes(normalizeVietnameseForMatch(c.name))
+            );
+            if (preset) {
+              onSelectWeatherLocation(preset);
+              executedSummaries.push(`Đã chuyển thời tiết sang ${preset.name}`);
+            } else {
+              const results = await searchCitiesVi(cityName);
+              if (results[0]) {
+                onSelectWeatherLocation(results[0]);
+                executedSummaries.push(`Đã chuyển thời tiết sang ${results[0].name}`);
+              }
+            }
+            break;
+          }
+        }
+      } catch (err) {
+        console.error('[MiniAssistant] Action execution failed:', action.type, err);
+      }
+    }
+
+    return executedSummaries;
   };
 
   const speakMessage = (msgId: string, text: string) => {
@@ -386,11 +739,18 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         );
       }
 
+      const rawActions: AssistantActionPayload[] = Array.isArray(data?.actions)
+        ? data.actions
+        : [];
+      const actionSummaries =
+        rawActions.length > 0 ? await executeAssistantActions(rawActions) : [];
+
       const replyMsg: AssistantMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
         text: cleanPlainText(data.reply),
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        actionSummaries: actionSummaries.length > 0 ? actionSummaries : undefined
       };
       setMessages((prev) => [...prev, replyMsg]);
 
@@ -863,6 +1223,27 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
                     >
                       {msg.text}
                     </div>
+
+                    {!isUser &&
+                      Array.isArray(msg.actionSummaries) &&
+                      msg.actionSummaries.length > 0 && (
+                        <div className="flex flex-col gap-1 mt-1.5 max-w-[92%]">
+                          {msg.actionSummaries.map((summary, idx) => (
+                            <div
+                              key={`${msg.id}_act_${idx}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] bg-emerald-500/14 border border-emerald-500/30 text-emerald-800 dark:text-emerald-200 text-[11.5px] font-medium"
+                            >
+                              <span
+                                className="material-symbols-outlined text-[15px] text-emerald-600 dark:text-emerald-400 shrink-0"
+                                aria-hidden="true"
+                              >
+                                check_circle
+                              </span>
+                              <span className="leading-snug">{summary}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                     {!isUser && !msg.isError && (
                       <div className="flex items-center gap-1 mt-1 px-1">

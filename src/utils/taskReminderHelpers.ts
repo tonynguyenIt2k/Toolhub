@@ -7,6 +7,110 @@ import { isScheduleEntryToday } from './scheduleParser';
 export const TASK_REMINDER_LEAD_MINUTES = 2;
 export const SCHEDULE_REMINDER_GRACE_MINUTES = 15;
 export const TASK_IN_PROGRESS_STORAGE_KEY = 'toolhub_tasks_in_progress_v1';
+const TASK_DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Normalizes a date string ("YYYY-MM-DD", "DD/MM/YYYY", or "DD/MM") into a local "YYYY-MM-DD" key.
+ * Returns empty string if invalid/empty.
+ */
+export function normalizeTaskDueDate(raw?: string, now: Date = new Date()): string {
+  if (!raw || !raw.trim()) return '';
+  const trimmed = raw.trim();
+  if (TASK_DATE_KEY_REGEX.test(trimmed)) {
+    const [y, m, d] = trimmed.split('-').map(Number);
+    const probe = new Date(y, m - 1, d);
+    if (
+      !Number.isNaN(probe.getTime()) &&
+      probe.getFullYear() === y &&
+      probe.getMonth() === m - 1 &&
+      probe.getDate() === d
+    ) {
+      return trimmed;
+    }
+    return '';
+  }
+
+  const slashMatch = trimmed.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+  if (slashMatch) {
+    const day = Number(slashMatch[1]);
+    const month = Number(slashMatch[2]);
+    let year = slashMatch[3] ? Number(slashMatch[3]) : now.getFullYear();
+    if (year < 100) year += 2000;
+    const probe = new Date(year, month - 1, day);
+    if (
+      !Number.isNaN(probe.getTime()) &&
+      probe.getFullYear() === year &&
+      probe.getMonth() === month - 1 &&
+      probe.getDate() === day
+    ) {
+      return getTodayDateKey(probe);
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Returns the effective calendar date key (YYYY-MM-DD) a task belongs to.
+ * Legacy tasks without dueDate fall back to their createdAt local calendar date.
+ */
+export function getEffectiveTaskDateKey(
+  task: Pick<TaskItem, 'dueDate' | 'createdAt'>,
+  fallbackDateKey: string = getTodayDateKey()
+): string {
+  if (task.dueDate && TASK_DATE_KEY_REGEX.test(task.dueDate.trim())) {
+    return task.dueDate.trim();
+  }
+  if (task.createdAt) {
+    const parsed = new Date(task.createdAt);
+    if (!Number.isNaN(parsed.getTime())) {
+      return getTodayDateKey(parsed);
+    }
+  }
+  return fallbackDateKey;
+}
+
+export function isTaskScheduledForToday(
+  task: Pick<TaskItem, 'dueDate' | 'createdAt'>,
+  todayKey: string = getTodayDateKey()
+): boolean {
+  return getEffectiveTaskDateKey(task, todayKey) === todayKey;
+}
+
+export function isTaskExpired(
+  task: Pick<TaskItem, 'dueDate' | 'createdAt'>,
+  todayKey: string = getTodayDateKey()
+): boolean {
+  return getEffectiveTaskDateKey(task, todayKey) < todayKey;
+}
+
+export function isTaskFuture(
+  task: Pick<TaskItem, 'dueDate' | 'createdAt'>,
+  todayKey: string = getTodayDateKey()
+): boolean {
+  return getEffectiveTaskDateKey(task, todayKey) > todayKey;
+}
+
+export function formatTaskDateLabel(
+  dateKey: string,
+  todayKey: string = getTodayDateKey()
+): string {
+  if (!dateKey || !TASK_DATE_KEY_REGEX.test(dateKey)) return 'Hôm nay';
+  if (dateKey === todayKey) return 'Hôm nay';
+
+  const [ty, tm, td] = todayKey.split('-').map(Number);
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+
+  if (diffDays === 1) return 'Ngày mai';
+  if (diffDays === 2) return 'Ngày kia';
+
+  const dd = String(d).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  return y !== ty ? `${dd}/${mm}/${y}` : `${dd}/${mm}`;
+}
 
 export type UpcomingReminderKind = 'task' | 'study' | 'event' | 'work_shift';
 
@@ -204,9 +308,10 @@ export function findAllDueUpcomingReminders(params: {
 
   const dueList: ActiveTaskReminder[] = [];
 
-  // 1. Tasks
+  // 1. Tasks (only tasks scheduled for today)
   for (const task of params.tasks) {
     if (task.completed) continue;
+    if (!isTaskScheduledForToday(task, dateKey)) continue;
     const parsedTime = parseTaskDueTime(task.dueTime);
     if (!parsedTime) continue;
 

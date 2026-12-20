@@ -53,7 +53,14 @@ import {
   getTodayReportScope,
   hasHourlySlotActivity
 } from '../utils/reportHelpers';
-import { buildTaskAckKey, parseTaskDueTime } from '../utils/taskReminderHelpers';
+import {
+  buildTaskAckKey,
+  formatTaskDateLabel,
+  getEffectiveTaskDateKey,
+  isTaskFuture,
+  isTaskScheduledForToday,
+  parseTaskDueTime
+} from '../utils/taskReminderHelpers';
 import { StepperControl } from './StepperControl';
 import { PersonalEventModal } from './PersonalEventModal';
 import { PastePersonalEventsModal } from './PastePersonalEventsModal';
@@ -79,6 +86,7 @@ import {
 
 interface DashboardViewProps {
   tasks: TaskItem[];
+  currentDateKey?: string;
   schedules: ScheduleEntry[];
   studyEntries: StudyEntry[];
   personalEvents: PersonalEvent[];
@@ -91,13 +99,14 @@ interface DashboardViewProps {
   onAddTask: (data: {
     title: string;
     priority: TaskPriority;
+    dueDate?: string;
     dueTime?: string;
     note?: string;
   }) => Promise<void> | void;
   onToggleTask: (id: string) => Promise<void> | void;
   onUpdateTask: (
     id: string,
-    data: { title: string; priority: TaskPriority; dueTime?: string; note?: string }
+    data: { title: string; priority: TaskPriority; dueDate?: string; dueTime?: string; note?: string }
   ) => Promise<void> | void;
   onDeleteTask: (id: string) => Promise<void> | void;
   onBulkDeleteTasks: (ids: string[], onDone?: () => void) => void;
@@ -201,6 +210,7 @@ function getTodayLabelVi(now: Date): string {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   tasks,
+  currentDateKey,
   schedules,
   studyEntries,
   personalEvents,
@@ -245,20 +255,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onHaptic
 }) => {
   const now = new Date();
+  const effectiveDateKey = currentDateKey || getTodayDateKey(now);
   const todayLabel = getTodayLabelVi(now);
 
   // Task quick-add & filter state
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskDueDate, setNewTaskDueDate] = useState<string>(() => effectiveDateKey);
   const [newTaskDueTime, setNewTaskDueTime] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState<TaskPriority>('medium');
   const [taskFilter, setTaskFilter] = useState<'pending' | 'all' | 'done'>('pending');
+  const [isFutureTasksModalOpen, setIsFutureTasksModalOpen] = useState(false);
   const [copiedHourly, setCopiedHourly] = useState(false);
   const [showAllQuickSlots, setShowAllQuickSlots] = useState(false);
+
+  // Keep quick-add default date aligned if day rolls over past previously selected date
+  useEffect(() => {
+    setNewTaskDueDate((prev) => (!prev || prev < effectiveDateKey ? effectiveDateKey : prev));
+  }, [effectiveDateKey]);
 
   // Edit Task modal state
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [editTaskTitle, setEditTaskTitle] = useState('');
   const [editTaskPriority, setEditTaskPriority] = useState<TaskPriority>('medium');
+  const [editTaskDueDate, setEditTaskDueDate] = useState<string>(() => effectiveDateKey);
   const [editTaskDueTime, setEditTaskDueTime] = useState('');
   const [editTaskNote, setEditTaskNote] = useState('');
 
@@ -316,14 +335,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([]);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
 
-  // Derived Task metrics & sorted list
-  const completedTasksCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
-  const pendingTasksCount = tasks.length - completedTasksCount;
-  const taskProgressPct = tasks.length > 0 ? Math.round((completedTasksCount / tasks.length) * 100) : 0;
+  // Strictly split today's tasks vs future scheduled tasks (future tasks stay hidden until their date arrives)
+  const todayTasks = useMemo(
+    () => tasks.filter((t) => isTaskScheduledForToday(t, effectiveDateKey)),
+    [tasks, effectiveDateKey]
+  );
+
+  const futureTasks = useMemo(() => {
+    return tasks
+      .filter((t) => isTaskFuture(t, effectiveDateKey))
+      .sort((a, b) => {
+        const dateDiff = getEffectiveTaskDateKey(a, effectiveDateKey).localeCompare(
+          getEffectiveTaskDateKey(b, effectiveDateKey)
+        );
+        if (dateDiff !== 0) return dateDiff;
+        return (a.dueTime || '').localeCompare(b.dueTime || '');
+      });
+  }, [tasks, effectiveDateKey]);
+
+  // Derived Task metrics & sorted list (scoped strictly to today)
+  const completedTasksCount = useMemo(
+    () => todayTasks.filter((t) => t.completed).length,
+    [todayTasks]
+  );
+  const pendingTasksCount = todayTasks.length - completedTasksCount;
+  const taskProgressPct =
+    todayTasks.length > 0 ? Math.round((completedTasksCount / todayTasks.length) * 100) : 0;
 
   const visibleTasks = useMemo(() => {
     const priorityRank: Record<TaskPriority, number> = { high: 0, medium: 1, low: 2 };
-    const filtered = tasks.filter((t) => {
+    const filtered = todayTasks.filter((t) => {
       if (taskFilter === 'pending') return !t.completed;
       if (taskFilter === 'done') return t.completed;
       return true;
@@ -337,7 +378,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return tB - tA;
     });
-  }, [tasks, taskFilter]);
+  }, [todayTasks, taskFilter]);
 
   // Derived Schedule sorted list & today's shift + today's study classes
   const sortedSchedules = useMemo(() => sortScheduleEntries(schedules), [schedules]);
@@ -457,15 +498,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [showAllDashboardEvents, dashboardEventSource]
   );
 
-  // Prune deleted IDs from multi-select state
+  // Prune deleted or non-today IDs from multi-select state
   useEffect(() => {
     setSelectedTaskIds((prev) => {
       if (prev.length === 0) return prev;
-      const set = new Set(tasks.map((t) => t.id));
+      const set = new Set(todayTasks.map((t) => t.id));
       const next = prev.filter((id) => set.has(id));
       return next.length === prev.length ? prev : next;
     });
-  }, [tasks]);
+  }, [todayTasks]);
 
   useEffect(() => {
     setSelectedScheduleIds((prev) => {
@@ -530,9 +571,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     await onAddTask({
       title,
       priority: newTaskPriority,
+      dueDate: newTaskDueDate || effectiveDateKey,
       dueTime: newTaskDueTime.trim() || undefined
     });
     setNewTaskTitle('');
+    setNewTaskDueDate(effectiveDateKey);
     setNewTaskDueTime('');
     setNewTaskPriority('medium');
     if (taskFilter === 'done') {
@@ -544,6 +587,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setEditingTask(task);
     setEditTaskTitle(task.title);
     setEditTaskPriority(task.priority);
+    setEditTaskDueDate(getEffectiveTaskDateKey(task, effectiveDateKey));
     setEditTaskDueTime(task.dueTime || '');
     setEditTaskNote(task.note || '');
   };
@@ -555,6 +599,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     await onUpdateTask(editingTask.id, {
       title: editTaskTitle.trim(),
       priority: editTaskPriority,
+      dueDate: editTaskDueDate || effectiveDateKey,
       dueTime: editTaskDueTime.trim() || undefined,
       note: editTaskNote.trim() || undefined
     });
@@ -819,10 +864,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="min-w-0">
             <div className="flex items-baseline justify-between gap-1.5">
               <span className="text-[15px] sm:text-[17px] font-bold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface tabular-nums shrink-0">
-                {completedTasksCount}/{tasks.length}
+                {completedTasksCount}/{todayTasks.length}
               </span>
               <span className="text-[10.5px] sm:text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
-                {tasks.length === 0
+                {todayTasks.length === 0
                   ? 'Chưa có việc'
                   : pendingTasksCount === 0
                   ? 'Xong hết'
@@ -1152,11 +1197,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     maxLength={40}
                     value={newTaskDueTime}
                     onChange={(e) => setNewTaskDueTime(e.target.value)}
-                    placeholder="Giờ nhắc (VD: 15h, 14:30)"
+                    placeholder="Giờ nhắc (15h)"
                     aria-label="Giờ nhắc thực hiện (nhắc trước 2 phút)"
-                    className="w-[144px] bg-transparent border-0 p-0 text-[11px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none"
+                    className="w-[96px] sm:w-[112px] bg-transparent border-0 p-0 text-[11px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none"
                   />
                 </div>
+
+                <label
+                  title="Chọn ngày hiện việc (đến ngày mới hiện, hết ngày tự xoá)"
+                  className={`inline-flex items-center gap-1 rounded-[8px] border px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
+                    newTaskDueDate > effectiveDateKey
+                      ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] border-[#C7DDFC] dark:border-[#2C4978] font-semibold'
+                      : 'bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    calendar_today
+                  </span>
+                  <input
+                    type="date"
+                    min={effectiveDateKey}
+                    value={newTaskDueDate}
+                    onChange={(e) => setNewTaskDueDate(e.target.value || effectiveDateKey)}
+                    aria-label="Ngày hiện công việc"
+                    className="w-[104px] bg-transparent border-0 p-0 text-[11px] font-medium focus:outline-none cursor-pointer"
+                  />
+                </label>
               </div>
 
               {completedTasksCount > 0 && (
@@ -1352,17 +1418,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
               <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
                 {taskFilter === 'done'
-                  ? 'Chưa có việc nào hoàn thành'
-                  : tasks.length > 0
-                  ? 'Tuyệt vời! Bạn đã xong hết việc'
-                  : 'Chưa có việc cần làm'}
+                  ? 'Chưa có việc nào hoàn thành hôm nay'
+                  : todayTasks.length > 0
+                  ? 'Tuyệt vời! Bạn đã xong hết việc hôm nay'
+                  : 'Hôm nay chưa có việc cần làm'}
               </p>
               <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-xs">
-                Nhập nhanh ở ô phía trên để ghi chú kiểm máy, gọi khách hoặc bàn giao ca.
+                Việc trong ngày tự xoá khi hết ngày; việc hẹn ngày tới sẽ tự hiện khi đến ngày.
               </p>
             </div>
           )}
           </div>
+
+          {futureTasks.length > 0 && (
+            <div className="shrink-0 px-3.5 py-2 border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/55 dark:bg-dark-background/45 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant min-w-0">
+                <span
+                  className="material-symbols-outlined text-[15px] text-light-primary dark:text-dark-primary shrink-0"
+                  aria-hidden="true"
+                >
+                  event_upcoming
+                </span>
+                <span className="truncate">
+                  {futureTasks.length} việc hẹn ngày tới (đến ngày mới hiện)
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onHaptic();
+                  setIsFutureTasksModalOpen(true);
+                }}
+                className="text-[11.5px] font-semibold text-light-primary dark:text-dark-primary hover:underline shrink-0 cursor-pointer"
+              >
+                Quản lý
+              </button>
+            </div>
+          )}
         </section>
         </div>
 
@@ -2485,7 +2577,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Ngày hiện việc
+                </span>
+                <input
+                  type="date"
+                  min={effectiveDateKey}
+                  value={editTaskDueDate}
+                  onChange={(e) => setEditTaskDueDate(e.target.value || effectiveDateKey)}
+                  className="bg-light-background dark:bg-dark-background border border-light-outline-variant dark:border-dark-outline-variant rounded-[10px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
+                />
+              </label>
+
               <label className="flex flex-col gap-1">
                 <span className="text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   Mức ưu tiên
@@ -2546,6 +2651,107 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Lưu thay đổi
               </button>
             </div>
+      </BottomSheetModal>
+
+      {/* FUTURE SCHEDULED TASKS MANAGER MODAL */}
+      <BottomSheetModal
+        isOpen={isFutureTasksModalOpen}
+        onClose={() => setIsFutureTasksModalOpen(false)}
+        ariaLabelledBy="future-tasks-modal-title"
+        panelClassName="sm:max-w-lg md:max-w-[560px] max-h-[85vh] overflow-y-auto soft-glass-scroll p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6 flex flex-col gap-3.5"
+      >
+        <div className="flex items-center justify-between pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary" aria-hidden="true">
+              event_upcoming
+            </span>
+            <div>
+              <h3
+                id="future-tasks-modal-title"
+                className="font-semibold text-[15px] text-light-on-surface dark:text-dark-on-surface"
+              >
+                Việc hẹn ngày tới ({futureTasks.length})
+              </h3>
+              <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Các việc này đang ẩn và sẽ tự động hiện trong danh sách khi đến đúng ngày.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={() => setIsFutureTasksModalOpen(false)}
+            className="hidden sm:flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        {futureTasks.length > 0 ? (
+          <ul className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant rounded-[14px] border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
+            {futureTasks.map((task) => {
+              const targetDateKey = getEffectiveTaskDateKey(task, effectiveDateKey);
+              return (
+                <li
+                  key={task.id}
+                  className="px-3.5 py-2.5 bg-light-surface dark:bg-dark-surface flex items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[6px] bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] text-[10.5px] font-semibold">
+                        {formatTaskDateLabel(targetDateKey, effectiveDateKey)}
+                      </span>
+                      {task.dueTime && (
+                        <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[6px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {task.dueTime}
+                        </span>
+                      )}
+                      {task.priority === 'high' && (
+                        <span className={`inline-flex items-center px-1.5 py-0.2 rounded-[6px] text-[10px] font-semibold border ${PRIORITY_META.high.className}`}>
+                          Gấp
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface mt-1 break-words">
+                      {task.title}
+                    </p>
+                    {task.note && (
+                      <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 break-words">
+                        {task.note}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Sửa ${task.title}`}
+                      onClick={() => {
+                        setIsFutureTasksModalOpen(false);
+                        openEditTaskModal(task);
+                      }}
+                      className="w-8 h-8 rounded-[8px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[17px]">edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Xóa ${task.title}`}
+                      onClick={() => onDeleteTask(task.id)}
+                      className="w-8 h-8 rounded-[8px] flex items-center justify-center text-delete-red hover:bg-delete-red/10 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[17px]">delete_outline</span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-[13px] text-center py-6 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Không còn việc hẹn ngày tới nào.
+          </p>
+        )}
       </BottomSheetModal>
 
       {/* PERSONAL EVENT ADD / EDIT MODAL (EMBEDDED IN LỊCH LÀM VIỆC) */}

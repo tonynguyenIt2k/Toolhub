@@ -16,6 +16,13 @@ import {
   getEffectiveEventDate,
   getEventCountdownBadge
 } from '../utils/eventHelpers';
+import {
+  formatTaskDateLabel,
+  getEffectiveTaskDateKey,
+  isTaskExpired,
+  isTaskFuture,
+  isTaskScheduledForToday
+} from '../utils/taskReminderHelpers';
 import { AppTab } from './HeaderBar';
 
 type SearchScope = 'all' | 'tools' | 'tasks' | 'schedules' | 'study' | 'events';
@@ -114,8 +121,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
   const matchedTasks = useMemo(() => {
     if (scope !== 'all' && scope !== 'tasks') return [];
-    const list = tasks.filter((t) => matchesQuery([t.title, t.note, t.dueTime], normQuery));
-    return normQuery ? list.slice(0, 10) : list.filter((t) => !t.completed).slice(0, 3);
+    const activeTasks = tasks.filter((t) => !isTaskExpired(t));
+    const list = activeTasks.filter((t) =>
+      matchesQuery([t.title, t.note, t.dueTime, t.dueDate], normQuery)
+    );
+    return normQuery
+      ? list.slice(0, 10)
+      : list.filter((t) => isTaskScheduledForToday(t) && !t.completed).slice(0, 3);
   }, [tasks, normQuery, scope]);
 
   const matchedSchedules = useMemo(() => {
@@ -563,15 +575,22 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                           }}
                           className="min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <p
-                            className={`text-[13.5px] truncate ${
-                              task.completed
-                                ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                                : 'font-medium text-light-on-surface dark:text-dark-on-surface'
-                            }`}
-                          >
-                            {task.title}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p
+                              className={`text-[13.5px] truncate ${
+                                task.completed
+                                  ? 'line-through text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                                  : 'font-medium text-light-on-surface dark:text-dark-on-surface'
+                              }`}
+                            >
+                              {task.title}
+                            </p>
+                            {isTaskFuture(task) && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] text-[10px] font-semibold shrink-0">
+                                {formatTaskDateLabel(getEffectiveTaskDateKey(task))}
+                              </span>
+                            )}
+                          </div>
                           {(task.dueTime || task.note) && (
                             <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                               {task.dueTime ? `${task.dueTime}` : ''}

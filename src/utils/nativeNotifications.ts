@@ -13,6 +13,7 @@ import {
   buildStudyAckKey,
   buildTaskAckKey,
   buildWorkShiftAckKey,
+  getEffectiveTaskDateKey,
   getPersonalEventStartTime,
   getStudyStartTime,
   getWorkShiftStartTime,
@@ -387,42 +388,46 @@ export async function syncAndroidScheduledReminders(params: {
       }
     }
 
-    // 3. Task reminders (today: 2 minutes before dueTime + exact dueTime)
-    for (const task of params.tasks) {
-      if (task.completed) continue;
-      const parsed = parseTaskDueTime(task.dueTime);
-      if (!parsed) continue;
-      const ackKey = buildTaskAckKey(task, todayKey);
-      if (ackSet.has(ackKey)) continue;
+    // 3. Task reminders (today & tomorrow: 2 minutes before dueTime + exact dueTime, strictly on scheduled date)
+    for (const targetDay of daysToSchedule) {
+      const dKey = getTodayDateKey(targetDay);
+      for (const task of params.tasks) {
+        if (task.completed) continue;
+        if (getEffectiveTaskDateKey(task, todayKey) !== dKey) continue;
+        const parsed = parseTaskDueTime(task.dueTime);
+        if (!parsed) continue;
+        const ackKey = buildTaskAckKey(task, dKey);
+        if (dKey === todayKey && ackSet.has(ackKey)) continue;
 
-      const dueAt = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        parsed.hours,
-        parsed.minutes,
-        0,
-        0
-      );
-      const leadAtMs = dueAt.getTime() - TASK_REMINDER_LEAD_MINUTES * 60 * 1000;
+        const dueAt = new Date(
+          targetDay.getFullYear(),
+          targetDay.getMonth(),
+          targetDay.getDate(),
+          parsed.hours,
+          parsed.minutes,
+          0,
+          0
+        );
+        const leadAtMs = dueAt.getTime() - TASK_REMINDER_LEAD_MINUTES * 60 * 1000;
 
-      pushAlarm({
-        seed: `sched_task_lead_${ackKey}`,
-        title: 'Có việc cần hoàn thành kìa!',
-        body: `Còn 2 phút (${parsed.displayTime}): ${task.title}. Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`,
-        spokenText: `Có việc cần hoàn thành kìa! Còn 2 phút nữa tới hạn: ${task.title}`,
-        kind: 'task',
-        triggerAtMs: leadAtMs
-      });
+        pushAlarm({
+          seed: `sched_task_lead_${ackKey}`,
+          title: 'Có việc cần hoàn thành kìa!',
+          body: `Còn 2 phút (${parsed.displayTime}): ${task.title}. Mở ToolHub xác nhận "Đang làm" để tắt nhắc.`,
+          spokenText: `Có việc cần hoàn thành kìa! Còn 2 phút nữa tới hạn: ${task.title}`,
+          kind: 'task',
+          triggerAtMs: leadAtMs
+        });
 
-      pushAlarm({
-        seed: `sched_task_due_${ackKey}`,
-        title: 'Có việc cần hoàn thành kìa!',
-        body: `Đến giờ (${parsed.displayTime}): ${task.title}. Mở ToolHub xác nhận "Đang làm" nhé!`,
-        spokenText: `Có việc cần hoàn thành kìa! Đã đến giờ: ${task.title}`,
-        kind: 'task',
-        triggerAtMs: dueAt.getTime()
-      });
+        pushAlarm({
+          seed: `sched_task_due_${ackKey}`,
+          title: 'Có việc cần hoàn thành kìa!',
+          body: `Đến giờ (${parsed.displayTime}): ${task.title}. Mở ToolHub xác nhận "Đang làm" nhé!`,
+          spokenText: `Có việc cần hoàn thành kìa! Đã đến giờ: ${task.title}`,
+          kind: 'task',
+          triggerAtMs: dueAt.getTime()
+        });
+      }
     }
 
     // 4. Study schedule reminders (today & tomorrow: 2 minutes before start + exact start)

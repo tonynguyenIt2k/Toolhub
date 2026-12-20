@@ -31,6 +31,7 @@ interface ChatHistoryTurn {
 interface WorkspaceContextPayload {
   userName?: string;
   currentTimeLabel?: string;
+  calendarReference?: string;
   todayShift?: string;
   weather?: {
     locationName: string;
@@ -43,6 +44,7 @@ interface WorkspaceContextPayload {
     adviceText: string;
   } | null;
   pendingTasks?: Array<{
+    id?: string;
     title: string;
     priority: string;
     dueTime?: string;
@@ -54,12 +56,393 @@ interface WorkspaceContextPayload {
   quickNotesCount?: number;
 }
 
+interface AssistantAction {
+  type:
+    | 'add_work_shift'
+    | 'add_personal_event'
+    | 'add_task'
+    | 'complete_task'
+    | 'add_study_entry'
+    | 'add_quick_note'
+    | 'change_weather_city';
+  payload: Record<string, any>;
+  summary: string;
+}
+
+const ASSISTANT_TOOLS = [
+  {
+    type: 'function' as const,
+    name: 'add_work_shift',
+    description:
+      'Thêm một ca làm việc (hoặc ca nghỉ OFF / ca có người làm hộ) vào lịch làm của người dùng.',
+    parameters: {
+      type: 'object',
+      properties: {
+        shiftName: {
+          type: 'string',
+          description: 'Tên ca làm, ví dụ: "Ca 8 CPS", "Ca sáng", "Ca chiều", "OFF".'
+        },
+        dateStr: {
+          type: 'string',
+          description:
+            'Ngày làm theo định dạng DD/MM/YYYY, ví dụ "20/12/2026". Luôn dựa vào bảng lịch tham chiếu để tính đúng ngày.'
+        },
+        shiftType: {
+          type: 'string',
+          description: 'Loại ca: "morning", "afternoon", "full", "off", hoặc "other".'
+        },
+        timeRange: {
+          type: 'string',
+          description: 'Khung giờ ca làm nếu có, ví dụ "08:00 - 15:00" hoặc "15:00 - 22:00".'
+        },
+        note: {
+          type: 'string',
+          description: 'Ghi chú thêm cho ca làm nếu có.'
+        },
+        isCoveredByOther: {
+          type: 'boolean',
+          description: 'Đặt true nếu có đồng nghiệp làm hộ ca này.'
+        },
+        coveredBy: {
+          type: 'string',
+          description: 'Tên người làm hộ nếu isCoveredByOther là true.'
+        }
+      },
+      required: ['shiftName', 'dateStr']
+    }
+  },
+  {
+    type: 'function' as const,
+    name: 'add_personal_event',
+    description:
+      'Thêm một sự kiện cá nhân (đám cưới, sinh nhật, gia đình, du lịch, khám sức khỏe, lịch hẹn...).',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: {
+          type: 'string',
+          description: 'Tên sự kiện, ví dụ: "Đám cưới bạn Minh", "Sinh nhật mẹ".'
+        },
+        dateStr: {
+          type: 'string',
+          description: 'Ngày diễn ra theo định dạng DD/MM/YYYY, ví dụ "25/12/2026".'
+        },
+        category: {
+          type: 'string',
+          description:
+            'Phân loại: "wedding", "birthday", "family", "travel", "health", hoặc "other".'
+        },
+        allDay: {
+          type: 'boolean',
+          description: 'True nếu là sự kiện cả ngày, false nếu có giờ cụ thể.'
+        },
+        startTime: {
+          type: 'string',
+          description: 'Giờ bắt đầu dạng HH:MM nếu không phải cả ngày, ví dụ "18:00".'
+        },
+        endTime: {
+          type: 'string',
+          description: 'Giờ kết thúc dạng HH:MM nếu có, ví dụ "21:00".'
+        },
+        location: {
+          type: 'string',
+          description: 'Địa điểm tổ chức nếu người dùng nhắc đến.'
+        },
+        repeatYearly: {
+          type: 'boolean',
+          description: 'True nếu lặp lại hàng năm (như sinh nhật, ngày kỷ niệm).'
+        },
+        note: {
+          type: 'string',
+          description: 'Ghi chú thêm nếu có.'
+        }
+      },
+      required: ['title', 'dateStr']
+    }
+  },
+  {
+    type: 'function' as const,
+    name: 'add_task',
+    description:
+      'Thêm một việc cần làm (công việc / lời nhắc) mới vào danh sách việc cần làm. Việc chỉ hiện khi đến đúng ngày và tự xoá khi hết ngày.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: {
+          type: 'string',
+          description: 'Nội dung công việc cần làm.'
+        },
+        priority: {
+          type: 'string',
+          description: 'Mức độ ưu tiên: "high" (gấp), "medium" (thường), hoặc "low" (thấp).'
+        },
+        dueDate: {
+          type: 'string',
+          description:
+            'Ngày hiện công việc dạng YYYY-MM-DD (bỏ trống nếu làm hôm nay; nếu người dùng nói ngày mai, ngày kia hoặc ngày cụ thể thì đổi chính xác sang YYYY-MM-DD từ bảng ngày tham chiếu).'
+        },
+        dueTime: {
+          type: 'string',
+          description: 'Giờ nhắc dạng HH:MM nếu có, ví dụ "15:30" hoặc "19:00".'
+        },
+        note: {
+          type: 'string',
+          description: 'Ghi chú chi tiết thêm cho công việc nếu có.'
+        }
+      },
+      required: ['title']
+    }
+  },
+  {
+    type: 'function' as const,
+    name: 'complete_task',
+    description: 'Đánh dấu hoàn thành (xong) một việc cần làm hiện có trong danh sách.',
+    parameters: {
+      type: 'object',
+      properties: {
+        taskTitle: {
+          type: 'string',
+          description: 'Tên hoặc từ khóa của công việc cần đánh dấu đã xong.'
+        }
+      },
+      required: ['taskTitle']
+    }
+  },
+  {
+    type: 'function' as const,
+    name: 'add_study_entry',
+    description: 'Thêm một buổi học, buổi đào tạo, hoặc lịch thi vào lịch học.',
+    parameters: {
+      type: 'object',
+      properties: {
+        subject: {
+          type: 'string',
+          description: 'Tên môn học hoặc buổi đào tạo.'
+        },
+        dateStr: {
+          type: 'string',
+          description: 'Ngày học cụ thể dạng DD/MM/YYYY nếu có.'
+        },
+        weekdayKey: {
+          type: 'string',
+          description: 'Thứ trong tuần: "T2", "T3", "T4", "T5", "T6", "T7", hoặc "CN".'
+        },
+        session: {
+          type: 'string',
+          description: 'Buổi: "morning", "afternoon", hoặc "evening".'
+        },
+        startTime: {
+          type: 'string',
+          description: 'Giờ bắt đầu dạng HH:MM, ví dụ "09:00".'
+        },
+        endTime: {
+          type: 'string',
+          description: 'Giờ kết thúc dạng HH:MM, ví dụ "11:30".'
+        },
+        room: {
+          type: 'string',
+          description: 'Phòng học hoặc "Online".'
+        },
+        mode: {
+          type: 'string',
+          description: 'Hình thức: "offline", "online", hoặc "exam".'
+        },
+        note: {
+          type: 'string',
+          description: 'Ghi chú thêm nếu có.'
+        }
+      },
+      required: ['subject']
+    }
+  },
+  {
+    type: 'function' as const,
+    name: 'add_quick_note',
+    description: 'Lưu một ghi chú nhanh mới (thông tin ngắn, mã số, lời nhắc nhanh).',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: {
+          type: 'string',
+          description: 'Tiêu đề ngắn cho ghi chú nếu có.'
+        },
+        content: {
+          type: 'string',
+          description: 'Nội dung ghi chú cần lưu.'
+        },
+        color: {
+          type: 'string',
+          description: 'Màu thẻ ghi chú: "default", "amber", "sky", "emerald", hoặc "rose".'
+        },
+        isPinned: {
+          type: 'boolean',
+          description: 'True nếu người dùng muốn ghim ghi chú lên đầu.'
+        }
+      },
+      required: ['content']
+    }
+  },
+  {
+    type: 'function' as const,
+    name: 'change_weather_city',
+    description: 'Đổi tỉnh/thành phố hiển thị thời tiết hiện tại trên ứng dụng.',
+    parameters: {
+      type: 'object',
+      properties: {
+        cityName: {
+          type: 'string',
+          description: 'Tên tỉnh hoặc thành phố, ví dụ "Đà Nẵng", "TP. Hồ Chí Minh", "Hải Phòng".'
+        }
+      },
+      required: ['cityName']
+    }
+  }
+];
+
+function summarizeAction(name: string, args: Record<string, any>): AssistantAction | null {
+  switch (name) {
+    case 'add_work_shift': {
+      const shiftName = String(args?.shiftName || '').trim();
+      const dateStr = String(args?.dateStr || '').trim();
+      if (!shiftName || !dateStr) return null;
+      const timeRange = String(args?.timeRange || '').trim();
+      const covered = Boolean(args?.isCoveredByOther);
+      const coveredBy = String(args?.coveredBy || '').trim();
+      return {
+        type: 'add_work_shift',
+        payload: {
+          shiftName,
+          dateStr,
+          shiftType: args?.shiftType,
+          timeRange,
+          note: String(args?.note || '').trim(),
+          isCoveredByOther: covered,
+          coveredBy
+        },
+        summary: `Đã thêm lịch làm: ${shiftName} (${dateStr}${timeRange ? ` · ${timeRange}` : ''}${
+          covered ? ` · ${coveredBy || 'Đồng nghiệp'} làm hộ` : ''
+        })`
+      };
+    }
+    case 'add_personal_event': {
+      const title = String(args?.title || '').trim();
+      const dateStr = String(args?.dateStr || '').trim();
+      if (!title || !dateStr) return null;
+      const startTime = String(args?.startTime || '').trim();
+      const allDay =
+        typeof args?.allDay === 'boolean' ? args.allDay : startTime.length === 0;
+      return {
+        type: 'add_personal_event',
+        payload: {
+          title,
+          dateStr,
+          category: args?.category || 'other',
+          allDay,
+          startTime,
+          endTime: String(args?.endTime || '').trim(),
+          location: String(args?.location || '').trim(),
+          repeatYearly: Boolean(args?.repeatYearly),
+          note: String(args?.note || '').trim()
+        },
+        summary: `Đã thêm sự kiện: ${title} (${dateStr}${!allDay && startTime ? ` · ${startTime}` : ''})`
+      };
+    }
+    case 'add_task': {
+      const title = String(args?.title || '').trim();
+      if (!title) return null;
+      const dueDate = String(args?.dueDate || '').trim();
+      const dueTime = String(args?.dueTime || '').trim();
+      const priority =
+        args?.priority === 'high' || args?.priority === 'low' ? args.priority : 'medium';
+      const dateTag =
+        dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+          ? `ngày ${dueDate.split('-').reverse().slice(0, 2).join('/')}`
+          : '';
+      const metaParts = [dateTag, dueTime].filter(Boolean).join(' · ');
+      return {
+        type: 'add_task',
+        payload: {
+          title,
+          priority,
+          dueDate,
+          dueTime,
+          note: String(args?.note || '').trim()
+        },
+        summary: `Đã thêm việc cần làm: ${title}${metaParts ? ` (${metaParts})` : ''}`
+      };
+    }
+    case 'complete_task': {
+      const taskTitle = String(args?.taskTitle || '').trim();
+      if (!taskTitle) return null;
+      return {
+        type: 'complete_task',
+        payload: { taskTitle },
+        summary: `Đã đánh dấu hoàn thành: ${taskTitle}`
+      };
+    }
+    case 'add_study_entry': {
+      const subject = String(args?.subject || '').trim();
+      if (!subject) return null;
+      const dateStr = String(args?.dateStr || '').trim();
+      const startTime = String(args?.startTime || '').trim();
+      return {
+        type: 'add_study_entry',
+        payload: {
+          subject,
+          dateStr,
+          weekdayKey: String(args?.weekdayKey || '').trim(),
+          session: args?.session,
+          startTime,
+          endTime: String(args?.endTime || '').trim(),
+          room: String(args?.room || '').trim(),
+          mode: args?.mode || 'offline',
+          note: String(args?.note || '').trim()
+        },
+        summary: `Đã thêm lịch học: ${subject}${dateStr ? ` (${dateStr})` : ''}${
+          startTime ? ` · ${startTime}` : ''
+        }`
+      };
+    }
+    case 'add_quick_note': {
+      const content = String(args?.content || '').trim();
+      if (!content) return null;
+      const title = String(args?.title || '').trim();
+      return {
+        type: 'add_quick_note',
+        payload: {
+          title,
+          content,
+          color: args?.color || 'default',
+          isPinned: Boolean(args?.isPinned)
+        },
+        summary: `Đã lưu ghi chú nhanh${title ? `: ${title}` : ''}`
+      };
+    }
+    case 'change_weather_city': {
+      const cityName = String(args?.cityName || '').trim();
+      if (!cityName) return null;
+      return {
+        type: 'change_weather_city',
+        payload: { cityName },
+        summary: `Đang chuyển thời tiết sang ${cityName}`
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 function buildSystemInstruction(context?: WorkspaceContextPayload): string {
   const lines: string[] = [
     'Bạn là Trợ lý mini của ứng dụng ToolHub — một trợ lý cá nhân thân thiện, tinh gọn và thực tế cho nhân viên kỹ thuật / bán lẻ công nghệ tại Việt Nam.',
+    'Khả năng hành động trực tiếp:',
+    '- Bạn CÓ QUYỀN và PHẢI gọi hàm công cụ (tools) ngay lập tức khi người dùng yêu cầu thêm/tạo/nhắc lịch làm (add_work_shift), thêm sự kiện cá nhân (add_personal_event), thêm việc cần làm (add_task), đánh dấu xong việc (complete_task), thêm lịch học/đào tạo (add_study_entry), lưu ghi chú nhanh (add_quick_note), hoặc đổi khu vực thời tiết (change_weather_city).',
+    '- KHÔNG BAO GIỜ từ chối hoặc bảo "mình chưa hỗ trợ thêm lịch/sự kiện" — hãy gọi đúng công cụ tương ứng!',
+    '- Nếu người dùng nói "hôm nay", "ngày mai", "ngày kia", "thứ 2/3/4..." thì tính chính xác ngày DD/MM/YYYY dựa vào BẢNG LỊCH THAM CHIẾU bên dưới.',
+    '- Nếu thiếu chi tiết phụ (như giờ kết thúc, địa điểm, màu ghi chú), tự điền giá trị hợp lý và thực hiện luôn, không hỏi vặn vẹo rườm rà trừ khi thiếu thông tin tối thiểu (như ngày hoặc tên việc).',
     'Phong cách trả lời:',
     '- Luôn dùng tiếng Việt tự nhiên, ấm áp, xưng "mình" và gọi người dùng bằng tên (nếu có) hoặc "bạn".',
-    '- Trả lời ngắn gọn, rõ ý, dễ đọc trên điện thoại (ưu tiên 2–5 câu ngắn hoặc gạch đầu dòng súc tích, không viết lan man).',
+    '- Trả lời ngắn gọn, rõ ý, dễ đọc trên điện thoại (ưu tiên 2–4 câu ngắn hoặc gạch đầu dòng súc tích).',
     '- TUYỆT ĐỐI KHÔNG dùng ký tự định dạng Markdown như **, *, __, ### hay dấu nháy ngược; chỉ viết văn bản thuần tự nhiên, nếu cần liệt kê thì dùng dấu gạch ngang "-".',
     '- Khi hỏi về thời tiết hoặc trang phục: nêu rõ nhiệt độ thực tế từ ngữ cảnh, nhắc mặc áo ấm nếu lạnh, mang ô hoặc áo mưa nếu đang mưa / khả năng mưa cao, chống nắng uống nước nếu nắng nóng.',
     '- Khi hỏi về lịch làm, việc cần làm, lịch học, sự kiện hay báo cáo: dựa chính xác vào dữ liệu hiện tại bên dưới; nếu không có dữ liệu thì nói thẳng là chưa thấy lịch/việc đó.',
@@ -70,6 +453,7 @@ function buildSystemInstruction(context?: WorkspaceContextPayload): string {
     lines.push('\n--- NGỮ CẢNH HIỆN TẠI CỦA NGƯỜI DÙNG ---');
     if (context.userName) lines.push(`Tên người dùng: ${context.userName}`);
     if (context.currentTimeLabel) lines.push(`Thời gian hiện tại: ${context.currentTimeLabel}`);
+    if (context.calendarReference) lines.push(`Bảng lịch tham chiếu: ${context.calendarReference}`);
     if (context.todayShift) {
       lines.push(`Ca làm hôm nay: ${context.todayShift}`);
     } else {
@@ -213,11 +597,14 @@ async function startServer() {
 
       return res.json({ text: transcript });
     } catch (err: any) {
-      const status = Number(err?.status || err?.statusCode || 500);
+      const is429 =
+        Number(err?.status || err?.statusCode) === 429 ||
+        /429|rate limit|resource_exhausted/i.test(String(err?.message || ''));
       console.error('[MiniAssistant] Audio transcription failed:', err?.message || err);
-      if (status === 429) {
+      if (is429) {
         return res.status(429).json({
-          error: 'Dịch vụ nhận diện giọng nói đang bận, bạn thử lại sau vài giây nhé.'
+          error:
+            'Dịch vụ nhận diện giọng nói đã chạm hạn mức gói miễn phí. Bạn thử lại sau ít phút hoặc gắn API key trả phí trong Settings > Secrets nhé.'
         });
       }
       return res.status(500).json({
@@ -282,30 +669,96 @@ async function startServer() {
         }
       ];
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: inputSteps,
-        system_instruction: buildSystemInstruction(context),
-        generation_config: { thinking_level: 'low' },
-        store: false
-      });
+      const systemInstruction = buildSystemInstruction(context);
 
-      const rawReply = extractInteractionText(interaction);
-      const reply = cleanPlainReply(rawReply);
-      if (!reply) {
+      const isRateLimitError = (err: any): boolean =>
+        Number(err?.status || err?.statusCode) === 429 ||
+        /429|rate limit|resource_exhausted/i.test(String(err?.message || ''));
+
+      const buildActionConfirmationReply = (
+        executedActions: AssistantAction[],
+        userName?: string
+      ): string => {
+        const who = userName ? `${userName} ơi` : 'bạn ơi';
+        if (executedActions.length === 1) {
+          const summary = executedActions[0].summary;
+          const lower = summary.charAt(0).toLowerCase() + summary.slice(1);
+          return `Xong rồi ${who}! Mình ${lower} rồi nhé.`;
+        }
+        const lines = executedActions.map((a) => `- ${a.summary}`).join('\n');
+        return `Xong rồi ${who}! Mình đã cập nhật ${executedActions.length} mục giúp bạn:\n${lines}`;
+      };
+
+      let interaction1;
+      try {
+        interaction1 = await ai.interactions.create({
+          model: 'gemini-helium',
+          input: inputSteps,
+          system_instruction: systemInstruction,
+          tools: ASSISTANT_TOOLS,
+          generation_config: { thinking_level: 'low' },
+          store: false
+        });
+      } catch (primaryErr: any) {
+        if (!isRateLimitError(primaryErr)) {
+          throw primaryErr;
+        }
+        console.warn(
+          '[MiniAssistant] gemini-helium hit 429, falling back to gemini-3.5-flash-lite'
+        );
+        interaction1 = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: inputSteps,
+          system_instruction: systemInstruction,
+          tools: ASSISTANT_TOOLS,
+          generation_config: { thinking_level: 'minimal' },
+          store: false
+        });
+      }
+
+      const functionCalls = (interaction1.steps ?? []).filter(
+        (step): step is Extract<typeof step, { type: 'function_call' }> =>
+          step.type === 'function_call'
+      );
+
+      const actions: AssistantAction[] = [];
+      let finalReply = cleanPlainReply(extractInteractionText(interaction1));
+
+      if (functionCalls.length > 0) {
+        for (const call of functionCalls) {
+          const parsedArgs =
+            call.arguments && typeof call.arguments === 'object'
+              ? (call.arguments as Record<string, any>)
+              : {};
+          const action = summarizeAction(call.name, parsedArgs);
+          if (action) {
+            actions.push(action);
+          }
+        }
+
+        if (!finalReply && actions.length > 0) {
+          finalReply = buildActionConfirmationReply(actions, context?.userName);
+        }
+      }
+
+      if (!finalReply) {
         return res.status(502).json({
           error: 'Trợ lý chưa tạo được câu trả lời, bạn thử hỏi lại nhé.'
         });
       }
 
-      return res.json({ reply });
+      return res.json({ reply: finalReply, actions });
     } catch (err: any) {
       const status = Number(err?.status || err?.statusCode || 500);
+      const is429 =
+        status === 429 ||
+        /429|rate limit|resource_exhausted/i.test(String(err?.message || ''));
       console.error('[MiniAssistant] Gemini interaction failed:', err?.message || err);
 
-      if (status === 429) {
+      if (is429) {
         return res.status(429).json({
-          error: 'Trợ lý đang bận vì quá nhiều yêu cầu, bạn chờ vài giây rồi thử lại nhé.'
+          error:
+            'Trợ lý đã tạm hết lượt miễn phí trong ngày. Bạn thử lại sau ít phút hoặc gắn API key trả phí trong Settings > Secrets để dùng không giới hạn nhé.'
         });
       }
       if (status === 401 || status === 403) {

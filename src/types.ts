@@ -22,6 +22,7 @@ export interface TaskItem {
   title: string;
   completed: boolean;
   priority: TaskPriority;
+  dueDate?: string; // YYYY-MM-DD (ngày hiện việc; đến ngày mới hiện, hết ngày tự xoá)
   dueTime?: string;
   note?: string;
   createdAt?: string;
