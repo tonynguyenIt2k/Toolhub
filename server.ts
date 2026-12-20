@@ -8,6 +8,7 @@ import {
   processAssistantChat
 } from './api/assistant/chat.js';
 import { processAssistantTranscribe } from './api/assistant/transcribe.js';
+import { processAssistantTts } from './api/assistant/tts.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +39,11 @@ async function startServer() {
 
   app.post('/api/assistant/chat', async (req, res) => {
     const result = await processAssistantChat(req.body || {});
+    return res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/assistant/tts', async (req, res) => {
+    const result = await processAssistantTts(req.body || {});
     return res.status(result.status).json(result.body);
   });
 

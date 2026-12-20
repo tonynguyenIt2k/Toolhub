@@ -671,8 +671,19 @@ export function parsePastedSchedule(rawText: string): ScheduleParseResult {
 
 export function resolveScheduleIsoDate(
   entry: Pick<ScheduleEntry, 'dateStr' | 'dayLabel'>,
-  fallbackYear: number = new Date().getFullYear()
+  fallbackYear?: number,
+  referenceDate: Date = new Date()
 ): string | null {
+  const refStart = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const refYear = refStart.getFullYear();
+  const baseYear = typeof fallbackYear === 'number' ? fallbackYear : refYear;
+  const allowNearestYearRollover =
+    fallbackYear === undefined || fallbackYear === refYear;
+
   const candidates = [entry.dateStr || '', entry.dayLabel || ''];
   for (const raw of candidates) {
     const cleaned = raw.trim();
@@ -693,10 +704,20 @@ export function resolveScheduleIsoDate(
       const d = Number(dmyMatch[1]);
       const m = Number(dmyMatch[2]);
       if (d >= 1 && d <= 31 && m >= 1 && m <= 12) {
-        let y = fallbackYear;
+        let y = baseYear;
         if (dmyMatch[3]) {
           const parsedY = Number(dmyMatch[3]);
           y = parsedY < 100 ? 2000 + parsedY : parsedY;
+        } else if (allowNearestYearRollover) {
+          const candidate = new Date(baseYear, m - 1, d);
+          const diffDays = Math.round(
+            (candidate.getTime() - refStart.getTime()) / 86400000
+          );
+          if (diffDays < -180) {
+            y = baseYear + 1;
+          } else if (diffDays > 180) {
+            y = baseYear - 1;
+          }
         }
         return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       }
@@ -761,29 +782,46 @@ export function collectRecentCoverNames(entries: ScheduleEntry[]): string[] {
     .slice(0, 8);
 }
 
+const SHIFT_TYPE_FALLBACK_MINUTES: Record<ShiftCategory, number> = {
+  morning: 480,
+  full: 510,
+  afternoon: 840,
+  other: 1200,
+  off: 1440
+};
+
+function extractShiftStartMinutes(
+  timeRange?: string,
+  shiftType?: ShiftCategory
+): number {
+  const raw = (timeRange || '').trim();
+  if (raw) {
+    const match = raw.match(/(\d{1,2})\s*(?::|[hg])\s*(\d{2})?/i);
+    if (match) {
+      const h = Number(match[1]);
+      const m = match[2] ? Number(match[2]) : 0;
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        return h * 60 + m;
+      }
+    }
+  }
+  return shiftType && shiftType in SHIFT_TYPE_FALLBACK_MINUTES
+    ? SHIFT_TYPE_FALLBACK_MINUTES[shiftType]
+    : 1300;
+}
+
 export function isScheduleEntryToday(entry: ScheduleEntry, now: Date = new Date()): boolean {
   const todayY = now.getFullYear();
   const todayDd = String(now.getDate()).padStart(2, '0');
   const todayMm = String(now.getMonth() + 1).padStart(2, '0');
-  const todayDateStr = `${todayDd}/${todayMm}`;
   const todayIso = `${todayY}-${todayMm}-${todayDd}`;
-  const todayWeekday = getWeekdayKeyFromDate(now);
 
-  if (entry.dateStr && entry.dateStr.trim()) {
-    const fullMatch = entry.dateStr.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
-    if (fullMatch) {
-      const d = String(Number(fullMatch[1])).padStart(2, '0');
-      const m = String(Number(fullMatch[2])).padStart(2, '0');
-      const rawY = Number(fullMatch[3]);
-      const y = rawY < 100 ? 2000 + rawY : rawY;
-      return `${y}-${m}-${d}` === todayIso;
-    }
-    const normalized = normalizeDateStr(entry.dateStr);
-    if (normalized) {
-      return normalized === todayDateStr;
-    }
+  const resolvedIso = resolveScheduleIsoDate(entry, undefined, now);
+  if (resolvedIso) {
+    return resolvedIso === todayIso;
   }
 
+  const todayWeekday = getWeekdayKeyFromDate(now);
   if (entry.weekdayKey && entry.weekdayKey.trim()) {
     return entry.weekdayKey.toUpperCase() === todayWeekday;
   }
@@ -796,23 +834,40 @@ export function isScheduleEntryToday(entry: ScheduleEntry, now: Date = new Date(
   return false;
 }
 
-export function sortScheduleEntries(entries: ScheduleEntry[]): ScheduleEntry[] {
-  return [...entries].sort((a, b) => {
-    const orderA =
-      typeof a.sortOrder === 'number'
-        ? a.sortOrder
-        : a.weekdayKey && a.weekdayKey in WEEKDAY_ORDER
-        ? WEEKDAY_ORDER[a.weekdayKey]
+export function sortScheduleEntries(
+  entries: ScheduleEntry[],
+  now: Date = new Date()
+): ScheduleEntry[] {
+  const decorated = entries.map((entry) => {
+    const iso = resolveScheduleIsoDate(entry, undefined, now);
+    const startMin = extractShiftStartMinutes(entry.timeRange, entry.shiftType);
+    const wkOrder =
+      entry.weekdayKey && entry.weekdayKey in WEEKDAY_ORDER
+        ? WEEKDAY_ORDER[entry.weekdayKey]
+        : typeof entry.sortOrder === 'number'
+        ? entry.sortOrder
         : 99;
-    const orderB =
-      typeof b.sortOrder === 'number'
-        ? b.sortOrder
-        : b.weekdayKey && b.weekdayKey in WEEKDAY_ORDER
-        ? WEEKDAY_ORDER[b.weekdayKey]
-        : 99;
-    if (orderA !== orderB) return orderA - orderB;
-    return (a.dayLabel || '').localeCompare(b.dayLabel || '', 'vi');
+    return { entry, iso, startMin, wkOrder };
   });
+
+  decorated.sort((a, b) => {
+    if (a.iso && b.iso) {
+      if (a.iso !== b.iso) return a.iso.localeCompare(b.iso);
+      if (a.startMin !== b.startMin) return a.startMin - b.startMin;
+      return (a.entry.shiftName || a.entry.dayLabel || '').localeCompare(
+        b.entry.shiftName || b.entry.dayLabel || '',
+        'vi'
+      );
+    }
+    if (a.iso && !b.iso) return -1;
+    if (!a.iso && b.iso) return 1;
+
+    if (a.wkOrder !== b.wkOrder) return a.wkOrder - b.wkOrder;
+    if (a.startMin !== b.startMin) return a.startMin - b.startMin;
+    return (a.entry.dayLabel || '').localeCompare(b.entry.dayLabel || '', 'vi');
+  });
+
+  return decorated.map((item) => item.entry);
 }
 
 export function formatScheduleForCopy(entries: ScheduleEntry[]): string {

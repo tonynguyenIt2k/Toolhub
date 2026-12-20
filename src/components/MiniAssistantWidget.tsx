@@ -16,7 +16,8 @@ import {
   WEEKDAY_DISPLAY,
   WEEKDAY_ORDER,
   getWeekdayKeyFromDate,
-  isScheduleEntryToday
+  isScheduleEntryToday,
+  sortScheduleEntries
 } from '../utils/scheduleParser';
 import {
   formatStudyTimeRange,
@@ -517,17 +518,19 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       note: t.note || undefined
     }));
 
-    const workShifts = schedules.slice(0, 30).map((s) => ({
-      id: s.id,
-      dateStr: s.dateStr || '',
-      dayLabel: s.dayLabel || undefined,
-      shiftName: s.shiftName,
-      timeRange: s.timeRange || undefined,
-      shiftType: s.shiftType,
-      isCoveredByOther: Boolean(s.isCoveredByOther),
-      coveredBy: s.coveredBy || undefined,
-      note: s.note || undefined
-    }));
+    const workShifts = sortScheduleEntries(schedules, now)
+      .slice(0, 30)
+      .map((s) => ({
+        id: s.id,
+        dateStr: s.dateStr || '',
+        dayLabel: s.dayLabel || undefined,
+        shiftName: s.shiftName,
+        timeRange: s.timeRange || undefined,
+        shiftType: s.shiftType,
+        isCoveredByOther: Boolean(s.isCoveredByOther),
+        coveredBy: s.coveredBy || undefined,
+        note: s.note || undefined
+      }));
 
     const sortedStudies = sortStudyEntries(studyEntries);
     const studyItems = sortedStudies.slice(0, 20).map((s) => ({

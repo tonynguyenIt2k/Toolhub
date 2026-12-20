@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { getAuthBridgeBaseUrl } from '../firebase';
 
 export interface BackgroundAlarmStatus {
   exactAlarmAllowed: boolean;
@@ -61,6 +62,291 @@ interface VoiceAlertNativePlugin {
 const VoiceAlert = registerPlugin<VoiceAlertNativePlugin>('VoiceAlert');
 
 const SCHEDULED_VOICE_IDS_KEY = 'toolhub_scheduled_voice_ids_v1';
+const MAX_TTS_CACHE_ITEMS = 16;
+
+let activeCloudAudio: HTMLAudioElement | null = null;
+let activeCloudOnEnd: (() => void) | null = null;
+let playbackToken = 0;
+const ttsBlobUrlCache = new Map<string, string>();
+
+function getTtsApiUrl(): string {
+  const explicitEnv =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    typeof import.meta.env.VITE_API_BASE_URL === 'string'
+      ? import.meta.env.VITE_API_BASE_URL.trim().replace(/\/+$/, '')
+      : '';
+  if (explicitEnv && /^https?:\/\//i.test(explicitEnv)) {
+    return `${explicitEnv}/api/assistant/tts`;
+  }
+  if (
+    Capacitor.isNativePlatform() ||
+    (typeof window !== 'undefined' &&
+      (window.location.protocol === 'capacitor:' ||
+        window.location.protocol === 'file:' ||
+        (window.location.protocol === 'https:' && window.location.hostname === 'localhost')))
+  ) {
+    return `${getAuthBridgeBaseUrl()}/api/assistant/tts`;
+  }
+  return '/api/assistant/tts';
+}
+
+function stopActiveCloudAudio(): void {
+  if (activeCloudAudio) {
+    try {
+      activeCloudAudio.pause();
+      activeCloudAudio.currentTime = 0;
+      activeCloudAudio.onended = null;
+      activeCloudAudio.onerror = null;
+    } catch {
+      // ignore
+    }
+    activeCloudAudio = null;
+  }
+  if (activeCloudOnEnd) {
+    const cb = activeCloudOnEnd;
+    activeCloudOnEnd = null;
+    try {
+      cb();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function normalizeVoiceLang(lang: string | undefined): string {
+  return String(lang || '')
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
+}
+
+function isVietnameseVoice(voice: SpeechSynthesisVoice): boolean {
+  const normLang = normalizeVoiceLang(voice.lang);
+  if (normLang === 'vi' || normLang === 'vi-vn' || normLang.startsWith('vi-')) {
+    return true;
+  }
+  const name = String(voice.name || '');
+  return /vietnam|tiếng việt|tieng viet|\blinh\b|\bhoaimy\b|\bnamminh\b|\bmyan\b/i.test(name);
+}
+
+function scoreVietnameseVoice(voice: SpeechSynthesisVoice): number {
+  const normLang = normalizeVoiceLang(voice.lang);
+  const name = String(voice.name || '').toLowerCase();
+  let score = 0;
+  if (normLang === 'vi-vn') score += 40;
+  else if (normLang === 'vi' || normLang.startsWith('vi-')) score += 30;
+  if (/enhanced|premium|natural|neural|online/i.test(name)) score += 25;
+  if (/\blinh\b|\bhoaimy\b|\bnamminh\b|google/i.test(name)) score += 20;
+  if (voice.localService) score += 5;
+  return score;
+}
+
+function pickBestVietnameseVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  const candidates = voices.filter(isVietnameseVoice);
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => scoreVietnameseVoice(b) - scoreVietnameseVoice(a));
+  return candidates[0];
+}
+
+function loadBrowserVoicesAsync(synth: SpeechSynthesis, timeoutMs = 360): Promise<SpeechSynthesisVoice[]> {
+  const initial = synth.getVoices();
+  if (initial.length > 0) {
+    return Promise.resolve(initial);
+  }
+
+  return new Promise<SpeechSynthesisVoice[]>((resolve) => {
+    let settled = false;
+    let pollTimer: number | null = null;
+    let timeoutTimer: number | null = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (timeoutTimer !== null) window.clearTimeout(timeoutTimer);
+      try {
+        synth.removeEventListener?.('voiceschanged', onVoicesChanged);
+      } catch {
+        // ignore
+      }
+      resolve(synth.getVoices());
+    };
+
+    const onVoicesChanged = () => {
+      if (synth.getVoices().length > 0) {
+        finish();
+      }
+    };
+
+    try {
+      synth.addEventListener?.('voiceschanged', onVoicesChanged);
+    } catch {
+      // Old Safari versions may not support addEventListener on speechSynthesis
+    }
+
+    pollTimer = window.setInterval(() => {
+      if (synth.getVoices().length > 0) {
+        finish();
+      }
+    }, 60);
+
+    timeoutTimer = window.setTimeout(finish, timeoutMs);
+  });
+}
+
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binary = window.atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
+  return URL.createObjectURL(blob);
+}
+
+function cacheTtsBlobUrl(key: string, url: string): void {
+  if (ttsBlobUrlCache.size >= MAX_TTS_CACHE_ITEMS) {
+    const oldestKey = ttsBlobUrlCache.keys().next().value;
+    if (oldestKey) {
+      const oldUrl = ttsBlobUrlCache.get(oldestKey);
+      ttsBlobUrlCache.delete(oldestKey);
+      if (oldUrl) {
+        try {
+          URL.revokeObjectURL(oldUrl);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  ttsBlobUrlCache.set(key, url);
+}
+
+/**
+ * Fallback for older iOS / macOS / Linux browsers that have NO Vietnamese system voice installed
+ * (which otherwise fall back to speaking Vietnamese text in a broken English accent).
+ * Generates authentic Vietnamese WAV audio via `/api/assistant/tts` and caches it in memory.
+ */
+async function playCloudVietnameseTts(
+  text: string,
+  myToken: number,
+  options?: { onStart?: () => void; onEnd?: () => void }
+): Promise<'spoken' | 'blocked' | 'unsupported'> {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+    return 'unsupported';
+  }
+
+  const cacheKey = text.slice(0, 700);
+  let audioUrl = ttsBlobUrlCache.get(cacheKey);
+
+  if (!audioUrl) {
+    try {
+      const response = await fetch(getTtsApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: cacheKey })
+      });
+      if (myToken !== playbackToken) {
+        return 'unsupported';
+      }
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || !contentType.includes('application/json')) {
+        return 'unsupported';
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        audioBase64?: string;
+        mimeType?: string;
+      };
+      if (!data?.audioBase64) {
+        return 'unsupported';
+      }
+      audioUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
+      cacheTtsBlobUrl(cacheKey, audioUrl);
+    } catch {
+      return 'unsupported';
+    }
+  }
+
+  if (myToken !== playbackToken) {
+    return 'unsupported';
+  }
+
+  stopActiveCloudAudio();
+
+  return new Promise<'spoken' | 'blocked' | 'unsupported'>((resolve) => {
+    try {
+      const audio = new Audio(audioUrl);
+      audio.preload = 'auto';
+      activeCloudAudio = audio;
+      activeCloudOnEnd = options?.onEnd || null;
+
+      let settled = false;
+      const finish = (status: 'spoken' | 'blocked' | 'unsupported') => {
+        if (settled) return;
+        settled = true;
+        resolve(status);
+      };
+
+      const cleanupDone = () => {
+        if (activeCloudAudio === audio) {
+          activeCloudAudio = null;
+        }
+        const endCb = activeCloudOnEnd;
+        activeCloudOnEnd = null;
+        try {
+          endCb?.();
+        } catch {
+          // ignore
+        }
+      };
+
+      audio.onended = () => {
+        cleanupDone();
+        finish('spoken');
+      };
+
+      audio.onerror = () => {
+        cleanupDone();
+        finish('unsupported');
+      };
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            if (myToken !== playbackToken) {
+              stopActiveCloudAudio();
+              finish('unsupported');
+              return;
+            }
+            options?.onStart?.();
+            finish('spoken');
+          })
+          .catch((err: any) => {
+            if (activeCloudAudio === audio) {
+              activeCloudAudio = null;
+            }
+            activeCloudOnEnd = null;
+            const errName = String(err?.name || '');
+            if (errName === 'NotAllowedError' || errName === 'AbortError') {
+              finish('blocked');
+            } else {
+              options?.onEnd?.();
+              finish('unsupported');
+            }
+          });
+      } else {
+        options?.onStart?.();
+        finish('spoken');
+      }
+    } catch {
+      options?.onEnd?.();
+      resolve('unsupported');
+    }
+  });
+}
 
 /**
  * Formats Vietnamese notification text so TTS reads hours, abbreviations, and punctuation naturally.
@@ -78,48 +364,16 @@ export function formatSpokenVietnameseText(rawText: string): string {
 /**
  * Speaks the given Vietnamese notification text out loud:
  * - On Android APK: invokes native Android TextToSpeech (vi-VN) via VoiceAlertPlugin.
- * - On Web / PWA: uses browser Web Speech API (speechSynthesis) with Vietnamese voice.
+ * - On Web / PWA: uses browser speechSynthesis ONLY when a genuine Vietnamese voice is installed;
+ *   otherwise seamlessly falls back to cloud Vietnamese WAV TTS (never speaks Vietnamese in English).
  */
 export async function speakVietnameseAlert(rawText: string): Promise<void> {
-  const text = formatSpokenVietnameseText(rawText);
-  if (!text) return;
-
-  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
-    try {
-      await VoiceAlert.speak({ text });
-      return;
-    } catch {
-      // Fall through to Web Speech API fallback if plugin unavailable
-    }
-  }
-
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-  try {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'vi-VN';
-    utterance.rate = 1.0;
-    utterance.pitch = 1.02;
-    utterance.volume = 1.0;
-
-    const voices = synth.getVoices();
-    const viVoice =
-      voices.find((v) => v.lang.toLowerCase() === 'vi-vn') ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
-    if (viVoice) {
-      utterance.voice = viVoice;
-    }
-
-    synth.speak(utterance);
-  } catch {
-    // Ignore if browser autoplay blocks speech before user interaction
-  }
+  await speakVietnameseWelcome(rawText);
 }
 
 export async function stopVietnameseAlert(): Promise<void> {
+  playbackToken += 1;
+  stopActiveCloudAudio();
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
     try {
       await VoiceAlert.stop();
@@ -137,10 +391,12 @@ export async function stopVietnameseAlert(): Promise<void> {
 }
 
 /**
- * Speaks the app launch welcome greeting in Vietnamese.
- * - On Android APK: invokes native Android TextToSpeech immediately (no autoplay block).
- * - On Web / PWA: attempts Web Speech API; if browser autoplay policy blocks unprompted
- *   speech on cold load, returns `'blocked'` so the caller can replay on the first user tap.
+ * Speaks Vietnamese text out loud with strict Vietnamese voice guarantees:
+ * - On Android APK: invokes native Android TextToSpeech (vi-VN) immediately.
+ * - On Web / PWA: checks if the OS/browser actually has a Vietnamese voice (including `vi_VN` / `Linh` on Apple devices).
+ *   - If YES: uses local Web Speech API (instant, offline).
+ *   - If NO (e.g. older iOS/macOS Safari without Vietnamese voice pack): uses server-side Vietnamese WAV TTS
+ *     so it NEVER speaks Vietnamese text in a broken English accent.
  */
 export async function speakVietnameseWelcome(
   rawText: string,
@@ -149,23 +405,50 @@ export async function speakVietnameseWelcome(
   const text = formatSpokenVietnameseText(rawText);
   if (!text) return 'unsupported';
 
+  const myToken = ++playbackToken;
+  stopActiveCloudAudio();
+
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
     try {
       options?.onStart?.();
       await VoiceAlert.speak({ text });
-      // Native plugin resolves right after queuing TTS; estimate end gently for UI icon reset
       if (options?.onEnd) {
         const approxMs = Math.min(24000, Math.max(4500, text.length * 72));
-        window.setTimeout(() => options.onEnd?.(), approxMs);
+        window.setTimeout(() => {
+          if (myToken === playbackToken) {
+            options.onEnd?.();
+          }
+        }, approxMs);
       }
       return 'spoken';
     } catch {
-      // Fall through to Web Speech API
+      // Fall through to web path
     }
   }
 
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined') {
     return 'unsupported';
+  }
+
+  // Check if browser has a genuine Vietnamese voice installed
+  let viVoice: SpeechSynthesisVoice | null = null;
+  const hasSpeechSynth = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+
+  if (hasSpeechSynth) {
+    try {
+      const synth = window.speechSynthesis;
+      const voices = await loadBrowserVoicesAsync(synth);
+      if (myToken !== playbackToken) return 'unsupported';
+      viVoice = pickBestVietnameseVoice(voices);
+    } catch {
+      viVoice = null;
+    }
+  }
+
+  // If device has NO Vietnamese voice (common on older iOS/macOS Safari), use authentic cloud Vietnamese TTS
+  // instead of letting Safari fall back to English ("Samantha" / "Alex").
+  if (!viVoice) {
+    return playCloudVietnameseTts(text, myToken, options);
   }
 
   return new Promise<'spoken' | 'blocked' | 'unsupported'>((resolve) => {
@@ -173,77 +456,53 @@ export async function speakVietnameseWelcome(
       const synth = window.speechSynthesis;
       synth.cancel();
 
-      const startSpeaking = () => {
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'vi-VN';
-        utterance.rate = 0.98;
-        utterance.pitch = 1.02;
-        utterance.volume = 1.0;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.voice = viVoice;
+      utterance.lang = viVoice.lang || 'vi-VN';
+      utterance.rate = 0.98;
+      utterance.pitch = 1.02;
+      utterance.volume = 1.0;
 
-        const voices = synth.getVoices();
-        const viVoice =
-          voices.find((v) => v.lang.toLowerCase() === 'vi-vn') ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
-        if (viVoice) {
-          utterance.voice = viVoice;
-        }
+      let settled = false;
+      let started = false;
 
-        let settled = false;
-        let started = false;
+      const finishResolve = (status: 'spoken' | 'blocked') => {
+        if (settled) return;
+        settled = true;
+        resolve(status);
+      };
 
-        const finishResolve = (status: 'spoken' | 'blocked') => {
-          if (settled) return;
-          settled = true;
-          resolve(status);
-        };
+      utterance.onstart = () => {
+        started = true;
+        options?.onStart?.();
+        finishResolve('spoken');
+      };
+      utterance.onend = () => {
+        options?.onEnd?.();
+        finishResolve('spoken');
+      };
+      utterance.onerror = () => {
+        options?.onEnd?.();
+        finishResolve(started ? 'spoken' : 'blocked');
+      };
 
-        utterance.onstart = () => {
+      synth.speak(utterance);
+
+      // If browser silently blocks autoplay before user interaction, onstart won't fire
+      window.setTimeout(() => {
+        if (!started && !synth.speaking) {
+          try {
+            synth.cancel();
+          } catch {
+            // ignore
+          }
+          finishResolve('blocked');
+        } else if (synth.speaking && !started) {
           started = true;
           options?.onStart?.();
           finishResolve('spoken');
-        };
-        utterance.onend = () => {
-          options?.onEnd?.();
-          finishResolve('spoken');
-        };
-        utterance.onerror = () => {
-          options?.onEnd?.();
-          finishResolve(started ? 'spoken' : 'blocked');
-        };
-
-        synth.speak(utterance);
-
-        // If browser silently blocks autoplay before user interaction, onstart won't fire
-        window.setTimeout(() => {
-          if (!started && !synth.speaking) {
-            try {
-              synth.cancel();
-            } catch {
-              // ignore
-            }
-            finishResolve('blocked');
-          } else if (synth.speaking && !started) {
-            started = true;
-            options?.onStart?.();
-            finishResolve('spoken');
-          }
-        }, 420);
-      };
-
-      const existingVoices = synth.getVoices();
-      if (existingVoices.length > 0) {
-        startSpeaking();
-      } else {
-        let ran = false;
-        const runOnce = () => {
-          if (ran) return;
-          ran = true;
-          synth.removeEventListener?.('voiceschanged', runOnce);
-          startSpeaking();
-        };
-        synth.addEventListener?.('voiceschanged', runOnce);
-        window.setTimeout(runOnce, 300);
-      }
+        }
+      }, 420);
     } catch {
       options?.onEnd?.();
       resolve('blocked');

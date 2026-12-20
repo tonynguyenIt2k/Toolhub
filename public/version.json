@@ -1,5 +1,5 @@
 {
-  "version": "1.5.27",
-  "releasedAt": "2026-12-20T15:30:00.000Z",
-  "notes": "Bổ sung đầy đủ quyền trên app Android (Micro cho Trợ lý mini, Thông báo, Vị trí GPS thời tiết, Chạy nền không tối ưu pin, Báo thức chính xác, Cài đặt cập nhật APK) cùng màn hình xin quyền 1 chạm trong Cài đặt."
+  "version": "1.5.28",
+  "releasedAt": "2026-12-20T16:15:00.000Z",
+  "notes": "Sắp xếp Lịch làm việc theo đúng thứ tự ngày tháng và giờ bắt đầu ca (hỗ trợ qua năm mới), khắc phục giọng đọc tiếng Việt trên trình duyệt iOS/macOS cũ (không bị đọc sang tiếng Anh), và tối ưu giao diện hàng nút thêm nhanh công việc trên di động."
 }

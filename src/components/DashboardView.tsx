@@ -17,6 +17,7 @@ import {
   WEEKDAY_ORDER,
   parsePastedSchedule,
   isScheduleEntryToday,
+  resolveScheduleIsoDate,
   sortScheduleEntries,
   formatScheduleForCopy,
   formatCoveredShiftLabel,
@@ -462,26 +463,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let startIdx = todayIdx;
 
     if (startIdx === -1) {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const currentYear = todayStart.getFullYear();
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+        now.getDate()
+      ).padStart(2, '0')}`;
 
       startIdx = sortedSchedules.findIndex((entry) => {
-        const m = (entry.dateStr || '').match(/(\d{1,2})\s*[/-]\s*(\d{1,2})/);
-        if (!m) return false;
-        const dd = Number(m[1]);
-        const mm = Number(m[2]);
-        let candidate = new Date(currentYear, mm - 1, dd);
-        const diffDays = Math.round((candidate.getTime() - todayStart.getTime()) / 86400000);
-        if (diffDays < -180) {
-          candidate = new Date(currentYear + 1, mm - 1, dd);
-        }
-        return candidate.getTime() >= todayStart.getTime();
+        const iso = resolveScheduleIsoDate(entry, undefined, now);
+        return iso !== null && iso >= todayIso;
       });
     }
 
     if (startIdx === -1) {
-      return sortedSchedules.slice(0, 3);
+      return sortedSchedules.slice(-3);
     }
 
     const clampedStart = Math.max(0, Math.min(startIdx, sortedSchedules.length - 3));
