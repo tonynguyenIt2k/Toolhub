@@ -42,6 +42,15 @@ import {
   normalizeTaskDueDate
 } from '../utils/taskReminderHelpers';
 
+function isNativeWebViewOrigin(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
+  if (typeof window === 'undefined') return false;
+  const { protocol, hostname } = window.location;
+  if (protocol === 'capacitor:' || protocol === 'file:') return true;
+  if (protocol === 'https:' && hostname === 'localhost') return true;
+  return false;
+}
+
 function getAssistantApiUrl(path: string): string {
   const explicitEnv =
     typeof import.meta !== 'undefined' &&
@@ -52,7 +61,7 @@ function getAssistantApiUrl(path: string): string {
   if (explicitEnv && /^https?:\/\//i.test(explicitEnv)) {
     return `${explicitEnv}${path}`;
   }
-  if (Capacitor.isNativePlatform()) {
+  if (isNativeWebViewOrigin()) {
     return `${getAuthBridgeBaseUrl()}${path}`;
   }
   return path;
@@ -783,10 +792,15 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         speakMessage(replyMsg.id, replyMsg.text);
       }
     } catch (err: any) {
+      const rawErr = typeof err?.message === 'string' ? err.message.trim() : '';
+      const friendlyText =
+        !rawErr || /failed to fetch|load failed|networkerror|network request failed/i.test(rawErr)
+          ? 'Không thể kết nối máy chủ Trợ lý AI. Hãy kiểm tra mạng Internet rồi thử gửi lại nhé.'
+          : rawErr;
       const errMsg: AssistantMessage = {
         id: `e_${Date.now()}`,
         role: 'assistant',
-        text: err?.message || 'Đã xảy ra lỗi kết nối. Bạn thử gửi lại nhé.',
+        text: friendlyText,
         timestamp: Date.now(),
         isError: true
       };

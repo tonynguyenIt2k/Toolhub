@@ -1,5 +1,5 @@
 {
-  "version": "1.5.24",
-  "releasedAt": "2026-12-19T19:00:00.000Z",
-  "notes": "Bổ sung thời tiết thực tế kèm gợi ý mặc áo ấm / mang ô áo mưa ngay trên thẻ chào mừng & giọng nói mở app, đồng thời tích hợp Trợ lý mini AI nổi hỗ trợ hỏi nhanh lịch làm, việc cần làm, báo cáo và soạn tin nhắn."
+  "version": "1.5.25",
+  "releasedAt": "2026-12-20T13:00:00.000Z",
+  "notes": "Khắc phục kết nối Trợ lý mini AI trên cả Web và App Android APK, tối ưu hạn mức gọi AI, đồng thời bổ sung hẹn ngày cho việc phải làm (đến ngày mới hiện, hết ngày tự xoá)."
 }
