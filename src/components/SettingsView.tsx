@@ -18,9 +18,12 @@ import {
   requestAndroidCorePermissions
 } from '../utils/voiceAlert';
 import { ThemeSkySwitch, FullscreenSwitch, MinimalDownloadIcon } from './AnimatedControls';
+import { resolveEffectiveSalutation } from '../utils/inspirationalQuotes';
 
 interface SettingsViewProps {
   currentUser: User | null;
+  preferredName?: string;
+  onSavePreferredName?: (name: string) => void;
   onLogin: () => void;
   onLogout: () => void;
   isDark: boolean;
@@ -65,6 +68,8 @@ interface SettingsViewProps {
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
+  preferredName = '',
+  onSavePreferredName,
   onLogin,
   onLogout,
   isDark,
@@ -110,6 +115,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [repoInput, setRepoInput] = useState(githubRepo);
+  const [isEditingPreferredName, setIsEditingPreferredName] = useState(false);
+  const [preferredNameDraft, setPreferredNameDraft] = useState(preferredName);
   const [showApkGuide, setShowApkGuide] = useState(false);
   const [bgAlarmStatus, setBgAlarmStatus] = useState<BackgroundAlarmStatus | null>(null);
   const [androidPerms, setAndroidPerms] = useState<AndroidPermissionsStatus | null>(null);
@@ -224,47 +231,141 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onChange={handleSelectCustomWallpaper}
       />
 
-      {/* Identity Block */}
+      {/* Identity Block + Preferred Salutation */}
       <section
         aria-label="Tài khoản nhân viên"
-        className="soft-glass-card rounded-[18px] p-4 flex items-center gap-3"
+        className="soft-glass-card rounded-[18px] p-4 flex flex-col gap-3"
       >
-        {currentUser?.photoURL ? (
-          <img
-            src={currentUser.photoURL}
-            alt={currentUser.displayName || 'Tài khoản'}
-            referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-full object-cover border border-light-outline-variant dark:border-dark-outline-variant shrink-0"
-          />
-        ) : (
-          <span className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
-            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-              person
+        <div className="flex items-center gap-3">
+          {currentUser?.photoURL ? (
+            <img
+              src={currentUser.photoURL}
+              alt={currentUser.displayName || 'Tài khoản'}
+              referrerPolicy="no-referrer"
+              className="w-12 h-12 rounded-full object-cover border border-light-outline-variant dark:border-dark-outline-variant shrink-0"
+            />
+          ) : (
+            <span className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container shrink-0">
+              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                person
+              </span>
             </span>
-          </span>
-        )}
+          )}
 
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[15px] font-semibold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
-            {currentUser ? currentUser.displayName || 'Tài khoản Google' : 'Chưa đăng nhập'}
-          </h1>
-          <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-            {currentUser ? currentUser.email : 'Đăng nhập để đồng bộ Firebase'}
-          </p>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[15px] font-semibold tracking-[-0.2px] text-light-on-surface dark:text-dark-on-surface truncate">
+              {currentUser ? currentUser.displayName || 'Tài khoản Google' : 'Chưa đăng nhập'}
+            </h1>
+            <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              {currentUser ? currentUser.email : 'Đăng nhập để đồng bộ Firebase'}
+            </p>
+          </div>
+
+          {currentUser ? (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[11px] font-medium shrink-0">
+              Google
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onLogin}
+              className="px-3.5 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 shrink-0 cursor-pointer"
+            >
+              Đăng nhập
+            </button>
+          )}
         </div>
 
-        {currentUser ? (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-[11px] font-medium shrink-0">
-            Google
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={onLogin}
-            className="px-3.5 py-1.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 shrink-0 cursor-pointer"
-          >
-            Đăng nhập
-          </button>
+        {onSavePreferredName && (
+          <div className="pt-3 border-t border-light-outline-variant/65 dark:border-dark-outline-variant/65 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[12.5px] font-medium text-light-on-surface dark:text-dark-on-surface">
+                    Tên xưng hô:
+                  </span>
+                  <span className="text-[13px] font-semibold text-light-primary dark:text-dark-primary truncate">
+                    {resolveEffectiveSalutation(preferredName, currentUser?.displayName) || 'Bạn'}
+                  </span>
+                  {!preferredName && currentUser?.displayName && (
+                    <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      (mặc định)
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                  Dùng cho lời chào mỗi ngày, giọng đọc và Trợ lý mini
+                </p>
+              </div>
+
+              {!isEditingPreferredName && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreferredNameDraft(preferredName);
+                    setIsEditingPreferredName(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-light-surface-variant/85 dark:bg-dark-surface-variant/85 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:text-light-primary dark:hover:text-dark-primary transition-colors cursor-pointer shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    edit
+                  </span>
+                  Sửa
+                </button>
+              )}
+            </div>
+
+            {isEditingPreferredName && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onSavePreferredName(preferredNameDraft.trim().slice(0, 40));
+                  setIsEditingPreferredName(false);
+                }}
+                className="flex items-center gap-2 flex-wrap pt-0.5"
+              >
+                <input
+                  type="text"
+                  value={preferredNameDraft}
+                  onChange={(e) => setPreferredNameDraft(e.target.value)}
+                  maxLength={40}
+                  autoFocus
+                  placeholder="VD: Anh Hùng, Sếp Hùng, Hùng..."
+                  aria-label="Nhập tên xưng hô mong muốn"
+                  className="h-9 min-w-[170px] flex-1 px-3 rounded-[10px] bg-light-surface/90 dark:bg-dark-surface/90 border border-light-outline-variant dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/65 focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                />
+                <button
+                  type="submit"
+                  className="h-9 px-3.5 rounded-[10px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12.5px] font-medium hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer shrink-0"
+                >
+                  Lưu
+                </button>
+                {preferredName && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSavePreferredName('');
+                      setPreferredNameDraft('');
+                      setIsEditingPreferredName(false);
+                    }}
+                    className="h-9 px-2.5 rounded-[10px] bg-light-surface-variant/85 dark:bg-dark-surface-variant/85 text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer shrink-0"
+                  >
+                    Mặc định
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreferredNameDraft(preferredName);
+                    setIsEditingPreferredName(false);
+                  }}
+                  className="h-9 px-2.5 rounded-[10px] text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant/70 dark:hover:bg-dark-surface-variant/70 transition-colors cursor-pointer shrink-0"
+                >
+                  Hủy
+                </button>
+              </form>
+            )}
+          </div>
         )}
       </section>
 

@@ -4,7 +4,8 @@ import {
   buildWelcomeSpokenText,
   getDailyQuoteIndex,
   getNextQuoteIndex,
-  getTimeBasedGreeting
+  getTimeBasedGreeting,
+  resolveEffectiveSalutation
 } from '../utils/inspirationalQuotes';
 import { speakVietnameseWelcome, stopVietnameseAlert } from '../utils/voiceAlert';
 import {
@@ -17,6 +18,8 @@ import {
 
 interface DailyGreetingCardProps {
   userDisplayName?: string | null;
+  preferredName?: string;
+  onSavePreferredName?: (name: string) => void;
   todayLabel: string;
   todayShiftSummary?: string;
   weather?: WeatherSnapshot | null;
@@ -41,6 +44,8 @@ const WEATHER_TONE_BADGE: Record<WeatherTone, string> = {
 
 export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
   userDisplayName,
+  preferredName = '',
+  onSavePreferredName,
   todayLabel,
   todayShiftSummary,
   weather,
@@ -57,12 +62,22 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
   const [isSwapping, setIsSwapping] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
+  // Inline salutation editor state
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(preferredName);
+
   // Inline location picker state
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [cityQuery, setCityQuery] = useState('');
   const [searchResults, setSearchResults] = useState<WeatherLocation[]>([]);
   const [isSearchingCity, setIsSearchingCity] = useState(false);
   const [isDetectingGps, setIsDetectingGps] = useState(false);
+
+  useEffect(() => {
+    if (!isEditingName) {
+      setNameDraft(preferredName);
+    }
+  }, [preferredName, isEditingName]);
 
   // Refresh greeting clock every 5 minutes so morning -> noon -> afternoon -> evening stays live
   useEffect(() => {
@@ -100,7 +115,8 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
     };
   }, [cityQuery, isLocationPickerOpen]);
 
-  const greeting = getTimeBasedGreeting(now, userDisplayName);
+  const effectiveSalutation = resolveEffectiveSalutation(preferredName, userDisplayName);
+  const greeting = getTimeBasedGreeting(now, effectiveSalutation, true);
   const quote = INSPIRATIONAL_QUOTES[quoteIdx] || INSPIRATIONAL_QUOTES[0];
 
   const handleToggleSpeak = () => {
@@ -183,14 +199,92 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5">
-              <h1 className="text-[16px] sm:text-[18px] font-bold tracking-[-0.25px] text-light-on-surface dark:text-dark-on-surface leading-snug">
-                {greeting.headline}
-              </h1>
+              <div className="inline-flex items-center gap-1 min-w-0">
+                <h1 className="text-[16px] sm:text-[18px] font-bold tracking-[-0.25px] text-light-on-surface dark:text-dark-on-surface leading-snug">
+                  {greeting.headline}
+                </h1>
+                {onSavePreferredName && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onHaptic();
+                      setNameDraft(preferredName);
+                      setIsEditingName((prev) => !prev);
+                    }}
+                    title="Sửa tên xưng hô"
+                    aria-label="Sửa tên xưng hô"
+                    className={`w-6 h-6 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                      isEditingName
+                        ? 'text-light-primary dark:text-dark-primary bg-light-primary-container/75 dark:bg-dark-primary-container/70'
+                        : 'text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 hover:text-light-primary dark:hover:text-dark-primary hover:bg-light-surface-variant/70 dark:hover:bg-dark-surface-variant/70'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      edit
+                    </span>
+                  </button>
+                )}
+              </div>
               <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                 {todayLabel}
                 {todayShiftSummary ? ` · ${todayShiftSummary}` : ''}
               </span>
             </div>
+            {isEditingName && onSavePreferredName && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onHaptic();
+                  onSavePreferredName(nameDraft.trim().slice(0, 40));
+                  setIsEditingName(false);
+                }}
+                className="mt-1.5 flex items-center gap-1.5 flex-wrap"
+              >
+                <input
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  maxLength={40}
+                  autoFocus
+                  placeholder="VD: Anh Hùng, Sếp, Hùng..."
+                  aria-label="Tên xưng hô mong muốn"
+                  className="h-8 min-w-[150px] flex-1 max-w-[220px] px-2.5 rounded-[9px] bg-light-surface/90 dark:bg-dark-surface/90 border border-light-outline-variant dark:border-dark-outline-variant text-[12.5px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/65 focus:outline-none focus:border-light-primary dark:focus:border-dark-primary"
+                />
+                <button
+                  type="submit"
+                  className="h-8 px-2.5 rounded-[9px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12px] font-medium hover:opacity-95 active:scale-[0.97] transition-all cursor-pointer shrink-0"
+                >
+                  Lưu
+                </button>
+                {preferredName && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onHaptic();
+                      onSavePreferredName('');
+                      setNameDraft('');
+                      setIsEditingName(false);
+                    }}
+                    className="h-8 px-2 rounded-[9px] bg-light-surface-variant/85 dark:bg-dark-surface-variant/85 text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer shrink-0"
+                  >
+                    Mặc định
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameDraft(preferredName);
+                    setIsEditingName(false);
+                  }}
+                  aria-label="Hủy sửa tên xưng hô"
+                  className="h-8 w-8 rounded-[9px] inline-flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-variant/70 dark:hover:bg-dark-surface-variant/70 transition-colors cursor-pointer shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </form>
+            )}
             <p className="text-[12.5px] sm:text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5 leading-relaxed">
               {greeting.subline}
             </p>

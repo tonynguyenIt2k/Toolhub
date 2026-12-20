@@ -1,5 +1,5 @@
 {
-  "version": "1.5.29",
-  "releasedAt": "2026-12-20T16:35:00.000Z",
-  "notes": "Đồng bộ giọng đọc tiếng Việt tự nhiên giống trên Mac/iOS cho cả Android (app APK lẫn trình duyệt web), tự dự phòng giọng máy khi mất mạng, kèm sắp xếp Lịch làm việc theo đúng thứ tự ngày giờ."
+  "version": "1.5.30",
+  "releasedAt": "2026-12-20T17:00:00.000Z",
+  "notes": "Cho phép sửa tên xưng hô tùy chỉnh (ngay trên lời chào màn hình chính, trong Cài đặt tài khoản hoặc nói trực tiếp với Trợ lý mini) và tự động đồng bộ Firebase giữa các thiết bị."
 }

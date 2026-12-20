@@ -94,7 +94,8 @@ import {
   INSPIRATIONAL_QUOTES,
   buildWelcomeSpokenText,
   getDailyQuoteIndex,
-  getTimeBasedGreeting
+  getTimeBasedGreeting,
+  resolveEffectiveSalutation
 } from './utils/inspirationalQuotes';
 import {
   BACKGROUND_PRESETS,
@@ -278,6 +279,14 @@ export default function App() {
       // ignore
     }
     return [];
+  });
+
+  const [preferredName, setPreferredName] = useState<string>(() => {
+    try {
+      return (localStorage.getItem('toolhub_preferred_name_v1') || '').trim().slice(0, 40);
+    } catch {
+      return '';
+    }
   });
 
   // Navigation & Filters
@@ -1379,14 +1388,18 @@ export default function App() {
 
   // Auto-speak welcome greeting, weather advice & inspirational quote once on app launch
   const hasSpokenWelcomeRef = useRef<boolean>(false);
+  const effectiveSalutationName = resolveEffectiveSalutation(
+    preferredName,
+    currentUser?.displayName
+  );
   const welcomeContextRef = useRef({
-    userDisplayName: currentUser?.displayName || null,
+    salutationName: effectiveSalutationName,
     schedules,
     weather: weatherData,
     hasActiveAlerts: activeTaskReminders.length > 0 || activeReminder !== null
   });
   welcomeContextRef.current = {
-    userDisplayName: currentUser?.displayName || null,
+    salutationName: effectiveSalutationName,
     schedules,
     weather: weatherData,
     hasActiveAlerts: activeTaskReminders.length > 0 || activeReminder !== null
@@ -1398,7 +1411,7 @@ export default function App() {
     let cancelled = false;
     let fallbackCleanup: (() => void) | null = null;
 
-    // Brief delay lets Firebase Auth displayName, shift, and Open-Meteo weather hydrate first
+    // Brief delay lets Firebase Auth displayName, userPreferences, shift, and Open-Meteo weather hydrate first
     const launchTimer = window.setTimeout(() => {
       if (cancelled || hasSpokenWelcomeRef.current) return;
       hasSpokenWelcomeRef.current = true;
@@ -1408,7 +1421,7 @@ export default function App() {
       if (ctx.hasActiveAlerts) return;
 
       const nowDate = new Date();
-      const greeting = getTimeBasedGreeting(nowDate, ctx.userDisplayName);
+      const greeting = getTimeBasedGreeting(nowDate, ctx.salutationName, true);
       const weekdayVi = [
         'Chủ nhật',
         'Thứ 2',
@@ -1497,6 +1510,7 @@ export default function App() {
     let unsubStudySchedules: (() => void) | null = null;
     let unsubPersonalEvents: (() => void) | null = null;
     let unsubQuickNotes: (() => void) | null = null;
+    let unsubUserPref: (() => void) | null = null;
 
     const cleanupListeners = () => {
       if (unsubTools) {
@@ -1522,6 +1536,10 @@ export default function App() {
       if (unsubQuickNotes) {
         unsubQuickNotes();
         unsubQuickNotes = null;
+      }
+      if (unsubUserPref) {
+        unsubUserPref();
+        unsubUserPref = null;
       }
     };
 
@@ -1778,6 +1796,31 @@ export default function App() {
           },
           (error) => {
             handleFirestoreError(error, OperationType.LIST, 'quickNotes');
+          }
+        );
+
+        unsubUserPref = onSnapshot(
+          doc(db, 'userPreferences', user.uid),
+          (docSnap) => {
+            if (!docSnap.exists()) return;
+            const data = docSnap.data();
+            const remoteName =
+              typeof data.preferredName === 'string'
+                ? data.preferredName.trim().slice(0, 40)
+                : '';
+            setPreferredName(remoteName);
+            try {
+              if (remoteName) {
+                localStorage.setItem('toolhub_preferred_name_v1', remoteName);
+              } else {
+                localStorage.removeItem('toolhub_preferred_name_v1');
+              }
+            } catch {
+              // ignore
+            }
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.GET, `userPreferences/${user.uid}`);
           }
         );
 
@@ -4594,6 +4637,40 @@ export default function App() {
               .map((r) => r.task!.id)}
             onConfirmTaskInProgress={handleConfirmTaskInProgress}
             userDisplayName={currentUser?.displayName}
+            preferredName={preferredName}
+            onSavePreferredName={async (nextRaw: string) => {
+              const cleaned = (nextRaw || '').trim().slice(0, 40);
+              setPreferredName(cleaned);
+              try {
+                if (cleaned) {
+                  localStorage.setItem('toolhub_preferred_name_v1', cleaned);
+                } else {
+                  localStorage.removeItem('toolhub_preferred_name_v1');
+                }
+              } catch {
+                // ignore
+              }
+              showToast(
+                cleaned
+                  ? `Đã đổi tên xưng hô thành "${cleaned}"`
+                  : 'Đã đặt lại tên xưng hô mặc định'
+              );
+              if (currentUser) {
+                try {
+                  await setDoc(doc(db, 'userPreferences', currentUser.uid), {
+                    userId: currentUser.uid,
+                    preferredName: cleaned,
+                    updatedAt: new Date().toISOString()
+                  });
+                } catch (err) {
+                  handleFirestoreError(
+                    err,
+                    OperationType.WRITE,
+                    `userPreferences/${currentUser.uid}`
+                  );
+                }
+              }
+            }}
             weather={weatherData}
             weatherLoading={weatherLoading}
             weatherLocation={weatherLocation}
@@ -4888,6 +4965,40 @@ export default function App() {
         {activeTab === 'settings' && (
           <SettingsView
             currentUser={currentUser}
+            preferredName={preferredName}
+            onSavePreferredName={async (nextRaw: string) => {
+              const cleaned = (nextRaw || '').trim().slice(0, 40);
+              setPreferredName(cleaned);
+              try {
+                if (cleaned) {
+                  localStorage.setItem('toolhub_preferred_name_v1', cleaned);
+                } else {
+                  localStorage.removeItem('toolhub_preferred_name_v1');
+                }
+              } catch {
+                // ignore
+              }
+              showToast(
+                cleaned
+                  ? `Đã đổi tên xưng hô thành "${cleaned}"`
+                  : 'Đã đặt lại tên xưng hô mặc định'
+              );
+              if (currentUser) {
+                try {
+                  await setDoc(doc(db, 'userPreferences', currentUser.uid), {
+                    userId: currentUser.uid,
+                    preferredName: cleaned,
+                    updatedAt: new Date().toISOString()
+                  });
+                } catch (err) {
+                  handleFirestoreError(
+                    err,
+                    OperationType.WRITE,
+                    `userPreferences/${currentUser.uid}`
+                  );
+                }
+              }
+            }}
             onLogin={handleLogin}
             onLogout={handleLogout}
             isDark={isDark}
@@ -5197,6 +5308,40 @@ export default function App() {
       {/* Floating Mini AI Assistant */}
       <MiniAssistantWidget
         userDisplayName={currentUser?.displayName}
+        preferredName={preferredName}
+        onSavePreferredName={async (nextRaw: string) => {
+          const cleaned = (nextRaw || '').trim().slice(0, 40);
+          setPreferredName(cleaned);
+          try {
+            if (cleaned) {
+              localStorage.setItem('toolhub_preferred_name_v1', cleaned);
+            } else {
+              localStorage.removeItem('toolhub_preferred_name_v1');
+            }
+          } catch {
+            // ignore
+          }
+          showToast(
+            cleaned
+              ? `Đã đổi tên xưng hô thành "${cleaned}"`
+              : 'Đã đặt lại tên xưng hô mặc định'
+          );
+          if (currentUser) {
+            try {
+              await setDoc(doc(db, 'userPreferences', currentUser.uid), {
+                userId: currentUser.uid,
+                preferredName: cleaned,
+                updatedAt: new Date().toISOString()
+              });
+            } catch (err) {
+              handleFirestoreError(
+                err,
+                OperationType.WRITE,
+                `userPreferences/${currentUser.uid}`
+              );
+            }
+          }
+        }}
         weather={weatherData}
         tasks={tasks}
         schedules={schedules}

@@ -136,6 +136,8 @@ interface DashboardViewProps {
   dueTaskIds?: string[];
   onConfirmTaskInProgress?: (task: TaskItem) => void;
   userDisplayName?: string | null;
+  preferredName?: string;
+  onSavePreferredName?: (name: string) => void;
   weather?: WeatherSnapshot | null;
   weatherLoading?: boolean;
   weatherLocation?: WeatherLocation;
@@ -241,6 +243,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   dueTaskIds = [],
   onConfirmTaskInProgress,
   userDisplayName,
+  preferredName,
+  onSavePreferredName,
   weather,
   weatherLoading,
   weatherLocation,
@@ -696,6 +700,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Daily Time-Aware Greeting & Inspirational Quote */}
       <DailyGreetingCard
         userDisplayName={userDisplayName}
+        preferredName={preferredName}
+        onSavePreferredName={onSavePreferredName}
         todayLabel={todayLabel}
         todayShiftSummary={
           todaySchedule

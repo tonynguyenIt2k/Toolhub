@@ -324,5 +324,34 @@ service cloud.firestore {
         ]);
       allow delete: if isSignedIn() && isValidId(noteId) && existing().userId == request.auth.uid;
     }
+
+    function isValidUserPreference(data) {
+      return data.keys().hasAll(['userId', 'preferredName', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'preferredName', 'updatedAt'])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.preferredName is string && data.preferredName.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() <= 50;
+    }
+
+    // User Preferences collection: keyed by owner UID, strictly private to the owner
+    match /userPreferences/{prefUserId} {
+      allow get: if isSignedIn() && isValidId(prefUserId) && prefUserId == request.auth.uid;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(prefUserId)
+        && prefUserId == request.auth.uid
+        && isValidUserPreference(incoming());
+      allow update: if isSignedIn()
+        && isValidId(prefUserId)
+        && prefUserId == request.auth.uid
+        && isValidUserPreference(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['preferredName', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(prefUserId)
+        && prefUserId == request.auth.uid
+        && existing().userId == request.auth.uid;
+    }
   }
 }

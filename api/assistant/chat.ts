@@ -109,7 +109,8 @@ export interface AssistantAction {
     | 'add_quick_note'
     | 'update_quick_note'
     | 'delete_quick_note'
-    | 'change_weather_city';
+    | 'change_weather_city'
+    | 'set_preferred_name';
   payload: Record<string, any>;
   summary: string;
 }
@@ -692,6 +693,23 @@ const ASSISTANT_TOOLS = [
       },
       required: ['cityName']
     }
+  },
+  {
+    type: 'function' as const,
+    name: 'set_preferred_name',
+    description:
+      'Đổi tên xưng hô / cách ứng dụng và Trợ lý mini gọi người dùng (ví dụ "Anh Hùng", "Sếp Hùng", "Hùng", "Chị Lan") hoặc đặt rỗng "" để dùng lại tên mặc định.',
+    parameters: {
+      type: 'object',
+      properties: {
+        preferredName: {
+          type: 'string',
+          description:
+            'Tên xưng hô mong muốn (tối đa 40 ký tự), ví dụ "Anh Hùng", "Hùng", "Sếp". Truyền "" nếu muốn về mặc định.'
+        }
+      },
+      required: ['preferredName']
+    }
   }
 ];
 
@@ -1006,6 +1024,16 @@ function summarizeAction(name: string, args: Record<string, any>): AssistantActi
         summary: `Đang chuyển thời tiết sang ${cityName}`
       };
     }
+    case 'set_preferred_name': {
+      const preferredName = String(args?.preferredName ?? '').trim().slice(0, 40);
+      return {
+        type: 'set_preferred_name',
+        payload: { preferredName },
+        summary: preferredName
+          ? `Đã đổi tên xưng hô thành "${preferredName}"`
+          : 'Đã đặt lại tên xưng hô mặc định'
+      };
+    }
     default:
       return null;
   }
@@ -1021,7 +1049,7 @@ function buildSystemInstruction(context?: WorkspaceContextPayload): string {
     '  + Sự kiện cá nhân: add_personal_event (thêm), update_personal_event (sửa), delete_personal_event (xóa).',
     '  + Lịch học/thi: add_study_entry (thêm), update_study_entry (sửa), delete_study_entry (xóa).',
     '  + Ghi chú nhanh: add_quick_note (thêm), update_quick_note (sửa/ghim), delete_quick_note (xóa).',
-    '  + Thời tiết: change_weather_city (đổi khu vực).',
+    '  + Thời tiết & cá nhân: change_weather_city (đổi khu vực), set_preferred_name (đổi tên xưng hô khi người dùng muốn bạn gọi bằng tên khác).',
     '- TUYỆT ĐỐI KHÔNG BAO GIỜ nói "mình chưa hỗ trợ sửa hoặc xóa" — bạn ĐÃ HỖ TRỢ ĐẦY ĐỦ sửa và xóa! Hãy gọi ngay công cụ update_* hoặc delete_* phù hợp.',
     '- QUY TẮC QUAN TRỌNG KHI SỬA / XÓA:',
     '  + Luôn kiểm tra danh sách dữ liệu hiện có kèm [id:...] trong phần NGỮ CẢNH bên dưới trước khi hành động.',
@@ -1031,7 +1059,7 @@ function buildSystemInstruction(context?: WorkspaceContextPayload): string {
     '- Nếu người dùng nói "hôm nay", "ngày mai", "ngày kia", "thứ 2/3/4..." thì tính chính xác ngày DD/MM/YYYY (hoặc YYYY-MM-DD cho dueDate của việc cần làm) dựa vào BẢNG LỊCH THAM CHIẾU bên dưới.',
     '- Nếu thiếu chi tiết phụ (như giờ kết thúc, địa điểm, màu ghi chú), tự điền giá trị hợp lý và thực hiện luôn, không hỏi vặn vẹo rườm rà.',
     'Phong cách trả lời:',
-    '- Luôn dùng tiếng Việt tự nhiên, ấm áp, xưng "mình" và gọi người dùng bằng tên (nếu có) hoặc "bạn".',
+    '- Luôn dùng tiếng Việt tự nhiên, ấm áp, xưng "mình" (hoặc "em" nếu tên xưng hô người dùng bắt đầu bằng "Anh"/"Chị"/"Sếp") và gọi người dùng đúng theo tên xưng hô đã cài đặt (nếu có) hoặc "bạn".',
     '- Trả lời ngắn gọn, rõ ý, dễ đọc trên điện thoại (ưu tiên 2–4 câu ngắn hoặc gạch đầu dòng súc tích).',
     '- TUYỆT ĐỐI KHÔNG dùng ký tự định dạng Markdown như **, *, __, ### hay dấu nháy ngược; chỉ viết văn bản thuần tự nhiên, nếu cần liệt kê thì dùng dấu gạch ngang "-".',
     '- Không đọc hay lộ mã [id:...] ra trong câu trả lời cho người dùng — chỉ dùng [id:...] để truyền vào tham số công cụ.',
@@ -1042,7 +1070,7 @@ function buildSystemInstruction(context?: WorkspaceContextPayload): string {
 
   if (context) {
     lines.push('\n--- NGỮ CẢNH HIỆN TẠI CỦA NGƯỜI DÙNG ---');
-    if (context.userName) lines.push(`Tên người dùng: ${context.userName}`);
+    if (context.userName) lines.push(`Tên xưng hô người dùng chọn: ${context.userName}`);
     if (context.currentTimeLabel) lines.push(`Thời gian hiện tại: ${context.currentTimeLabel}`);
     if (context.calendarReference) lines.push(`Bảng lịch tham chiếu: ${context.calendarReference}`);
     if (context.todayShift) {

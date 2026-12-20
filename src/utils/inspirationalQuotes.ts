@@ -52,12 +52,24 @@ export function extractShortUserName(displayName?: string | null): string {
   return parts[parts.length - 1] || '';
 }
 
+export function resolveEffectiveSalutation(
+  preferredName?: string | null,
+  fallbackDisplayName?: string | null
+): string {
+  const custom = (preferredName || '').trim().slice(0, 40);
+  if (custom) return custom;
+  return extractShortUserName(fallbackDisplayName);
+}
+
 export function getTimeBasedGreeting(
   now: Date = new Date(),
-  displayName?: string | null
+  displayName?: string | null,
+  exactName = false
 ): TimeGreeting {
   const hour = now.getHours();
-  const shortName = extractShortUserName(displayName);
+  const shortName = exactName
+    ? (displayName || '').trim().slice(0, 40)
+    : extractShortUserName(displayName);
   const nameSuffix = shortName ? `, ${shortName}` : '';
   const seed = getDaySeed(now);
 

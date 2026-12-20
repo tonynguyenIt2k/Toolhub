@@ -46,6 +46,7 @@ import {
   isTaskScheduledForToday,
   normalizeTaskDueDate
 } from '../utils/taskReminderHelpers';
+import { resolveEffectiveSalutation } from '../utils/inspirationalQuotes';
 
 function isNativeWebViewOrigin(): boolean {
   if (Capacitor.isNativePlatform()) return true;
@@ -90,7 +91,8 @@ interface AssistantActionPayload {
     | 'add_quick_note'
     | 'update_quick_note'
     | 'delete_quick_note'
-    | 'change_weather_city';
+    | 'change_weather_city'
+    | 'set_preferred_name';
   payload: Record<string, any>;
   summary: string;
 }
@@ -106,6 +108,8 @@ interface AssistantMessage {
 
 interface MiniAssistantWidgetProps {
   userDisplayName?: string | null;
+  preferredName?: string;
+  onSavePreferredName?: (name: string) => void;
   weather?: WeatherSnapshot | null;
   tasks: TaskItem[];
   schedules: ScheduleEntry[];
@@ -311,6 +315,8 @@ function normalizeVietnameseForMatch(s: string): string {
 
 export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   userDisplayName,
+  preferredName = '',
+  onSavePreferredName,
   weather,
   tasks,
   schedules,
@@ -369,12 +375,10 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
     (rawPrompt: string, opts?: { forceSpeak?: boolean }) => Promise<void>
   >(async () => {});
 
-  const shortName = useMemo(() => {
-    const cleaned = (userDisplayName || '').trim();
-    if (!cleaned) return '';
-    const parts = cleaned.split(/\s+/);
-    return parts[parts.length - 1] || cleaned;
-  }, [userDisplayName]);
+  const shortName = useMemo(
+    () => resolveEffectiveSalutation(preferredName, userDisplayName),
+    [preferredName, userDisplayName]
+  );
 
   const supportsMediaRecorder = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -1218,6 +1222,18 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
                 executedSummaries.push(`Đã chuyển thời tiết sang ${results[0].name}`);
               }
             }
+            break;
+          }
+
+          case 'set_preferred_name': {
+            if (!onSavePreferredName) break;
+            const nextName = String(p.preferredName ?? '').trim().slice(0, 40);
+            onSavePreferredName(nextName);
+            executedSummaries.push(
+              nextName
+                ? `Đã đổi tên xưng hô thành "${nextName}"`
+                : 'Đã đặt lại tên xưng hô mặc định'
+            );
             break;
           }
         }

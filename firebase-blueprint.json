@@ -473,6 +473,32 @@
         "color",
         "isPinned"
       ]
+    },
+    "userPreference": {
+      "title": "UserPreference",
+      "description": "Personal user preferences such as preferred salutation/addressing name synced across devices",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "preferredName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Custom salutation or display name used in daily greetings, voice alerts, and Mini Assistant"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "preferredName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -503,6 +529,10 @@
     "/quickNotes/{noteId}": {
       "schema": "quickNote",
       "description": "Collection of user quick notes, strictly private to their owner"
+    },
+    "/userPreferences/{prefUserId}": {
+      "schema": "userPreference",
+      "description": "Private user preference document keyed by owner UID storing preferred salutation name"
     }
   }
 }
