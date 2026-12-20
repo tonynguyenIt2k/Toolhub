@@ -1166,28 +1166,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
                 <button
                   type="button"
                   onClick={() =>
                     setNewTaskPriority((prev) => (prev === 'high' ? 'medium' : 'high'))
                   }
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] text-[11px] font-medium border transition-colors cursor-pointer ${
+                  title={newTaskPriority === 'high' ? 'Đang chọn ưu tiên gấp' : 'Đang chọn mức thường'}
+                  className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[9px] text-[12px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     newTaskPriority === 'high'
-                      ? 'bg-delete-red/10 text-delete-red border-delete-red/30'
+                      ? 'bg-delete-red/12 text-delete-red border-delete-red/35'
                       : 'bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">
                     flag
                   </span>
-                  <span>{newTaskPriority === 'high' ? 'Ưu tiên gấp' : 'Mức thường'}</span>
+                  <span>{newTaskPriority === 'high' ? 'Gấp' : 'Thường'}</span>
                 </button>
 
-                <div className="inline-flex items-center bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[8px] px-2 py-0.5">
+                <div className="inline-flex items-center gap-1.5 h-8 flex-1 min-w-[92px] sm:flex-none sm:w-[136px] bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant rounded-[9px] px-2.5 focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors">
                   <span
-                    className="material-symbols-outlined text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1"
+                    className="material-symbols-outlined text-[15px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0"
                     aria-hidden="true"
                   >
                     schedule
@@ -1197,30 +1198,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     maxLength={40}
                     value={newTaskDueTime}
                     onChange={(e) => setNewTaskDueTime(e.target.value)}
-                    placeholder="Giờ nhắc (15h)"
+                    placeholder="Giờ (15h)"
                     aria-label="Giờ nhắc thực hiện (nhắc trước 2 phút)"
-                    className="w-[96px] sm:w-[112px] bg-transparent border-0 p-0 text-[11px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none"
+                    className="w-full min-w-0 bg-transparent border-0 p-0 text-[12px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:outline-none"
                   />
                 </div>
 
                 <label
                   title="Chọn ngày hiện việc (đến ngày mới hiện, hết ngày tự xoá)"
-                  className={`inline-flex items-center gap-1 rounded-[8px] border px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
+                  className={`relative inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-[9px] border text-[12px] font-medium whitespace-nowrap shrink-0 overflow-hidden transition-colors cursor-pointer ${
                     newTaskDueDate > effectiveDateKey
                       ? 'bg-[#E8F1FF] dark:bg-[#1B2E4E] text-[#0B57D0] dark:text-[#8EC0FF] border-[#C7DDFC] dark:border-[#2C4978] font-semibold'
-                      : 'bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant'
+                      : 'bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant dark:border-dark-outline-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
                     calendar_today
                   </span>
+                  <span>{formatTaskDateLabel(newTaskDueDate, effectiveDateKey)}</span>
                   <input
                     type="date"
                     min={effectiveDateKey}
                     value={newTaskDueDate}
                     onChange={(e) => setNewTaskDueDate(e.target.value || effectiveDateKey)}
+                    onClick={(e) => {
+                      try {
+                        (e.currentTarget as HTMLInputElement).showPicker?.();
+                      } catch {
+                        // ignore on browsers without showPicker
+                      }
+                    }}
                     aria-label="Ngày hiện công việc"
-                    className="w-[104px] bg-transparent border-0 p-0 text-[11px] font-medium focus:outline-none cursor-pointer"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                   />
                 </label>
               </div>
@@ -1234,7 +1243,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onHaptic();
                     onClearCompletedTasks();
                   }}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[8px] border border-delete-red/25 bg-delete-red/8 hover:bg-delete-red/14 text-delete-red text-[11.5px] font-semibold active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-[9px] border border-delete-red/25 bg-delete-red/8 hover:bg-delete-red/14 text-delete-red text-[11.5px] font-semibold active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                     delete_outline
