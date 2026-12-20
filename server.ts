@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
@@ -9,6 +10,18 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+});
+
+// Audio transcription requires v1beta
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+});
 
 interface ChatHistoryTurn {
   role: 'user' | 'assistant';
@@ -47,6 +60,7 @@ function buildSystemInstruction(context?: WorkspaceContextPayload): string {
     'Phong cách trả lời:',
     '- Luôn dùng tiếng Việt tự nhiên, ấm áp, xưng "mình" và gọi người dùng bằng tên (nếu có) hoặc "bạn".',
     '- Trả lời ngắn gọn, rõ ý, dễ đọc trên điện thoại (ưu tiên 2–5 câu ngắn hoặc gạch đầu dòng súc tích, không viết lan man).',
+    '- TUYỆT ĐỐI KHÔNG dùng ký tự định dạng Markdown như **, *, __, ### hay dấu nháy ngược; chỉ viết văn bản thuần tự nhiên, nếu cần liệt kê thì dùng dấu gạch ngang "-".',
     '- Khi hỏi về thời tiết hoặc trang phục: nêu rõ nhiệt độ thực tế từ ngữ cảnh, nhắc mặc áo ấm nếu lạnh, mang ô hoặc áo mưa nếu đang mưa / khả năng mưa cao, chống nắng uống nước nếu nắng nóng.',
     '- Khi hỏi về lịch làm, việc cần làm, lịch học, sự kiện hay báo cáo: dựa chính xác vào dữ liệu hiện tại bên dưới; nếu không có dữ liệu thì nói thẳng là chưa thấy lịch/việc đó.',
     '- Khi nhờ soạn tin nhắn gửi khách (bảo hành, báo giá, hẹn nhận máy...): viết sẵn mẫu lịch sự, ngắn gọn để sao chép gửi ngay.'
@@ -114,6 +128,17 @@ function buildSystemInstruction(context?: WorkspaceContextPayload): string {
   return lines.join('\n');
 }
 
+function cleanPlainReply(text: string): string {
+  return text
+    .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
+    .replace(/__([\s\S]*?)__/g, '$1')
+    .replace(/(^|\n)\s*\*\s+/g, '$1- ')
+    .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*{2,}/g, '')
+    .trim();
+}
+
 function extractInteractionText(interaction: any): string {
   if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
     return interaction.output_text.trim();
@@ -136,10 +161,69 @@ function extractInteractionText(interaction: any): string {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.post('/api/assistant/transcribe', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(503).json({
+          error: 'Chưa cấu hình khóa API cho nhận diện giọng nói trên máy chủ.'
+        });
+      }
+
+      const audioBase64 =
+        typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
+      const rawMime =
+        typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : 'audio/webm';
+      const cleanMime = rawMime.split(';')[0].trim() || 'audio/webm';
+
+      if (!audioBase64) {
+        return res.status(400).json({ error: 'Không có dữ liệu âm thanh để nhận diện.' });
+      }
+      if (audioBase64.length > 7_500_000) {
+        return res.status(413).json({ error: 'Đoạn ghi âm quá dài, vui lòng nói ngắn hơn.' });
+      }
+
+      const interaction = await audioAi.interactions.create({
+        model: 'gemini-3.5-transcribe',
+        input: [
+          {
+            type: 'audio',
+            data: audioBase64,
+            mime_type: cleanMime as any
+          },
+          {
+            type: 'text',
+            text: 'Chép chính xác lời nói tiếng Việt trong đoạn ghi âm này thành văn bản thuần. Chỉ trả về nội dung người nói, không thêm lời mở đầu hay giải thích.'
+          }
+        ],
+        store: false
+      });
+
+      const transcript = extractInteractionText(interaction);
+      if (!transcript) {
+        return res.status(422).json({
+          error: 'Không nghe rõ giọng nói, bạn thử nói gần mic hơn nhé.'
+        });
+      }
+
+      return res.json({ text: transcript });
+    } catch (err: any) {
+      const status = Number(err?.status || err?.statusCode || 500);
+      console.error('[MiniAssistant] Audio transcription failed:', err?.message || err);
+      if (status === 429) {
+        return res.status(429).json({
+          error: 'Dịch vụ nhận diện giọng nói đang bận, bạn thử lại sau vài giây nhé.'
+        });
+      }
+      return res.status(500).json({
+        error: 'Không thể chuyển giọng nói thành văn bản lúc này.'
+      });
+    }
   });
 
   app.post('/api/assistant/chat', async (req, res) => {
@@ -198,11 +282,6 @@ async function startServer() {
         }
       ];
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
-      });
-
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
         input: inputSteps,
@@ -211,7 +290,8 @@ async function startServer() {
         store: false
       });
 
-      const reply = extractInteractionText(interaction);
+      const rawReply = extractInteractionText(interaction);
+      const reply = cleanPlainReply(rawReply);
       if (!reply) {
         return res.status(502).json({
           error: 'Trợ lý chưa tạo được câu trả lời, bạn thử hỏi lại nhé.'
@@ -239,12 +319,69 @@ async function startServer() {
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false
+      },
       appType: 'spa'
     });
+
+    // Serve a clean no-WebSocket Vite client shim since HMR is disabled in preview
+    app.get('/@vite/client', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(`
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {}
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (!url || (!url.startsWith('.') && !url.startsWith('/'))) return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.local');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + hash;
+}
+export class ErrorOverlay extends HTMLElement {}
+`);
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -254,7 +391,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ToolHub server listening on http://0.0.0.0:${PORT}`);
   });
 }

@@ -58,6 +58,46 @@ const WEEKDAYS_VI = [
   'Thứ 7'
 ];
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Không đọc được dữ liệu ghi âm'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function pickSupportedAudioMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus'
+  ];
+  for (const mime of candidates) {
+    if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(mime)) {
+      return mime;
+    }
+  }
+  return '';
+}
+
+function cleanPlainText(raw: string): string {
+  return raw
+    .replace(/\*\*([\s\S]*?)\*\*/g, '$1')
+    .replace(/__([\s\S]*?)__/g, '$1')
+    .replace(/(^|\n)\s*\*\s+/g, '$1• ')
+    .replace(/(^|\n)\s*#{1,6}\s+/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*{2,}/g, '')
+    .trim();
+}
+
 export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   userDisplayName,
   weather,
@@ -74,13 +114,35 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [autoSpeakReply, setAutoSpeakReply] = useState(false);
+  const [autoSpeakReply, setAutoSpeakReply] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_assistant_auto_speak_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
-  const [isListeningVoice, setIsListeningVoice] = useState(false);
+
+  // Voice recording & transcription state
+  const [voiceMode, setVoiceMode] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const vadTimerRef = useRef<number | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const cancelRecordingRef = useRef<boolean>(false);
+  const noSpeechTimeoutRef = useRef<boolean>(false);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const sendMessageRef = useRef<
+    (rawPrompt: string, opts?: { forceSpeak?: boolean }) => Promise<void>
+  >(async () => {});
 
   const shortName = useMemo(() => {
     const cleaned = (userDisplayName || '').trim();
@@ -89,10 +151,55 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
     return parts[parts.length - 1] || cleaned;
   }, [userDisplayName]);
 
-  const supportsVoiceInput = useMemo(() => {
+  const supportsMediaRecorder = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      typeof navigator.mediaDevices?.getUserMedia === 'function' &&
+      typeof MediaRecorder !== 'undefined'
+    );
+  }, []);
+
+  const supportsSpeechRecognition = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
   }, []);
+
+  const supportsVoiceInput = supportsMediaRecorder || supportsSpeechRecognition;
+
+  const showVoiceFeedback = (msg: string) => {
+    setVoiceFeedback(msg);
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setVoiceFeedback(null);
+    }, 4500);
+  };
+
+  const cleanupMediaStream = () => {
+    if (vadTimerRef.current) {
+      window.clearInterval(vadTimerRef.current);
+      vadTimerRef.current = null;
+    }
+    if (audioContextRef.current) {
+      try {
+        void audioContextRef.current.close();
+      } catch {
+        // ignore
+      }
+      audioContextRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore
+        }
+      });
+      mediaStreamRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (isOpen && listRef.current) {
@@ -109,6 +216,23 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    if (voiceMode !== 'recording') {
+      setRecordingSeconds(0);
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      setRecordingSeconds((prev) => {
+        const next = prev + 1;
+        if (next >= 30 && mediaRecorderRef.current?.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [voiceMode]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
         setIsOpen(false);
@@ -117,6 +241,15 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen]);
+
+  useEffect(() => {
+    return () => {
+      cleanupMediaStream();
+      if (feedbackTimerRef.current) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   const buildWorkspaceContext = () => {
     const now = new Date();
@@ -202,7 +335,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       return;
     }
     setSpeakingMsgId(msgId);
-    void speakVietnameseWelcome(text, {
+    void speakVietnameseWelcome(cleanPlainText(text), {
       onStart: () => setSpeakingMsgId(msgId),
       onEnd: () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur))
     }).then((status) => {
@@ -212,7 +345,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
     });
   };
 
-  const sendMessage = async (rawPrompt: string) => {
+  const sendMessage = async (rawPrompt: string, opts?: { forceSpeak?: boolean }) => {
     const text = rawPrompt.trim();
     if (!text || isSending) return;
     onHaptic();
@@ -256,12 +389,12 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       const replyMsg: AssistantMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
-        text: data.reply.trim(),
+        text: cleanPlainText(data.reply),
         timestamp: Date.now()
       };
       setMessages((prev) => [...prev, replyMsg]);
 
-      if (autoSpeakReply) {
+      if (autoSpeakReply || opts?.forceSpeak) {
         speakMessage(replyMsg.id, replyMsg.text);
       }
     } catch (err: any) {
@@ -278,23 +411,15 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
     }
   };
 
-  const handleToggleVoiceInput = () => {
-    if (!supportsVoiceInput) return;
-    onHaptic();
+  sendMessageRef.current = sendMessage;
 
-    if (isListeningVoice) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setIsListeningVoice(false);
-      return;
-    }
-
+  const startWebSpeechFallback = () => {
     const SpeechRecognitionCtor =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognitionCtor) return;
+    if (!SpeechRecognitionCtor) {
+      showVoiceFeedback('Trình duyệt không hỗ trợ thu âm giọng nói.');
+      return;
+    }
 
     try {
       const recognition = new SpeechRecognitionCtor();
@@ -302,28 +427,268 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
 
-      recognition.onstart = () => setIsListeningVoice(true);
-      recognition.onend = () => setIsListeningVoice(false);
-      recognition.onerror = () => setIsListeningVoice(false);
+      recognition.onstart = () => {
+        setVoiceFeedback(null);
+        setVoiceMode('recording');
+      };
+      recognition.onend = () => {
+        setVoiceMode('idle');
+      };
+      recognition.onerror = (ev: any) => {
+        setVoiceMode('idle');
+        const code = ev?.error || '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          showVoiceFeedback('Hãy cấp quyền Micro cho trình duyệt rồi thử lại.');
+        } else if (code === 'no-speech') {
+          showVoiceFeedback('Chưa nghe thấy giọng nói, bạn thử nói lại nhé.');
+        } else if (code !== 'aborted') {
+          showVoiceFeedback('Không thể nhận diện giọng nói lúc này.');
+        }
+      };
       recognition.onresult = (event: any) => {
         const transcript = event?.results?.[0]?.[0]?.transcript;
         if (typeof transcript === 'string' && transcript.trim()) {
-          setInputText((prev) => (prev ? `${prev} ${transcript.trim()}` : transcript.trim()));
-          inputRef.current?.focus();
+          const spoken = transcript.trim();
+          setVoiceMode('idle');
+          void sendMessageRef.current(spoken, { forceSpeak: true });
         }
       };
 
       recognitionRef.current = recognition;
       recognition.start();
     } catch {
-      setIsListeningVoice(false);
+      setVoiceMode('idle');
+      showVoiceFeedback('Không thể khởi động Micro trên trình duyệt này.');
     }
+  };
+
+  const cancelVoiceRecording = () => {
+    onHaptic();
+    cancelRecordingRef.current = true;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    cleanupMediaStream();
+    setVoiceMode('idle');
+  };
+
+  const handleToggleVoiceInput = async () => {
+    if (!supportsVoiceInput || voiceMode === 'transcribing') return;
+    onHaptic();
+    setVoiceFeedback(null);
+
+    // Stop active recording -> triggers onstop transcription
+    if (voiceMode === 'recording') {
+      cancelRecordingRef.current = false;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          cleanupMediaStream();
+          setVoiceMode('idle');
+        }
+        return;
+      }
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        setVoiceMode('idle');
+      }
+      return;
+    }
+
+    // Stop any currently playing assistant speech before listening & unlock TTS on gesture
+    setSpeakingMsgId(null);
+    void stopVietnameseAlert();
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // ignore
+    }
+
+    // Primary path: MediaRecorder + auto-silence stop -> Gemini 3.5 Transcribe -> auto-send & auto-speak
+    if (supportsMediaRecorder) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        audioChunksRef.current = [];
+        cancelRecordingRef.current = false;
+        noSpeechTimeoutRef.current = false;
+
+        const mimeType = pickSupportedAudioMimeType();
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            audioChunksRef.current.push(ev.data);
+          }
+        };
+
+        recorder.onstop = async () => {
+          const finalMime = recorder.mimeType || mimeType || 'audio/webm';
+          cleanupMediaStream();
+          mediaRecorderRef.current = null;
+
+          if (cancelRecordingRef.current) {
+            setVoiceMode('idle');
+            return;
+          }
+
+          if (noSpeechTimeoutRef.current) {
+            setVoiceMode('idle');
+            showVoiceFeedback('Chưa nghe thấy bạn nói, thử nhấn micro và nói lại nhé.');
+            return;
+          }
+
+          const audioBlob = new Blob(audioChunksRef.current, { type: finalMime });
+          audioChunksRef.current = [];
+
+          if (audioBlob.size < 600) {
+            setVoiceMode('idle');
+            showVoiceFeedback('Đoạn nói quá ngắn, bạn nhấn mic rồi nói rõ hơn nhé.');
+            return;
+          }
+
+          setVoiceMode('transcribing');
+          try {
+            const audioBase64 = await blobToBase64(audioBlob);
+            const res = await fetch('/api/assistant/transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audioBase64,
+                mimeType: finalMime
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || typeof data?.text !== 'string' || !data.text.trim()) {
+              throw new Error(
+                typeof data?.error === 'string' && data.error.trim()
+                  ? data.error
+                  : 'Không nghe rõ giọng nói, bạn thử nói lại nhé.'
+              );
+            }
+            const recognized = data.text.trim();
+            setVoiceMode('idle');
+            // Automatically submit ("tự nhấn enter") and let assistant speak back
+            void sendMessageRef.current(recognized, { forceSpeak: true });
+            return;
+          } catch (err: any) {
+            showVoiceFeedback(err?.message || 'Không thể chuyển giọng nói thành chữ.');
+          } finally {
+            setVoiceMode('idle');
+          }
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start(250);
+        setVoiceMode('recording');
+
+        // Start lightweight silence detection so finishing a sentence auto-submits hands-free
+        try {
+          const AudioCtxCtor =
+            window.AudioContext || (window as any).webkitAudioContext;
+          if (AudioCtxCtor) {
+            const audioCtx: AudioContext = new AudioCtxCtor();
+            audioContextRef.current = audioCtx;
+            const source = audioCtx.createMediaStreamSource(stream);
+            const analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 1024;
+            source.connect(analyser);
+
+            const samples = new Uint8Array(analyser.fftSize);
+            const startedAt = Date.now();
+            let hasDetectedSpeech = false;
+            let speechFrames = 0;
+            let lastSpeechAt = startedAt;
+
+            vadTimerRef.current = window.setInterval(() => {
+              if (recorder.state !== 'recording') return;
+              analyser.getByteTimeDomainData(samples);
+              let sumSq = 0;
+              for (let i = 0; i < samples.length; i++) {
+                const v = (samples[i] - 128) / 128;
+                sumSq += v * v;
+              }
+              const rms = Math.sqrt(sumSq / samples.length);
+              const nowMs = Date.now();
+
+              if (rms > 0.022) {
+                speechFrames += 1;
+                if (speechFrames >= 2) {
+                  hasDetectedSpeech = true;
+                }
+                lastSpeechAt = nowMs;
+              }
+
+              // Auto-stop ~1.45s after the user finishes speaking
+              if (hasDetectedSpeech && nowMs - lastSpeechAt >= 1450) {
+                if (recorder.state === 'recording') {
+                  recorder.stop();
+                }
+              } else if (!hasDetectedSpeech && nowMs - startedAt >= 7500) {
+                noSpeechTimeoutRef.current = true;
+                if (recorder.state === 'recording') {
+                  recorder.stop();
+                }
+              }
+            }, 100);
+          }
+        } catch {
+          // If AudioContext fails, manual tap-to-stop still works cleanly
+        }
+
+        return;
+      } catch (err: any) {
+        cleanupMediaStream();
+        const errName = err?.name || '';
+        if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+          showVoiceFeedback('Hãy bật quyền Micro cho trang này trong cài đặt trình duyệt.');
+          return;
+        }
+        if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+          showVoiceFeedback('Không tìm thấy Micro trên thiết bị.');
+          return;
+        }
+        // Try Web Speech fallback if MediaRecorder fails for another reason
+        if (supportsSpeechRecognition) {
+          startWebSpeechFallback();
+          return;
+        }
+        showVoiceFeedback('Không thể mở Micro lúc này. Bạn thử lại nhé.');
+        return;
+      }
+    }
+
+    // Secondary fallback if MediaRecorder is unavailable
+    startWebSpeechFallback();
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void sendMessage(inputText);
   };
+
+  const formattedRecordingTime = `0:${String(recordingSeconds).padStart(2, '0')}`;
 
   return (
     <>
@@ -337,7 +702,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           }}
           aria-label="Mở Trợ lý mini"
           title="Trợ lý mini"
-          className="soft-glass-dock fixed bottom-[92px] right-4 md:bottom-6 md:right-6 z-40 h-12 px-3.5 md:px-4 rounded-full inline-flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface hover:scale-[1.03] active:scale-[0.96] transition-transform cursor-pointer"
+          className="soft-glass-dock fixed bottom-[92px] right-4 md:bottom-6 md:right-6 z-40 h-12 px-3.5 md:px-4 rounded-full inline-flex items-center gap-2 text-light-on-surface dark:text-dark-on-surface hover:scale-[1.03] active:scale-[0.96] transition-transform cursor-pointer touch-manipulation"
         >
           <span className="w-7 h-7 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary inline-flex items-center justify-center shrink-0 shadow-sm">
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
@@ -360,7 +725,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         <section
           role="dialog"
           aria-label="Trợ lý mini ToolHub"
-          className="soft-glass-modal fixed bottom-[90px] right-3 left-3 sm:left-auto sm:right-5 md:bottom-6 md:right-6 z-50 sm:w-[400px] max-h-[min(74vh,560px)] rounded-[24px] flex flex-col overflow-hidden"
+          className="soft-glass-modal fixed bottom-[96px] right-3 left-3 sm:left-auto sm:right-5 md:bottom-6 md:right-6 z-50 sm:w-[400px] max-h-[min(72vh,560px)] rounded-[24px] flex flex-col overflow-hidden"
         >
           {/* Header */}
           <div className="px-4 py-3 border-b border-light-outline-variant/70 dark:border-dark-outline-variant/70 flex items-center justify-between gap-2 shrink-0">
@@ -389,6 +754,11 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
                   onHaptic();
                   setAutoSpeakReply((prev) => {
                     const next = !prev;
+                    try {
+                      localStorage.setItem('toolhub_assistant_auto_speak_v1', String(next));
+                    } catch {
+                      // ignore
+                    }
                     if (!next) void stopVietnameseAlert();
                     return next;
                   });
@@ -445,7 +815,7 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           {/* Chat Messages Area */}
           <div
             ref={listRef}
-            className="flex-1 overflow-y-auto soft-glass-scroll px-3.5 py-3 flex flex-col gap-2.5 min-h-[220px]"
+            className="flex-1 overflow-y-auto soft-glass-scroll px-3.5 py-3 flex flex-col gap-2.5 min-h-[210px]"
           >
             {messages.length === 0 ? (
               <div className="flex flex-col gap-3">
@@ -552,6 +922,48 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
             )}
           </div>
 
+          {/* Live Voice Status / Error Strip */}
+          {(voiceMode !== 'idle' || voiceFeedback) && (
+            <div className="px-3 py-1.5 border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center justify-between gap-2 text-[12px] shrink-0 bg-light-surface/70 dark:bg-dark-surface/70">
+              {voiceMode === 'recording' ? (
+                <>
+                  <div className="flex items-center gap-2 text-delete-red font-medium min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-delete-red animate-pulse shrink-0" />
+                    <span className="truncate tabular-nums">
+                      Đang nghe {formattedRecordingTime} · Dừng nói sẽ tự gửi
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={cancelVoiceRecording}
+                    className="text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface px-1.5 py-0.5 rounded cursor-pointer shrink-0"
+                  >
+                    Hủy
+                  </button>
+                </>
+              ) : voiceMode === 'transcribing' ? (
+                <div className="flex items-center gap-1.5 text-light-primary dark:text-dark-primary font-medium">
+                  <span className="material-symbols-outlined text-[15px] animate-spin" aria-hidden="true">
+                    progress_activity
+                  </span>
+                  <span>Đang nhận diện và tự gửi...</span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 w-full text-amber-800 dark:text-amber-200">
+                  <span className="leading-snug">{voiceFeedback}</span>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceFeedback(null)}
+                    aria-label="Đóng thông báo"
+                    className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">close</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Input Composer */}
           <form
             onSubmit={handleSubmit}
@@ -560,17 +972,37 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
             {supportsVoiceInput && (
               <button
                 type="button"
-                onClick={handleToggleVoiceInput}
-                title={isListeningVoice ? 'Dừng nghe giọng nói' : 'Nói bằng giọng tiếng Việt'}
-                aria-label={isListeningVoice ? 'Dừng nghe giọng nói' : 'Nhập bằng giọng nói'}
-                className={`w-9 h-9 rounded-[12px] inline-flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-                  isListeningVoice
-                    ? 'bg-delete-red text-white animate-pulse'
-                    : 'bg-light-surface-variant/80 dark:bg-dark-surface-variant/80 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary'
+                onClick={() => void handleToggleVoiceInput()}
+                disabled={voiceMode === 'transcribing' || isSending}
+                title={
+                  voiceMode === 'recording'
+                    ? 'Dừng ghi âm và chuyển thành chữ'
+                    : 'Nhấn để nói tiếng Việt'
+                }
+                aria-label={
+                  voiceMode === 'recording'
+                    ? 'Dừng ghi âm và chuyển thành chữ'
+                    : 'Nhập bằng giọng nói'
+                }
+                className={`w-10 h-10 rounded-[12px] inline-flex items-center justify-center shrink-0 transition-all cursor-pointer touch-manipulation active:scale-[0.94] disabled:opacity-50 ${
+                  voiceMode === 'recording'
+                    ? 'bg-delete-red text-white shadow-sm'
+                    : voiceMode === 'transcribing'
+                      ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-primary dark:text-dark-primary'
+                      : 'bg-light-surface-variant/85 dark:bg-dark-surface-variant/85 text-light-on-surface dark:text-dark-on-surface hover:text-light-primary dark:hover:text-dark-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  {isListeningVoice ? 'mic_off' : 'mic'}
+                <span
+                  className={`material-symbols-outlined text-[19px] ${
+                    voiceMode === 'transcribing' ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                >
+                  {voiceMode === 'recording'
+                    ? 'stop'
+                    : voiceMode === 'transcribing'
+                      ? 'progress_activity'
+                      : 'mic'}
                 </span>
               </button>
             )}
@@ -580,16 +1012,22 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder={isListeningVoice ? 'Đang nghe bạn nói...' : 'Hỏi trợ lý mini...'}
-              disabled={isSending}
+              placeholder={
+                voiceMode === 'recording'
+                  ? 'Đang nghe bạn nói...'
+                  : voiceMode === 'transcribing'
+                    ? 'Đang nhận diện giọng nói...'
+                    : 'Hỏi trợ lý mini...'
+              }
+              disabled={isSending || voiceMode === 'transcribing'}
               className="flex-1 min-w-0 bg-light-background/85 dark:bg-dark-background/85 border border-light-outline-variant dark:border-dark-outline-variant rounded-[12px] px-3 py-2 text-[13px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:border-light-primary dark:focus:border-dark-primary focus:outline-none"
             />
 
             <button
               type="submit"
-              disabled={!inputText.trim() || isSending}
+              disabled={!inputText.trim() || isSending || voiceMode !== 'idle'}
               aria-label="Gửi tin nhắn"
-              className="w-9 h-9 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary inline-flex items-center justify-center shrink-0 disabled:opacity-45 hover:opacity-95 active:scale-[0.95] transition-all cursor-pointer"
+              className="w-10 h-10 rounded-[12px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary inline-flex items-center justify-center shrink-0 disabled:opacity-45 hover:opacity-95 active:scale-[0.95] transition-all cursor-pointer touch-manipulation"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 send
