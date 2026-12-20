@@ -757,7 +757,9 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
           typeof data?.error === 'string' && data.error.trim()
             ? data.error
             : !contentType.includes('application/json')
-            ? 'Máy chủ Trợ lý AI chưa được cập nhật bản mới (chưa có /api/assistant/chat). Hãy deploy lại bản web mới lên Vercel kèm biến GEMINI_API_KEY nhé.'
+            ? response.status >= 500
+              ? `Máy chủ Trợ lý AI đang gặp lỗi (mã ${response.status}). Bạn thử lại sau vài giây nhé.`
+              : 'Máy chủ Trợ lý AI chưa có tuyến /api/assistant/chat. Hãy đẩy bản mới lên Vercel kèm biến GEMINI_API_KEY.'
             : 'Không thể kết nối Trợ lý mini lúc này.'
         );
       }
@@ -971,7 +973,9 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
                 typeof data?.error === 'string' && data.error.trim()
                   ? data.error
                   : !contentType.includes('application/json')
-                  ? 'Máy chủ chưa có API nhận diện giọng nói. Hãy deploy lại bản web mới lên Vercel kèm GEMINI_API_KEY.'
+                  ? res.status >= 500
+                    ? `Máy chủ nhận diện giọng nói gặp lỗi (mã ${res.status}). Bạn thử lại sau nhé.`
+                    : 'Máy chủ chưa có API nhận diện giọng nói. Hãy deploy lại bản web mới lên Vercel.'
                   : 'Không nghe rõ giọng nói, bạn thử nói lại nhé.'
               );
             }

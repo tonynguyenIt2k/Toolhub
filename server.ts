@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   applyAssistantCors,
-  processAssistantChat,
-  processAssistantTranscribe
-} from './api/_assistantCore';
+  processAssistantChat
+} from './api/assistant/chat.js';
+import { processAssistantTranscribe } from './api/assistant/transcribe.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
