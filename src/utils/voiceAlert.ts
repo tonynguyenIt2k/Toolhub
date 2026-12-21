@@ -34,6 +34,11 @@ export interface ScheduledAndroidLockScreenAlarm {
 
 interface VoiceAlertNativePlugin {
   speak(options: { text: string }): Promise<void>;
+  playAudioBase64(options: {
+    base64: string;
+    mimeType?: string;
+  }): Promise<{ played?: boolean; durationMs?: number }>;
+  playNotificationTone(): Promise<void>;
   stop(): Promise<void>;
   showLockScreenNotification(options: {
     id: number;
@@ -59,17 +64,25 @@ interface VoiceAlertNativePlugin {
   cancelVoiceAlerts(options: { ids: number[] }): Promise<void>;
 }
 
+interface CachedTtsClip {
+  base64: string;
+  mimeType: string;
+  blobUrl: string;
+}
+
 const VoiceAlert = registerPlugin<VoiceAlertNativePlugin>('VoiceAlert');
 
 const SCHEDULED_VOICE_IDS_KEY = 'toolhub_scheduled_voice_ids_v1';
 const MAX_TTS_CACHE_ITEMS = 32;
-const CLOUD_TTS_TIMEOUT_MS = 12000;
+const CLOUD_TTS_TIMEOUT_MS = 4500;
+const CLOUD_TTS_COOLDOWN_MS = 60000;
 
 let activeCloudAudio: HTMLAudioElement | null = null;
 let activeCloudOnEnd: (() => void) | null = null;
 let activeTtsAbortController: AbortController | null = null;
+let cloudTtsCooldownUntil = 0;
 let playbackToken = 0;
-const ttsBlobUrlCache = new Map<string, string>();
+const ttsClipCache = new Map<string, CachedTtsClip>();
 
 function getTtsApiUrl(): string {
   const explicitEnv =
@@ -220,46 +233,51 @@ function base64ToBlobUrl(base64: string, mimeType: string): string {
   return URL.createObjectURL(blob);
 }
 
-function cacheTtsBlobUrl(key: string, url: string): void {
-  if (ttsBlobUrlCache.size >= MAX_TTS_CACHE_ITEMS) {
-    const oldestKey = ttsBlobUrlCache.keys().next().value;
+function cacheTtsClip(key: string, clip: CachedTtsClip): void {
+  if (ttsClipCache.size >= MAX_TTS_CACHE_ITEMS) {
+    const oldestKey = ttsClipCache.keys().next().value;
     if (oldestKey) {
-      const oldUrl = ttsBlobUrlCache.get(oldestKey);
-      ttsBlobUrlCache.delete(oldestKey);
-      if (oldUrl) {
+      const oldClip = ttsClipCache.get(oldestKey);
+      ttsClipCache.delete(oldestKey);
+      if (oldClip?.blobUrl) {
         try {
-          URL.revokeObjectURL(oldUrl);
+          URL.revokeObjectURL(oldClip.blobUrl);
         } catch {
           // ignore
         }
       }
     }
   }
-  ttsBlobUrlCache.set(key, url);
+  ttsClipCache.set(key, clip);
 }
 
 /**
  * Primary neural Vietnamese voice via `/api/assistant/tts` (consistent natural voice across
- * Android APK, Android Web, iOS, macOS, and Desktop) with in-memory WAV blob caching.
+ * Android APK, Android Web, iOS, macOS, and Desktop) with in-memory caching, fast timeout,
+ * circuit-breaker cooldown, and native Android MediaPlayer playback (immune to autoplay blocks).
  */
 async function playCloudVietnameseTts(
   text: string,
   myToken: number,
-  options?: { onStart?: () => void; onEnd?: () => void }
+  options?: { onStart?: () => void; onEnd?: () => void; timeoutMs?: number }
 ): Promise<'spoken' | 'blocked' | 'unsupported'> {
-  if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+  if (typeof window === 'undefined') {
     return 'unsupported';
   }
 
   const cacheKey = text.slice(0, 700);
-  let audioUrl = ttsBlobUrlCache.get(cacheKey);
+  let clip = ttsClipCache.get(cacheKey);
 
-  if (!audioUrl) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+  if (!clip) {
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      Date.now() < cloudTtsCooldownUntil
+    ) {
       return 'unsupported';
     }
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     let timeoutId: number | null = null;
+    const timeoutMs = options?.timeoutMs ?? CLOUD_TTS_TIMEOUT_MS;
     if (controller) {
       activeTtsAbortController = controller;
       timeoutId = window.setTimeout(() => {
@@ -268,7 +286,7 @@ async function playCloudVietnameseTts(
         } catch {
           // ignore
         }
-      }, CLOUD_TTS_TIMEOUT_MS);
+      }, timeoutMs);
     }
 
     try {
@@ -287,6 +305,9 @@ async function playCloudVietnameseTts(
       }
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok || !contentType.includes('application/json')) {
+        if (response.status >= 500 || response.status === 429 || response.status === 408) {
+          cloudTtsCooldownUntil = Date.now() + CLOUD_TTS_COOLDOWN_MS;
+        }
         return 'unsupported';
       }
       const data = (await response.json().catch(() => ({}))) as {
@@ -296,26 +317,67 @@ async function playCloudVietnameseTts(
       if (!data?.audioBase64) {
         return 'unsupported';
       }
-      audioUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
-      cacheTtsBlobUrl(cacheKey, audioUrl);
+      const mimeType = data.mimeType || 'audio/wav';
+      const blobUrl = base64ToBlobUrl(data.audioBase64, mimeType);
+      clip = { base64: data.audioBase64, mimeType, blobUrl };
+      cacheTtsClip(cacheKey, clip);
+      cloudTtsCooldownUntil = 0;
     } catch {
       if (timeoutId !== null) window.clearTimeout(timeoutId);
       if (activeTtsAbortController === controller) {
         activeTtsAbortController = null;
       }
+      if (myToken === playbackToken) {
+        cloudTtsCooldownUntil = Date.now() + CLOUD_TTS_COOLDOWN_MS;
+      }
       return 'unsupported';
     }
   }
 
-  if (myToken !== playbackToken) {
+  if (myToken !== playbackToken || !clip) {
     return 'unsupported';
   }
 
   stopActiveCloudAudio();
 
+  // On Android APK: play cloud WAV directly through native Android MediaPlayer
+  // (zero WebView autoplay blocks, works reliably on app launch & alerts).
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    try {
+      const res = await VoiceAlert.playAudioBase64({
+        base64: clip.base64,
+        mimeType: clip.mimeType
+      });
+      if (myToken !== playbackToken) {
+        return 'unsupported';
+      }
+      if (res?.played) {
+        options?.onStart?.();
+        if (options?.onEnd) {
+          const durationMs =
+            typeof res.durationMs === 'number' && res.durationMs > 200
+              ? res.durationMs + 250
+              : Math.min(26000, Math.max(3500, text.length * 75));
+          window.setTimeout(() => {
+            if (myToken === playbackToken) {
+              options.onEnd?.();
+            }
+          }, durationMs);
+        }
+        return 'spoken';
+      }
+    } catch {
+      // Older APK build without playAudioBase64 -> fall through to WebView Audio
+    }
+  }
+
+  if (typeof Audio === 'undefined') {
+    return 'unsupported';
+  }
+
   return new Promise<'spoken' | 'blocked' | 'unsupported'>((resolve) => {
     try {
-      const audio = new Audio(audioUrl);
+      const audio = new Audio(clip.blobUrl);
       audio.preload = 'auto';
       activeCloudAudio = audio;
       activeCloudOnEnd = options?.onEnd || null;
@@ -381,6 +443,18 @@ async function playCloudVietnameseTts(
       resolve('unsupported');
     }
   });
+}
+
+export async function playAndroidNotificationTone(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return false;
+  }
+  try {
+    await VoiceAlert.playNotificationTone();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -468,17 +542,24 @@ export async function speakVietnameseWelcome(
     return 'unsupported';
   }
 
+  const isAndroidApk =
+    Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+
   // 1. Primary: natural neural Vietnamese voice (same voice across Android, iOS, macOS, Desktop)
   const cloudStatus = await playCloudVietnameseTts(text, myToken, options);
   if (myToken !== playbackToken) {
     return 'unsupported';
   }
-  if (cloudStatus === 'spoken' || cloudStatus === 'blocked') {
-    return cloudStatus;
+  if (cloudStatus === 'spoken') {
+    return 'spoken';
+  }
+  if (cloudStatus === 'blocked' && !isAndroidApk) {
+    return 'blocked';
   }
 
-  // 2. Fallback on Android APK when offline or cloud TTS is unavailable: native Android TTS (vi-VN)
-  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+  // 2. Guaranteed fallback on Android APK when offline, timed out, or WebView autoplay-blocked:
+  //    always speak immediately via native Android TTS (vi-VN) so app alerts & welcome never stay silent.
+  if (isAndroidApk) {
     try {
       options?.onStart?.();
       await VoiceAlert.speak({ text });

@@ -7,7 +7,10 @@ function getAudioAiClient(): GoogleGenAI {
     cachedAudioAi = new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY,
       apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+      httpOptions: {
+        timeout: 10000,
+        headers: { 'User-Agent': 'aistudio-build' }
+      }
     });
   }
   return cachedAudioAi;

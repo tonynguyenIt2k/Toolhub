@@ -1,16 +1,53 @@
-/**
- * Plays a clean, soft dual-tone chime inspired by messenger/Zalo push alerts
- * using Web Audio API (zero external audio files required).
- */
-export function playNotificationChime(): void {
-  if (typeof window === 'undefined') return;
+import { Capacitor } from '@capacitor/core';
+import { playAndroidNotificationTone } from './voiceAlert';
+
+let sharedAudioCtx: AudioContext | null = null;
+let unlockRegistered = false;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
+  if (!AudioCtx) return null;
 
   try {
-    const ctx = new AudioCtx();
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (!unlockRegistered) {
+      unlockRegistered = true;
+      const unlock = () => {
+        if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+      };
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Plays a clean, soft dual-tone chime inspired by messenger/Zalo push alerts
+ * using Web Audio API plus native Android notification tone on Android APK.
+ */
+export function playNotificationChime(): void {
+  if (typeof window === 'undefined') return;
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    void playAndroidNotificationTone();
+  }
+
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+
+  try {
     const now = ctx.currentTime;
 
     const playTone = (freq: number, start: number, duration: number, peakGain: number) => {
@@ -32,10 +69,6 @@ export function playNotificationChime(): void {
     // Crisp 2-note ascending chime (C6 -> E6)
     playTone(1046.5, now, 0.16, 0.14);
     playTone(1318.5, now + 0.11, 0.24, 0.16);
-
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 600);
   } catch {
     // Autoplay may be blocked until first user gesture; fail silently
   }
@@ -46,13 +79,14 @@ export function playNotificationChime(): void {
  */
 export function playTaskReminderChime(): void {
   if (typeof window === 'undefined') return;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    void playAndroidNotificationTone();
+  }
+
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
 
   try {
-    const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
     const playTone = (freq: number, start: number, duration: number, peakGain: number) => {
@@ -75,10 +109,6 @@ export function playTaskReminderChime(): void {
     playTone(880, now, 0.14, 0.13);
     playTone(1108.73, now + 0.12, 0.14, 0.14);
     playTone(1318.51, now + 0.24, 0.26, 0.16);
-
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 800);
   } catch {
     // Autoplay may be blocked until first user gesture; fail silently
   }

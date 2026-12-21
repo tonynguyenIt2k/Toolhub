@@ -420,12 +420,16 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.util.Base64;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -435,6 +439,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -445,6 +451,8 @@ public class VoiceAlertPlugin extends Plugin {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private String pendingText = null;
+    private MediaPlayer activeMediaPlayer = null;
+    private File activeAudioFile = null;
 
     public static void setPendingNotificationKind(String kind) {
         if (kind != null && !kind.trim().isEmpty()) {
@@ -462,6 +470,29 @@ public class VoiceAlertPlugin extends Plugin {
         initTts();
     }
 
+    private synchronized void releaseMediaPlayer() {
+        if (activeMediaPlayer != null) {
+            try {
+                if (activeMediaPlayer.isPlaying()) {
+                    activeMediaPlayer.stop();
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                activeMediaPlayer.release();
+            } catch (Exception ignored) {
+            }
+            activeMediaPlayer = null;
+        }
+        if (activeAudioFile != null) {
+            try {
+                activeAudioFile.delete();
+            } catch (Exception ignored) {
+            }
+            activeAudioFile = null;
+        }
+    }
+
     private void initTts() {
         if (tts != null) return;
         Context ctx = getContext();
@@ -477,7 +508,7 @@ public class VoiceAlertPlugin extends Plugin {
                 tts.setPitch(1.02f);
                 tts.setAudioAttributes(
                         new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build()
                 );
@@ -493,10 +524,103 @@ public class VoiceAlertPlugin extends Plugin {
 
     private void speakNow(String text) {
         if (tts == null || !ttsReady || text == null || text.trim().isEmpty()) return;
+        releaseMediaPlayer();
         Bundle params = new Bundle();
-        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_NOTIFICATION);
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "toolhub_fg_" + System.currentTimeMillis());
+    }
+
+    @PluginMethod
+    public void playAudioBase64(PluginCall call) {
+        Context ctx = getContext();
+        String base64 = call.getString("base64", "");
+        if (ctx == null || base64 == null || base64.trim().isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("played", false);
+            call.resolve(ret);
+            return;
+        }
+
+        try {
+            pendingText = null;
+            if (tts != null && ttsReady) {
+                try {
+                    tts.stop();
+                } catch (Exception ignored) {
+                }
+            }
+            releaseMediaPlayer();
+
+            byte[] audioBytes = Base64.decode(base64, Base64.DEFAULT);
+            File tempFile = File.createTempFile("toolhub_tts_", ".wav", ctx.getCacheDir());
+            try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                fos.write(audioBytes);
+                fos.flush();
+            }
+
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+            );
+            mp.setDataSource(tempFile.getAbsolutePath());
+            mp.prepare();
+            int durationMs = mp.getDuration();
+
+            synchronized (this) {
+                activeMediaPlayer = mp;
+                activeAudioFile = tempFile;
+            }
+
+            mp.setOnCompletionListener(player -> releaseMediaPlayer());
+            mp.setOnErrorListener((player, what, extra) -> {
+                releaseMediaPlayer();
+                return true;
+            });
+            mp.start();
+
+            JSObject ret = new JSObject();
+            ret.put("played", true);
+            ret.put("durationMs", durationMs > 0 ? durationMs : 4500);
+            call.resolve(ret);
+        } catch (Exception e) {
+            releaseMediaPlayer();
+            JSObject ret = new JSObject();
+            ret.put("played", false);
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void playNotificationTone(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            try {
+                Uri toneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (toneUri == null) {
+                    toneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                }
+                if (toneUri != null) {
+                    Ringtone ringtone = RingtoneManager.getRingtone(ctx.getApplicationContext(), toneUri);
+                    if (ringtone != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            ringtone.setAudioAttributes(
+                                    new AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                            .build()
+                            );
+                        }
+                        ringtone.play();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        call.resolve();
     }
 
     @PluginMethod
@@ -506,6 +630,7 @@ public class VoiceAlertPlugin extends Plugin {
             call.resolve();
             return;
         }
+        releaseMediaPlayer();
         if (tts == null) {
             pendingText = text;
             initTts();
@@ -520,6 +645,7 @@ public class VoiceAlertPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         pendingText = null;
+        releaseMediaPlayer();
         if (tts != null && ttsReady) {
             try {
                 tts.stop();
