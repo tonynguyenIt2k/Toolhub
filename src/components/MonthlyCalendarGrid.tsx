@@ -17,6 +17,12 @@ import {
   formatEventTimeDisplay,
   getEffectiveEventDate
 } from '../utils/eventHelpers';
+import {
+  LunarDateInfo,
+  VietnameseHoliday,
+  getLunarDateFromDate,
+  getVietnameseHolidaysForDate
+} from '../utils/vietnameseLunar';
 
 export type CalendarViewMode = 'list' | 'week' | 'month' | 'year';
 
@@ -44,6 +50,8 @@ interface DayBucket {
   shifts: ScheduleEntry[];
   studies: StudyEntry[];
   events: PersonalEvent[];
+  lunar: LunarDateInfo;
+  holidays: VietnameseHoliday[];
   hasConflict: boolean;
 }
 
@@ -177,7 +185,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
   }, [mode, events, studyEntries, now, viewYear, viewMonth]);
 
   // Build 35 or 42 calendar cells starting on Monday (T2)
-  const { cells, monthItemCount, monthCoveredCount } = useMemo(() => {
+  const { cells, monthItemCount, monthCoveredCount, monthHolidayCount } = useMemo(() => {
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     // JS getDay(): 0 = Sun, 1 = Mon ... 6 = Sat -> convert to Monday-first offset (0 = Mon ... 6 = Sun)
@@ -252,6 +260,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
     const built: DayBucket[] = [];
     let countInMonth = 0;
     let coveredInMonth = 0;
+    let holidaysInMonth = 0;
 
     for (let i = 0; i < totalCells; i++) {
       const dateObj = new Date(viewYear, viewMonth, 1 - startOffset + i);
@@ -261,6 +270,9 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
       const mdKey = `${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(
         dateObj.getDate()
       ).padStart(2, '0')}`;
+
+      const lunar = getLunarDateFromDate(dateObj);
+      const holidays = getVietnameseHolidaysForDate(dateObj, lunar);
 
       const dayShifts = shiftsByIso.get(isoKey) || [];
       const dayStudies = [
@@ -281,6 +293,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
       if (inCurrentMonth) {
         countInMonth += dayShifts.length + dayStudies.length + dayEvents.length;
         coveredInMonth += dayShifts.filter((s) => s.isCoveredByOther).length;
+        holidaysInMonth += holidays.length;
       }
 
       built.push({
@@ -292,11 +305,18 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
         shifts: dayShifts,
         studies: dayStudies,
         events: dayEvents,
+        lunar,
+        holidays,
         hasConflict
       });
     }
 
-    return { cells: built, monthItemCount: countInMonth, monthCoveredCount: coveredInMonth };
+    return {
+      cells: built,
+      monthItemCount: countInMonth,
+      monthCoveredCount: coveredInMonth,
+      monthHolidayCount: holidaysInMonth
+    };
   }, [viewYear, viewMonth, mode, workSchedules, studyEntries, events, now, todayIso]);
 
   const selectedDay = useMemo(() => {
@@ -360,6 +380,14 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
+          {monthHolidayCount > 0 && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-[11px] font-semibold tabular-nums">
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                celebration
+              </span>
+              <span>{monthHolidayCount} ngày lễ</span>
+            </span>
+          )}
           {monthCoveredCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-[11px] font-semibold tabular-nums">
               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
@@ -412,10 +440,21 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
           {cells.map((cell) => {
             const isSelected = selectedDay.isoKey === cell.isoKey;
             const total = cell.shifts.length + cell.studies.length + cell.events.length;
+            const hasHoliday = cell.holidays.length > 0;
+            const hasPublicHoliday = cell.holidays.some((h) => h.isPublicHoliday);
 
             // Compact chips for desktop cells
             const hasCoveredShift = cell.shifts.some((sh) => sh.isCoveredByOther);
             const chips: { key: string; label: string; tone: string }[] = [];
+            for (const hol of cell.holidays) {
+              chips.push({
+                key: `hol-${hol.id}`,
+                label: hol.shortName,
+                tone: hol.isPublicHoliday
+                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold'
+                  : 'bg-orange-500/12 text-orange-700 dark:text-orange-300'
+              });
+            }
             for (const sh of cell.shifts) {
               chips.push({
                 key: `sh-${sh.id}`,
@@ -459,7 +498,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                   }
                 }}
                 className={`relative rounded-[10px] sm:rounded-[11px] border p-1 ${
-                  compact ? 'min-h-[42px]' : 'sm:p-1.5 min-h-[54px] sm:min-h-[86px]'
+                  compact ? 'min-h-[46px]' : 'sm:p-1.5 min-h-[56px] sm:min-h-[88px]'
                 } flex flex-col justify-between text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'border-light-primary dark:border-dark-primary bg-[#F2F7FF] dark:bg-[#16233B] ring-1 ring-light-primary/30 dark:ring-dark-primary/30'
@@ -467,6 +506,8 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                     ? 'border-delete-red/40 bg-[#FFF5F5] dark:bg-[#241519]'
                     : hasCoveredShift && cell.inCurrentMonth
                     ? 'border-amber-500/45 bg-amber-500/[0.06] dark:bg-amber-400/[0.07] hover:border-amber-500/70'
+                    : hasPublicHoliday && cell.inCurrentMonth
+                    ? 'border-rose-500/35 bg-rose-500/[0.04] dark:bg-rose-400/[0.06] hover:border-rose-500/60'
                     : cell.inCurrentMonth
                     ? 'border-light-outline-variant/85 dark:border-dark-outline-variant/85 bg-light-surface dark:bg-dark-surface hover:border-light-primary/50 dark:hover:border-dark-primary/50'
                     : 'border-transparent bg-light-background/55 dark:bg-dark-background/35 opacity-45 hover:opacity-75'
@@ -474,9 +515,11 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
               >
                 <div className="w-full flex items-center justify-between gap-0.5">
                   <span
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11.5px] sm:text-[12px] font-semibold tabular-nums leading-none ${
+                    className={`w-5.5 h-5.5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[11px] sm:text-[12px] font-semibold tabular-nums leading-none shrink-0 ${
                       cell.isToday
                         ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                        : hasPublicHoliday && cell.inCurrentMonth
+                        ? 'text-rose-600 dark:text-rose-400 font-bold'
                         : cell.inCurrentMonth
                         ? 'text-light-on-surface dark:text-dark-on-surface'
                         : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
@@ -484,18 +527,41 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                   >
                     {cell.dateObj.getDate()}
                   </span>
-                  {cell.hasConflict && (
+                  <div className="flex items-center gap-0.5 min-w-0">
                     <span
-                      className="w-1.5 h-1.5 rounded-full bg-delete-red shrink-0 mr-0.5"
-                      title="Có lịch bị trùng"
-                      aria-hidden="true"
-                    />
-                  )}
+                      className={`text-[9px] sm:text-[10px] leading-none tabular-nums truncate ${
+                        hasPublicHoliday && cell.inCurrentMonth
+                          ? 'text-rose-600 dark:text-rose-400 font-bold'
+                          : cell.lunar.isSpecialMoonDay && cell.inCurrentMonth
+                          ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                          : 'text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/70'
+                      }`}
+                      title={cell.lunar.fullLabel}
+                    >
+                      {cell.lunar.shortLabel}
+                    </span>
+                    {cell.hasConflict && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-delete-red shrink-0"
+                        title="Có lịch bị trùng"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
                 </div>
 
                 {/* Mobile / Compact Dots */}
-                {total > 0 && (
+                {(total > 0 || hasHoliday) && (
                   <div className={`${compact ? 'flex' : 'flex sm:hidden'} items-center justify-center gap-0.5 pt-0.5 flex-wrap`}>
+                    {hasHoliday && (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          hasPublicHoliday ? 'bg-rose-500' : 'bg-orange-400'
+                        }`}
+                        title={cell.holidays.map((h) => h.name).join(', ')}
+                        aria-hidden="true"
+                      />
+                    )}
                     {hasCoveredShift && (
                       <span
                         className="w-1.5 h-1.5 rounded-full bg-amber-500"
@@ -510,7 +576,7 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
                       <span className="w-1.5 h-1.5 rounded-full bg-[#0B57D0] dark:bg-[#7AB3FF]" aria-hidden="true" />
                     )}
                     {cell.events.length > 0 && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" aria-hidden="true" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-pink-500" aria-hidden="true" />
                     )}
                   </div>
                 )}
@@ -542,24 +608,32 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
       {/* Selected Day Detail Drawer */}
       <div className={`border-t border-light-outline-variant dark:border-dark-outline-variant bg-light-background/45 dark:bg-dark-background/35 ${compact ? 'px-3 py-2.5' : 'px-4 py-3'} flex flex-col gap-2`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[12.5px] sm:text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
-              {WEEKDAY_DISPLAY[selectedDay.weekdayKey] || selectedDay.weekdayKey} ·{' '}
-              <span className="font-mono tabular-nums">{formatFullDate(selectedDay.dateObj)}</span>
-            </span>
-            {selectedDay.isToday && (
-              <span className="px-1.5 py-0.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[10px] font-semibold">
-                Hôm nay
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="text-[12.5px] sm:text-[13px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                {WEEKDAY_DISPLAY[selectedDay.weekdayKey] || selectedDay.weekdayKey} ·{' '}
+                <span className="font-mono tabular-nums">{formatFullDate(selectedDay.dateObj)}</span>
               </span>
-            )}
-            {selectedDay.hasConflict && (
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-delete-red">
-                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                  warning
+              {selectedDay.isToday && (
+                <span className="px-1.5 py-0.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[10px] font-semibold">
+                  Hôm nay
                 </span>
-                <span>Trùng lịch</span>
+              )}
+              {selectedDay.hasConflict && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-delete-red">
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    warning
+                  </span>
+                  <span>Trùng lịch</span>
+                </span>
+              )}
+            </div>
+            <div className="inline-flex items-center gap-1 text-[11.5px] text-amber-800/90 dark:text-amber-300/90 font-medium">
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                brightness_2
               </span>
-            )}
+              <span>{selectedDay.lunar.fullLabel}</span>
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {onAddCoveredShift && (
@@ -583,9 +657,53 @@ export const MonthlyCalendarGrid: React.FC<MonthlyCalendarGridProps> = ({
           </div>
         </div>
 
+        {/* Vietnamese Holidays on Selected Day */}
+        {selectedDay.holidays.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            {selectedDay.holidays.map((hol) => (
+              <div
+                key={hol.id}
+                className={`rounded-[10px] border px-3 py-2 flex items-center justify-between gap-2 ${
+                  hol.isPublicHoliday
+                    ? 'border-rose-500/35 bg-rose-500/[0.08] dark:bg-rose-400/[0.1]'
+                    : 'border-orange-500/30 bg-orange-500/[0.07] dark:bg-orange-400/[0.08]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`material-symbols-outlined text-[16px] shrink-0 ${
+                      hol.isPublicHoliday
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-orange-600 dark:text-orange-400'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    celebration
+                  </span>
+                  <span className="text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                    {hol.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {hol.isPublicHoliday && (
+                    <span className="px-1.5 py-0.5 rounded-[6px] bg-rose-500/18 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold">
+                      Nghỉ lễ
+                    </span>
+                  )}
+                  <span className="text-[10.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {hol.calendar === 'lunar' ? 'Âm lịch' : 'Dương lịch'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {selectedTotal === 0 ? (
           <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant py-0.5">
-            Không có lịch nào trong ngày này.
+            {selectedDay.holidays.length > 0
+              ? 'Chưa có lịch cá nhân nào trong ngày này.'
+              : 'Không có lịch nào trong ngày này.'}
           </p>
         ) : (
           <div className="flex flex-col gap-1.5">

@@ -15,6 +15,10 @@ import {
   WeatherTone,
   searchCitiesVi
 } from '../utils/weatherService';
+import {
+  getLunarDateFromDate,
+  getVietnameseHolidaysForDate
+} from '../utils/vietnameseLunar';
 
 interface DailyGreetingCardProps {
   userDisplayName?: string | null;
@@ -118,6 +122,8 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
   const effectiveSalutation = resolveEffectiveSalutation(preferredName, userDisplayName);
   const greeting = getTimeBasedGreeting(now, effectiveSalutation, true);
   const quote = INSPIRATIONAL_QUOTES[quoteIdx] || INSPIRATIONAL_QUOTES[0];
+  const todayLunar = getLunarDateFromDate(now);
+  const todayHolidays = getVietnameseHolidaysForDate(now, todayLunar);
 
   const handleToggleSpeak = () => {
     onHaptic();
@@ -227,9 +233,35 @@ export const DailyGreetingCard: React.FC<DailyGreetingCardProps> = ({
               </div>
               <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                 {todayLabel}
+                {' · '}
+                <span
+                  className="text-amber-800/90 dark:text-amber-300/90 font-medium"
+                  title={todayLunar.fullLabel}
+                >
+                  {todayLunar.compactDateLabel}
+                </span>
                 {todayShiftSummary ? ` · ${todayShiftSummary}` : ''}
               </span>
             </div>
+            {todayHolidays.length > 0 && (
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                {todayHolidays.map((hol) => (
+                  <span
+                    key={hol.id}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[7px] border text-[11px] font-semibold ${
+                      hol.isPublicHoliday
+                        ? 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                        : 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      celebration
+                    </span>
+                    <span>{hol.name}</span>
+                  </span>
+                ))}
+              </div>
+            )}
             {isEditingName && onSavePreferredName && (
               <form
                 onSubmit={(e) => {

@@ -47,6 +47,11 @@ import {
   normalizeTaskDueDate
 } from '../utils/taskReminderHelpers';
 import { resolveEffectiveSalutation } from '../utils/inspirationalQuotes';
+import {
+  getLunarDateFromDate,
+  getUpcomingVietnameseHolidays,
+  getVietnameseHolidaysForDate
+} from '../utils/vietnameseLunar';
 
 function isNativeWebViewOrigin(): boolean {
   if (Capacitor.isNativePlatform()) return true;
@@ -589,7 +594,9 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
       isPinned: Boolean(n.isPinned)
     }));
 
-    // Build a 10-day calendar reference so relative dates ("ngày mai", "thứ 4 tới") are 100% accurate
+    // Build a 10-day solar + lunar calendar reference plus upcoming Vietnamese holidays
+    const todayLunar = getLunarDateFromDate(now);
+    const todayHolidays = getVietnameseHolidaysForDate(now, todayLunar);
     const calParts: string[] = [];
     for (let offset = 0; offset < 10; offset++) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
@@ -597,12 +604,36 @@ export const MiniAssistantWidget: React.FC<MiniAssistantWidgetProps> = ({
         2,
         '0'
       )}/${d.getFullYear()}`;
+      const dLunar = getLunarDateFromDate(d);
       const prefix =
         offset === 0 ? 'Hôm nay' : offset === 1 ? 'Ngày mai' : offset === 2 ? 'Ngày kia' : '';
       const wkName = WEEKDAYS_VI[d.getDay()];
-      calParts.push(prefix ? `${prefix} (${wkName} ${dStr})` : `${wkName} ${dStr}`);
+      calParts.push(
+        prefix
+          ? `${prefix} (${wkName} ${dStr} · ${dLunar.compactDateLabel})`
+          : `${wkName} ${dStr} (${dLunar.compactDateLabel})`
+      );
     }
-    const calendarReference = calParts.join(' | ');
+    const upcomingHolidays = getUpcomingVietnameseHolidays(now, 90)
+      .slice(0, 8)
+      .map((h) => {
+        const ddStr = `${String(h.dateObj.getDate()).padStart(2, '0')}/${String(
+          h.dateObj.getMonth() + 1
+        ).padStart(2, '0')}/${h.dateObj.getFullYear()}`;
+        return `${h.name} (${ddStr} · ${h.lunar.compactDateLabel}${
+          h.isPublicHoliday ? ' · Nghỉ lễ' : ''
+        })`;
+      });
+
+    const calendarReference = [
+      calParts.join(' | '),
+      `Âm lịch hôm nay: ${todayLunar.fullLabel}${
+        todayHolidays.length > 0 ? ` · Ngày lễ hôm nay: ${todayHolidays.map((h) => h.name).join(', ')}` : ''
+      }`,
+      upcomingHolidays.length > 0 ? `Ngày lễ sắp tới: ${upcomingHolidays.join(' ; ')}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     return {
       userName: shortName || undefined,

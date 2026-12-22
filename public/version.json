@@ -1,5 +1,5 @@
 {
-  "version": "1.5.31",
-  "releasedAt": "2026-12-21T07:15:00.000Z",
-  "notes": "Khắc phục triệt để lỗi không phát chuông thông báo và giọng chào mừng trên app Android: phát giọng đọc tự nhiên trực tiếp bằng MediaPlayer gốc (không bị chặn autoplay), phát chuông thông báo gốc, và tự chuyển nhanh sang giọng máy Android nếu mạng/máy chủ chậm."
+  "version": "1.5.32",
+  "releasedAt": "2026-12-22T09:40:00.000Z",
+  "notes": "Bổ sung Lịch Âm Việt Nam (ngày âm, Mùng 1, Rằm, năm Can Chi) và danh sách đầy đủ các ngày lễ Dương lịch & Âm lịch trên Lịch tháng, Lịch năm, thẻ Chào buổi ngày và Trợ lý mini."
 }

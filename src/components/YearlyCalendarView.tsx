@@ -9,6 +9,11 @@ import {
   EVENT_CATEGORY_MAP,
   formatEventTimeDisplay
 } from '../utils/eventHelpers';
+import {
+  VietnameseHoliday,
+  getCanChiYear,
+  getVietnameseHolidaysInMonth
+} from '../utils/vietnameseLunar';
 
 export interface YearlyCalendarViewProps {
   mode: 'work' | 'study' | 'events' | 'unified';
@@ -30,6 +35,7 @@ interface MonthBucket {
   coveredShifts: Array<{ iso: string; day: number; entry: ScheduleEntry }>;
   studies: Array<{ iso: string; day: number; entry: StudyEntry }>;
   events: Array<{ iso: string; day: number; event: PersonalEvent }>;
+  holidays: VietnameseHoliday[];
 }
 
 const MONTH_LABELS = [
@@ -74,7 +80,8 @@ export const YearlyCalendarView: React.FC<YearlyCalendarViewProps> = ({
       shifts: [],
       coveredShifts: [],
       studies: [],
-      events: []
+      events: [],
+      holidays: getVietnameseHolidaysInMonth(viewYear, idx)
     }));
 
     const includeWork = mode === 'work' || mode === 'unified' || mode === 'study' || mode === 'events';
@@ -197,9 +204,14 @@ export const YearlyCalendarView: React.FC<YearlyCalendarViewProps> = ({
             </span>
           </button>
 
-          <span className="text-[14px] sm:text-[15px] font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums px-1">
-            Năm {viewYear}
-          </span>
+          <div className="flex items-center gap-1.5 px-1">
+            <span className="text-[14px] sm:text-[15px] font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              Năm {viewYear}
+            </span>
+            <span className="px-1.5 py-0.5 rounded-[6px] bg-amber-500/12 text-amber-800 dark:text-amber-300 text-[11px] font-semibold">
+              {getCanChiYear(viewYear)}
+            </span>
+          </div>
 
           <button
             type="button"
@@ -320,6 +332,8 @@ export const YearlyCalendarView: React.FC<YearlyCalendarViewProps> = ({
           const shiftCount = bucket.shifts.length;
           const studyCount = bucket.studies.length;
           const eventCount = bucket.events.length;
+          const holidayCount = bucket.holidays.length;
+          const hasPublicHoliday = bucket.holidays.some((h) => h.isPublicHoliday);
 
           return (
             <button
@@ -361,6 +375,17 @@ export const YearlyCalendarView: React.FC<YearlyCalendarViewProps> = ({
               </div>
 
               <div className="mt-1.5 flex flex-wrap items-center gap-1 tabular-nums">
+                {holidayCount > 0 && (
+                  <span
+                    className={`inline-flex items-center px-1.5 py-0.5 rounded-[6px] text-[10px] font-semibold ${
+                      hasPublicHoliday
+                        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        : 'bg-orange-500/12 text-orange-700 dark:text-orange-300'
+                    }`}
+                  >
+                    {holidayCount} lễ
+                  </span>
+                )}
                 {coveredCount > 0 && (
                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[6px] bg-amber-500/18 text-amber-800 dark:text-amber-200 text-[10px] font-semibold">
                     {coveredCount} làm hộ
@@ -381,11 +406,15 @@ export const YearlyCalendarView: React.FC<YearlyCalendarViewProps> = ({
                     {eventCount} SK
                   </span>
                 )}
-                {coveredCount === 0 && shiftCount === 0 && studyCount === 0 && eventCount === 0 && (
-                  <span className="text-[10.5px] text-light-on-surface-variant/65 dark:text-dark-on-surface-variant/60">
-                    Trống
-                  </span>
-                )}
+                {holidayCount === 0 &&
+                  coveredCount === 0 &&
+                  shiftCount === 0 &&
+                  studyCount === 0 &&
+                  eventCount === 0 && (
+                    <span className="text-[10.5px] text-light-on-surface-variant/65 dark:text-dark-on-surface-variant/60">
+                      Trống
+                    </span>
+                  )}
               </div>
             </button>
           );
@@ -437,14 +466,57 @@ export const YearlyCalendarView: React.FC<YearlyCalendarViewProps> = ({
           </div>
         </div>
 
+        {/* Vietnamese Holidays in Selected Month */}
+        {colleagueFilter === 'ALL' && activeBucket.holidays.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300 uppercase tracking-[0.03em]">
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                celebration
+              </span>
+              <span>Ngày lễ trong {MONTH_LABELS[selectedMonth]}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {activeBucket.holidays.map((hol) => {
+                const dd = String(hol.dateObj.getDate()).padStart(2, '0');
+                const mm = String(hol.dateObj.getMonth() + 1).padStart(2, '0');
+                return (
+                  <div
+                    key={hol.id}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[9px] border text-[11.5px] ${
+                      hol.isPublicHoliday
+                        ? 'border-rose-500/35 bg-rose-500/[0.09] dark:bg-rose-400/[0.1] text-rose-800 dark:text-rose-200'
+                        : 'border-orange-500/25 bg-orange-500/[0.06] dark:bg-orange-400/[0.08] text-light-on-surface dark:text-dark-on-surface'
+                    }`}
+                  >
+                    <span className="font-mono font-semibold tabular-nums">
+                      {dd}/{mm}
+                    </span>
+                    <span className="text-[10.5px] opacity-75 tabular-nums">
+                      ({hol.lunar.compactDateLabel})
+                    </span>
+                    <span className="font-semibold">{hol.name}</span>
+                    {hol.isPublicHoliday && (
+                      <span className="px-1 py-0.2 rounded-[5px] bg-rose-500/20 text-rose-700 dark:text-rose-200 text-[9.5px] font-bold">
+                        Nghỉ lễ
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Entries in Selected Month */}
         {visibleShiftsForSelectedMonth.length === 0 &&
         (colleagueFilter !== 'ALL' ||
           (activeBucket.studies.length === 0 && activeBucket.events.length === 0)) ? (
-          <div className="py-4 text-center flex flex-col items-center gap-1.5">
+          <div className="py-3 text-center flex flex-col items-center gap-1.5">
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {colleagueFilter !== 'ALL'
                 ? `Không có ca do ${colleagueFilter} làm hộ trong ${MONTH_LABELS[selectedMonth]}/${viewYear}.`
+                : activeBucket.holidays.length > 0
+                ? `Chưa có lịch cá nhân trong ${MONTH_LABELS[selectedMonth]}/${viewYear}.`
                 : `Chưa có dữ liệu trong ${MONTH_LABELS[selectedMonth]}/${viewYear}.`}
             </p>
             {onAddCoveredShift && (
