@@ -39,6 +39,8 @@ interface SwipeableRowProps {
   contentClassName?: string;
   /** Optional click handler on foreground content */
   onContentClick?: (e: React.MouseEvent) => void;
+  /** When true, left-clicking non-interactive areas of the row on desktop (>= 768px) also opens the action menu */
+  openMenuOnDesktopClick?: boolean;
   children: React.ReactNode;
 }
 
@@ -66,6 +68,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   containerClassName = '',
   contentClassName = '',
   onContentClick,
+  openMenuOnDesktopClick = false,
   children
 }) => {
   const actionCount = onEdit ? 2 : 1;
@@ -80,6 +83,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   const mouseStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipeLockedRef = useRef<'horizontal' | 'vertical' | null>(null);
   const suppressNextClickRef = useRef(false);
+  const closedMenuOnMouseDownRef = useRef(false);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
 
@@ -120,6 +124,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     const handleScroll = () => closeContextMenu();
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        closedMenuOnMouseDownRef.current = true;
         closeContextMenu();
       }
     };
@@ -272,6 +277,31 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     onSwipeOpenChange(null);
     window.dispatchEvent(new CustomEvent(CLOSE_ROW_MENUS_EVENT, { detail: rowId }));
     setContextMenuPos({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleForegroundClick = (e: React.MouseEvent) => {
+    if (selectionMode) return;
+    if (closedMenuOnMouseDownRef.current) {
+      closedMenuOnMouseDownRef.current = false;
+      return;
+    }
+    if (
+      openMenuOnDesktopClick &&
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 768 &&
+      e.button === 0
+    ) {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('button, a, input, textarea, select, option, [role="button"], [role="menuitem"]')) {
+        e.stopPropagation();
+        clearLongPressTimer();
+        onSwipeOpenChange(null);
+        window.dispatchEvent(new CustomEvent(CLOSE_ROW_MENUS_EVENT, { detail: rowId }));
+        setContextMenuPos({ x: e.clientX, y: e.clientY });
+        return;
+      }
+    }
+    onContentClick?.(e);
   };
 
   const handleClickCapture = (e: React.MouseEvent) => {
@@ -486,7 +516,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
         onMouseLeave={handleMouseUpOrLeave}
         onContextMenu={handleContextMenu}
         onClickCapture={handleClickCapture}
-        onClick={selectionMode ? undefined : onContentClick}
+        onClick={handleForegroundClick}
         style={{
           transform: !selectionMode && dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined,
           WebkitTouchCallout: onLongPress ? 'none' : undefined

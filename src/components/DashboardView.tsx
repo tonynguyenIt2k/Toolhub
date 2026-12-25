@@ -8,8 +8,14 @@ import {
   StudyEntry,
   PersonalEvent,
   QuickNote,
-  QuickNoteColor
+  QuickNoteColor,
+  WarrantyOrder
 } from '../types';
+import {
+  WARRANTY_STATUS_MAP,
+  getWarrantyUrgency,
+  sortWarrantyOrders
+} from '../utils/warrantyHelpers';
 import {
   ParsedScheduleItem,
   SHIFT_TYPE_LABELS,
@@ -132,6 +138,8 @@ interface DashboardViewProps {
   onBulkDeletePersonalEvents: (ids: string[], onDone?: () => void) => void;
   onOpenReports: () => void;
   onOpenStudy: () => void;
+  warrantyOrders?: WarrantyOrder[];
+  onOpenWarranty?: () => void;
   inProgressTaskKeys?: string[];
   dueTaskIds?: string[];
   onConfirmTaskInProgress?: (task: TaskItem) => void;
@@ -239,6 +247,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onBulkDeletePersonalEvents,
   onOpenReports,
   onOpenStudy,
+  warrantyOrders = [],
+  onOpenWarranty,
   inProgressTaskKeys = [],
   dueTaskIds = [],
   onConfirmTaskInProgress,
@@ -2113,6 +2123,141 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* COMPACT WARRANTY SO QUICK SUMMARY CARD */}
+      {onOpenWarranty && (
+        <section className="soft-glass-card rounded-[20px] p-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  build_circle
+                </span>
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[14px] font-bold text-light-on-surface dark:text-dark-on-surface leading-tight">
+                  Theo dõi phiếu bảo hành (SO)
+                </h2>
+                <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {warrantyOrders.length > 0
+                    ? `${warrantyOrders.filter((o) => o.status !== 'returned_to_customer').length} phiếu đang theo dõi`
+                    : 'Dán nhanh bảng SO từ Excel hoặc ảnh chụp màn hình'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onHaptic();
+                onOpenWarranty();
+              }}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[10px] bg-light-primary/12 dark:bg-dark-primary/18 text-light-primary dark:text-[#93C5FD] hover:bg-light-primary/20 text-[12px] font-semibold transition-colors cursor-pointer shrink-0"
+            >
+              <span>{warrantyOrders.length > 0 ? 'Mở bảng SO' : 'Dán bảng SO'}</span>
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                arrow_forward
+              </span>
+            </button>
+          </div>
+
+          {warrantyOrders.length > 0 && (() => {
+            const activeOrders = sortWarrantyOrders(
+              warrantyOrders.filter((o) => o.status !== 'returned_to_customer'),
+              now
+            );
+            const atShopOrders = activeOrders.filter((o) => o.status === 'at_shop');
+            const atShopUncontacted = atShopOrders.filter((o) => !o.customerContacted).length;
+            const overdueOrSoonCount = activeOrders.filter((o) => {
+              const u = getWarrantyUrgency(o, now);
+              return u.isOverdue || u.isDueSoon;
+            }).length;
+
+            return (
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {atShopOrders.length > 0 && (
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                      {atShopOrders.length} tại shop
+                      {atShopUncontacted > 0 ? ` (${atShopUncontacted} chưa LH)` : ' (đã LH)'}
+                    </span>
+                  )}
+                  {overdueOrSoonCount > 0 && (
+                    <span className="font-semibold text-rose-700 dark:text-rose-300">
+                      {overdueOrSoonCount} quá hạn / sắp hạn
+                    </span>
+                  )}
+                  <span>Tổng {warrantyOrders.length} phiếu</span>
+                </div>
+
+                {activeOrders.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    {activeOrders.slice(0, 3).map((order) => {
+                      const meta = WARRANTY_STATUS_MAP[order.status] || WARRANTY_STATUS_MAP.repairing;
+                      const urg = getWarrantyUrgency(order, now);
+                      return (
+                        <button
+                          key={order.id}
+                          type="button"
+                          onClick={() => {
+                            onHaptic();
+                            onOpenWarranty();
+                          }}
+                          className={`rounded-[12px] border px-3 py-2.5 text-left transition-colors hover:border-light-primary/50 cursor-pointer flex flex-col gap-1.5 ${meta.rowHighlightClass}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                              {order.soCode}
+                            </span>
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+                                urg.tone === 'overdue'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : urg.tone === 'soon'
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                              }`}
+                            >
+                              {urg.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            <span className="truncate flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`truncate font-medium ${
+                                  order.status === 'at_shop'
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : ''
+                                }`}
+                              >
+                                {meta.shortLabel}
+                              </span>
+                              {order.status === 'at_shop' && (
+                                <span
+                                  className={`font-semibold shrink-0 ${
+                                    order.customerContacted
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-amber-700 dark:text-amber-300'
+                                  }`}
+                                >
+                                  · {order.customerContacted ? 'Đã LH' : 'Chưa LH'}
+                                </span>
+                              )}
+                            </span>
+                            <span className="font-mono tabular-nums shrink-0">
+                              {order.receivedAt.split(' ')[0]} - {order.dueAt.split(' ')[0]}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </section>
+      )}
 
       {/* QUICK NOTES SECTION */}
       <QuickNotesSection

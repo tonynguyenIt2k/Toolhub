@@ -24,6 +24,11 @@ import {
   AnimatedBellIcon,
   AnimatedCopyIcon
 } from './AnimatedIcons';
+import { WarrantyOrder, WarrantyStatus } from '../types';
+import { WarrantyTrackerView } from './WarrantyTrackerView';
+import { getWarrantyUrgency } from '../utils/warrantyHelpers';
+
+export type ReportSubTab = 'hourly' | 'shift' | 'warranty';
 
 interface ReportsViewProps {
   hourlyData: HourlyReportData;
@@ -44,7 +49,29 @@ interface ReportsViewProps {
   onResetAllToday?: () => void;
   onTestReminder: (kind: 'hourly' | 'shift') => void;
   onRequestBrowserNotify: () => void;
-  initialSubTab?: 'hourly' | 'shift';
+  initialSubTab?: ReportSubTab;
+  warrantyOrders?: WarrantyOrder[];
+  onSaveWarrantyOrder?: (
+    data: Omit<WarrantyOrder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+    editingId?: string
+  ) => void;
+  onImportWarrantyOrders?: (
+    items: Array<{
+      soCode: string;
+      receivedAt: string;
+      dueAt: string;
+      status: WarrantyStatus;
+      deviceName?: string;
+      customerInfo?: string;
+      note?: string;
+    }>,
+    mode: 'merge' | 'replace'
+  ) => void;
+  onChangeWarrantyStatus?: (id: string, status: WarrantyStatus) => void;
+  onToggleWarrantyContacted?: (id: string, contacted: boolean) => void;
+  onDeleteWarrantyOrder?: (id: string) => void;
+  onClearReturnedWarranties?: () => void;
+  onCopyText?: (text: string, toastMsg: string) => void;
   onHaptic?: () => void;
 }
 
@@ -106,17 +133,35 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onTestReminder,
   onRequestBrowserNotify,
   initialSubTab = 'hourly',
+  warrantyOrders = [],
+  onSaveWarrantyOrder,
+  onImportWarrantyOrders,
+  onChangeWarrantyStatus,
+  onToggleWarrantyContacted,
+  onDeleteWarrantyOrder,
+  onClearReturnedWarranties,
+  onCopyText,
   onHaptic
 }) => {
-  const [subTab, setSubTab] = useState<'hourly' | 'shift'>(initialSubTab);
+  const [subTab, setSubTab] = useState<ReportSubTab>(initialSubTab);
   const [copiedHourlyBtn, setCopiedHourlyBtn] = useState(false);
   const [copiedShiftBtn, setCopiedShiftBtn] = useState(false);
   const [showAllScheduleSlots, setShowAllScheduleSlots] = useState(false);
 
-  // Sync subTab if parent explicitly switches it via reminder "Sửa số"
+  // Sync subTab if parent explicitly switches it via reminder "Sửa số" or Dashboard quick card
   React.useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
+
+  const warrantyAttentionCount = React.useMemo(() => {
+    const now = new Date();
+    return warrantyOrders.filter((o) => {
+      if (o.status === 'returned_to_customer') return false;
+      if (o.status === 'at_shop' && !o.customerContacted) return true;
+      const u = getWarrantyUrgency(o, now);
+      return u.isOverdue || u.isDueSoon;
+    }).length;
+  }, [warrantyOrders]);
 
   const canFilterBySchedule =
     todayReportScope.hasScheduleToday &&
@@ -173,12 +218,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   return (
     <div className="w-full max-w-[1440px] flex flex-col gap-5">
-      {/* Segmented Control: Báo cáo khung giờ / Báo cáo nhập cũ ca */}
+      {/* Segmented Control: Báo cáo khung giờ / Nhập cũ ca / Bảo hành SO */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label="Loại mẫu báo cáo"
-          className="soft-glass-pill grid grid-cols-2 p-1 rounded-[14px] w-full sm:w-auto sm:min-w-[340px]"
+          aria-label="Loại mẫu báo cáo và theo dõi"
+          className="soft-glass-pill grid grid-cols-3 p-1 rounded-[14px] w-full sm:w-auto sm:min-w-[440px]"
         >
           <button
             type="button"
@@ -194,7 +239,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
             }`}
           >
-            Báo cáo khung giờ
+            Khung giờ
           </button>
 
           <button
@@ -211,14 +256,59 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
             }`}
           >
-            Nhập cũ ca sáng/chiều
+            Nhập cũ ca
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'warranty'}
+            onClick={() => {
+              onHaptic?.();
+              setSubTab('warranty');
+            }}
+            className={`px-2 sm:px-3 py-2 rounded-[9px] text-[12px] sm:text-[13px] font-medium transition-colors duration-150 flex items-center justify-center gap-1.5 min-w-0 cursor-pointer ${
+              subTab === 'warranty'
+                ? 'bg-light-surface dark:bg-dark-surface text-light-primary dark:text-dark-primary font-semibold shadow-2xs'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+            }`}
+          >
+            <span className="truncate">Bảo hành SO</span>
+            {warrantyAttentionCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500/18 text-rose-700 dark:text-rose-300 text-[10px] font-bold tabular-nums shrink-0">
+                {warrantyAttentionCount}
+              </span>
+            )}
           </button>
         </div>
 
         <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums hidden sm:inline">
-          Ngày {getTodayShortDate()} • Chỉnh số xong bấm sao chép
+          {subTab === 'warranty'
+            ? `Ngày ${getTodayShortDate()} • Theo dõi 6 màu phiếu bảo hành SO`
+            : `Ngày ${getTodayShortDate()} • Chỉnh số xong bấm sao chép`}
         </span>
       </div>
+
+      {/* SECTION C: THEO DÕI PHIẾU BẢO HÀNH (SO) */}
+      {subTab === 'warranty' &&
+        onSaveWarrantyOrder &&
+        onImportWarrantyOrders &&
+        onChangeWarrantyStatus &&
+        onDeleteWarrantyOrder &&
+        onClearReturnedWarranties &&
+        onCopyText && (
+          <WarrantyTrackerView
+            orders={warrantyOrders}
+            onSaveOrder={onSaveWarrantyOrder}
+            onImportOrders={onImportWarrantyOrders}
+            onChangeStatus={onChangeWarrantyStatus}
+            onToggleContacted={onToggleWarrantyContacted}
+            onDeleteOrder={onDeleteWarrantyOrder}
+            onClearReturned={onClearReturnedWarranties}
+            onCopyText={onCopyText}
+            onHaptic={onHaptic}
+          />
+        )}
 
       {/* SECTION A: BÁO CÁO KHUNG GIỜ */}
       {subTab === 'hourly' && (
@@ -736,6 +826,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       )}
 
       {/* REMINDER SCHEDULE SECTION */}
+      {subTab !== 'warranty' && (
       <section aria-labelledby="reminder-schedule-heading" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -973,6 +1064,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           )}
         </div>
       </section>
+      )}
     </div>
   );
 };

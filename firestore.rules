@@ -353,5 +353,47 @@ service cloud.firestore {
         && prefUserId == request.auth.uid
         && existing().userId == request.auth.uid;
     }
+
+    function isValidWarrantyOrder(data) {
+      return data.keys().hasAll(['userId', 'soCode', 'receivedAt', 'dueAt', 'status'])
+        && data.keys().hasOnly([
+          'userId', 'soCode', 'receivedAt', 'dueAt', 'status', 'customerContacted',
+          'customerInfo', 'deviceName', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.soCode is string && data.soCode.size() > 0 && data.soCode.size() <= 60
+        && data.receivedAt is string && data.receivedAt.size() > 0 && data.receivedAt.size() <= 30
+        && data.dueAt is string && data.dueAt.size() > 0 && data.dueAt.size() <= 30
+        && data.status is string && data.status in [
+          'received', 'dispatching', 'repairing', 'returning', 'at_shop', 'returned_to_customer'
+        ]
+        && (!('customerContacted' in data) || data.customerContacted is bool)
+        && (!('customerInfo' in data) || (data.customerInfo is string && data.customerInfo.size() <= 100))
+        && (!('deviceName' in data) || (data.deviceName is string && data.deviceName.size() <= 120))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50));
+    }
+
+    // Warranty Orders collection: private to the authenticated owner
+    match /warrantyOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidWarrantyOrder(incoming())
+        && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidWarrantyOrder(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'soCode', 'receivedAt', 'dueAt', 'status', 'customerContacted',
+          'customerInfo', 'deviceName', 'note', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
+    }
   }
 }
+

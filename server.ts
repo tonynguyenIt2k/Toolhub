@@ -9,6 +9,7 @@ import {
 } from './api/assistant/chat.js';
 import { processAssistantTranscribe } from './api/assistant/transcribe.js';
 import { processAssistantTts } from './api/assistant/tts.js';
+import { processParseWarrantyImage } from './api/assistant/parse-warranty-image.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,6 +45,11 @@ async function startServer() {
 
   app.post('/api/assistant/tts', async (req, res) => {
     const result = await processAssistantTts(req.body || {});
+    return res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/assistant/parse-warranty-image', async (req, res) => {
+    const result = await processParseWarrantyImage(req.body || {});
     return res.status(result.status).json(result.body);
   });
 

@@ -38,8 +38,11 @@ import {
   PersonalEvent,
   PersonalEventCategory,
   QuickNote,
-  QuickNoteColor
+  QuickNoteColor,
+  WarrantyOrder,
+  WarrantyStatus
 } from './types';
+import { isValidWarrantyStatus } from './utils/warrantyHelpers';
 import { INITIAL_SAMPLE_TOOLS, CATEGORY_NAMES } from './data/defaultTools';
 import { HeaderBar, AppTab } from './components/HeaderBar';
 import { SidebarNav } from './components/SidebarNav';
@@ -50,7 +53,7 @@ import { BottomNavBar } from './components/BottomNavBar';
 import { ContextMenu } from './components/ContextMenu';
 import { BackupView, BackupRecord } from './components/BackupView';
 import { SettingsView } from './components/SettingsView';
-import { ReportsView } from './components/ReportsView';
+import { ReportsView, ReportSubTab } from './components/ReportsView';
 import { DashboardView } from './components/DashboardView';
 import { StudyScheduleView } from './components/StudyScheduleView';
 import { NotificationPopup } from './components/NotificationPopup';
@@ -287,6 +290,19 @@ export default function App() {
     } catch {
       return '';
     }
+  });
+
+  const [warrantyOrders, setWarrantyOrders] = useState<WarrantyOrder[]>(() => {
+    try {
+      const saved = localStorage.getItem('toolhub_warranty_orders_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
   });
 
   // Navigation & Filters
@@ -701,7 +717,7 @@ export default function App() {
   const lastSyncedAckSigRef = useRef<string>('');
   const [activeTaskReminders, setActiveTaskReminders] = useState<ActiveTaskReminder[]>([]);
   const lastTaskAlertAtRef = useRef<Record<string, number>>({});
-  const [reportSubTab, setReportSubTab] = useState<'hourly' | 'shift'>('hourly');
+  const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('hourly');
   const notifiedIdsRef = useRef<Set<string>>(new Set());
   const [reportSyncReady, setReportSyncReady] = useState<boolean>(false);
   const lastSyncedReportSigRef = useRef<string>('');
@@ -1511,6 +1527,7 @@ export default function App() {
     let unsubPersonalEvents: (() => void) | null = null;
     let unsubQuickNotes: (() => void) | null = null;
     let unsubUserPref: (() => void) | null = null;
+    let unsubWarrantyOrders: (() => void) | null = null;
 
     const cleanupListeners = () => {
       if (unsubTools) {
@@ -1540,6 +1557,10 @@ export default function App() {
       if (unsubUserPref) {
         unsubUserPref();
         unsubUserPref = null;
+      }
+      if (unsubWarrantyOrders) {
+        unsubWarrantyOrders();
+        unsubWarrantyOrders = null;
       }
     };
 
@@ -1821,6 +1842,42 @@ export default function App() {
           },
           (error) => {
             handleFirestoreError(error, OperationType.GET, `userPreferences/${user.uid}`);
+          }
+        );
+
+        const warrantyOrdersQuery = query(
+          collection(db, 'warrantyOrders'),
+          where('userId', '==', user.uid),
+          limit(300)
+        );
+        unsubWarrantyOrders = onSnapshot(
+          warrantyOrdersQuery,
+          (snapshot) => {
+            const remoteOrders: WarrantyOrder[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data();
+              const status: WarrantyStatus = isValidWarrantyStatus(data.status)
+                ? data.status
+                : 'repairing';
+              remoteOrders.push({
+                id: docSnap.id,
+                userId: data.userId,
+                soCode: typeof data.soCode === 'string' ? data.soCode : '',
+                receivedAt: typeof data.receivedAt === 'string' ? data.receivedAt : '',
+                dueAt: typeof data.dueAt === 'string' ? data.dueAt : '',
+                status,
+                customerContacted: Boolean(data.customerContacted),
+                customerInfo: typeof data.customerInfo === 'string' ? data.customerInfo : '',
+                deviceName: typeof data.deviceName === 'string' ? data.deviceName : '',
+                note: typeof data.note === 'string' ? data.note : '',
+                createdAt: data.createdAt,
+                updatedAt: data.updatedAt
+              });
+            });
+            setWarrantyOrders(remoteOrders);
+          },
+          (error) => {
+            handleFirestoreError(error, OperationType.LIST, 'warrantyOrders');
           }
         );
 
@@ -2213,6 +2270,14 @@ export default function App() {
       // ignore
     }
   }, [quickNotes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('toolhub_warranty_orders_v1', JSON.stringify(warrantyOrders));
+    } catch {
+      // ignore
+    }
+  }, [warrantyOrders]);
 
   // Handle Android APK Google Sign-In callback (toolhub://auth#id_token=...&access_token=...)
   const lastHandledAuthUrlRef = useRef<string>('');
@@ -3724,6 +3789,377 @@ export default function App() {
     }
   };
 
+  // Warranty Orders (SO) CRUD + Smart Batch Merge/Replace
+  const handleSaveWarrantyOrder = async (
+    data: Omit<WarrantyOrder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
+    editingId?: string
+  ) => {
+    const soCode = data.soCode.trim().toUpperCase().slice(0, 60);
+    const receivedAt = data.receivedAt.trim().slice(0, 30);
+    const dueAt = data.dueAt.trim().slice(0, 30);
+    const status: WarrantyStatus = isValidWarrantyStatus(data.status) ? data.status : 'received';
+    const customerContacted = Boolean(data.customerContacted);
+    const customerInfo = (data.customerInfo || '').trim().slice(0, 100);
+    const deviceName = (data.deviceName || '').trim().slice(0, 120);
+    const note = (data.note || '').trim().slice(0, 240);
+    if (!soCode || !receivedAt || !dueAt) return;
+
+    const nowIso = new Date().toISOString();
+
+    if (editingId) {
+      if (currentUser) {
+        try {
+          await updateDoc(doc(db, 'warrantyOrders', editingId), {
+            soCode,
+            receivedAt,
+            dueAt,
+            status,
+            customerContacted,
+            customerInfo,
+            deviceName,
+            note,
+            updatedAt: nowIso
+          });
+          showToast(`Đã cập nhật phiếu ${soCode}`);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `warrantyOrders/${editingId}`);
+        }
+      } else {
+        setWarrantyOrders((prev) =>
+          prev.map((item) =>
+            item.id === editingId
+              ? {
+                  ...item,
+                  soCode,
+                  receivedAt,
+                  dueAt,
+                  status,
+                  customerContacted,
+                  customerInfo,
+                  deviceName,
+                  note,
+                  updatedAt: nowIso
+                }
+              : item
+          )
+        );
+        showToast(`Đã cập nhật phiếu ${soCode}`);
+      }
+      return;
+    }
+
+    const orderId = `wo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (currentUser) {
+      try {
+        await setDoc(doc(db, 'warrantyOrders', orderId), {
+          userId: currentUser.uid,
+          soCode,
+          receivedAt,
+          dueAt,
+          status,
+          customerContacted,
+          customerInfo,
+          deviceName,
+          note,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+        showToast(`Đã thêm phiếu ${soCode}`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `warrantyOrders/${orderId}`);
+      }
+    } else {
+      setWarrantyOrders((prev) => [
+        {
+          id: orderId,
+          soCode,
+          receivedAt,
+          dueAt,
+          status,
+          customerContacted,
+          customerInfo,
+          deviceName,
+          note,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        ...prev
+      ]);
+      showToast(`Đã thêm phiếu ${soCode}`);
+    }
+  };
+
+  const handleImportWarrantyOrders = async (
+    items: Array<{
+      soCode: string;
+      receivedAt: string;
+      dueAt: string;
+      status: WarrantyStatus;
+      deviceName?: string;
+      customerInfo?: string;
+      note?: string;
+    }>,
+    mode: 'merge' | 'replace'
+  ) => {
+    if (items.length === 0) return;
+    const nowIso = new Date().toISOString();
+
+    const executeImport = async () => {
+      const existingBySo = new Map<string, WarrantyOrder>();
+      warrantyOrders.forEach((o) => existingBySo.set(o.soCode.trim().toUpperCase(), o));
+
+      if (currentUser) {
+        try {
+          const batch = writeBatch(db);
+          if (mode === 'replace') {
+            warrantyOrders.forEach((oldItem) => {
+              batch.delete(doc(db, 'warrantyOrders', oldItem.id));
+            });
+          }
+
+          let added = 0;
+          let updated = 0;
+
+          items.slice(0, 200).forEach((raw, idx) => {
+            const soCode = raw.soCode.trim().toUpperCase().slice(0, 60);
+            const receivedAt = raw.receivedAt.trim().slice(0, 30);
+            const dueAt = raw.dueAt.trim().slice(0, 30);
+            const status: WarrantyStatus = isValidWarrantyStatus(raw.status)
+              ? raw.status
+              : 'repairing';
+            const deviceName = (raw.deviceName || '').trim().slice(0, 120);
+            const customerInfo = (raw.customerInfo || '').trim().slice(0, 100);
+            const note = (raw.note || '').trim().slice(0, 240);
+            if (!soCode || !receivedAt || !dueAt) return;
+
+            const existing = mode === 'merge' ? existingBySo.get(soCode) : undefined;
+            if (existing) {
+              batch.update(doc(db, 'warrantyOrders', existing.id), {
+                soCode,
+                receivedAt,
+                dueAt,
+                status,
+                ...(deviceName ? { deviceName } : {}),
+                ...(customerInfo ? { customerInfo } : {}),
+                ...(note ? { note } : {}),
+                updatedAt: nowIso
+              });
+              updated += 1;
+            } else {
+              const orderId = `wo_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+              batch.set(doc(db, 'warrantyOrders', orderId), {
+                userId: currentUser.uid,
+                soCode,
+                receivedAt,
+                dueAt,
+                status,
+                customerInfo,
+                deviceName,
+                note,
+                createdAt: nowIso,
+                updatedAt: nowIso
+              });
+              added += 1;
+            }
+          });
+
+          await batch.commit();
+          showToast(
+            mode === 'replace'
+              ? `Đã lưu ${added} phiếu bảo hành mới`
+              : `Đã thêm ${added} phiếu, cập nhật ${updated} phiếu SO`
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'warrantyOrders');
+        }
+      } else {
+        let added = 0;
+        let updated = 0;
+        const nextMap = new Map<string, WarrantyOrder>();
+        if (mode === 'merge') {
+          warrantyOrders.forEach((o) => nextMap.set(o.soCode.trim().toUpperCase(), o));
+        }
+
+        items.slice(0, 200).forEach((raw, idx) => {
+          const soCode = raw.soCode.trim().toUpperCase().slice(0, 60);
+          const receivedAt = raw.receivedAt.trim().slice(0, 30);
+          const dueAt = raw.dueAt.trim().slice(0, 30);
+          const status: WarrantyStatus = isValidWarrantyStatus(raw.status)
+            ? raw.status
+            : 'repairing';
+          const deviceName = (raw.deviceName || '').trim().slice(0, 120);
+          const customerInfo = (raw.customerInfo || '').trim().slice(0, 100);
+          const note = (raw.note || '').trim().slice(0, 240);
+          if (!soCode || !receivedAt || !dueAt) return;
+
+          const existing = nextMap.get(soCode);
+          if (existing) {
+            nextMap.set(soCode, {
+              ...existing,
+              receivedAt,
+              dueAt,
+              status,
+              deviceName: deviceName || existing.deviceName || '',
+              customerInfo: customerInfo || existing.customerInfo || '',
+              note: note || existing.note || '',
+              updatedAt: nowIso
+            });
+            updated += 1;
+          } else {
+            const orderId = `wo_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+            nextMap.set(soCode, {
+              id: orderId,
+              soCode,
+              receivedAt,
+              dueAt,
+              status,
+              customerInfo,
+              deviceName,
+              note,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            });
+            added += 1;
+          }
+        });
+
+        setWarrantyOrders(Array.from(nextMap.values()));
+        showToast(
+          mode === 'replace'
+            ? `Đã lưu ${added} phiếu bảo hành mới`
+            : `Đã thêm ${added} phiếu, cập nhật ${updated} phiếu SO`
+        );
+      }
+    };
+
+    if (mode === 'replace' && warrantyOrders.length > 0) {
+      setConfirmDialog({
+        title: 'Thay thế toàn bộ danh sách phiếu SO?',
+        description: `Thao tác này sẽ xóa ${warrantyOrders.length} phiếu cũ và thay bằng ${items.length} phiếu vừa dán.`,
+        confirmLabel: 'Thay thế',
+        destructive: true,
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          await executeImport();
+        }
+      });
+      return;
+    }
+
+    await executeImport();
+  };
+
+  const handleUpdateWarrantyStatus = async (id: string, status: WarrantyStatus) => {
+    const target = warrantyOrders.find((o) => o.id === id);
+    if (!target || target.status === status) return;
+    const nowIso = new Date().toISOString();
+    // Reset contact flag to false (Chưa LH) when newly arriving at shop
+    const nextContacted = status === 'at_shop' ? false : Boolean(target.customerContacted);
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'warrantyOrders', id), {
+          status,
+          customerContacted: nextContacted,
+          updatedAt: nowIso
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `warrantyOrders/${id}`);
+      }
+    } else {
+      setWarrantyOrders((prev) =>
+        prev.map((o) =>
+          o.id === id
+            ? { ...o, status, customerContacted: nextContacted, updatedAt: nowIso }
+            : o
+        )
+      );
+    }
+  };
+
+  const handleToggleWarrantyContacted = async (id: string, contacted: boolean) => {
+    const target = warrantyOrders.find((o) => o.id === id);
+    if (!target) return;
+    const nowIso = new Date().toISOString();
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, 'warrantyOrders', id), {
+          customerContacted: contacted,
+          updatedAt: nowIso
+        });
+        showToast(
+          contacted
+            ? `Đã đánh dấu Đã LH khách (${target.soCode})`
+            : `Đã chuyển về Chưa LH (${target.soCode})`
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `warrantyOrders/${id}`);
+      }
+    } else {
+      setWarrantyOrders((prev) =>
+        prev.map((o) =>
+          o.id === id ? { ...o, customerContacted: contacted, updatedAt: nowIso } : o
+        )
+      );
+      showToast(
+        contacted
+          ? `Đã đánh dấu Đã LH khách (${target.soCode})`
+          : `Đã chuyển về Chưa LH (${target.soCode})`
+      );
+    }
+  };
+
+  const handleDeleteWarrantyOrder = (id: string) => {
+    const target = warrantyOrders.find((o) => o.id === id);
+    if (!target) return;
+    setConfirmDialog({
+      title: `Xóa phiếu ${target.soCode}?`,
+      description: 'Phiếu bảo hành này sẽ bị xóa khỏi danh sách theo dõi.',
+      confirmLabel: 'Xóa phiếu',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            await deleteDoc(doc(db, 'warrantyOrders', id));
+            showToast(`Đã xóa phiếu ${target.soCode}`);
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `warrantyOrders/${id}`);
+          }
+        } else {
+          setWarrantyOrders((prev) => prev.filter((o) => o.id !== id));
+          showToast(`Đã xóa phiếu ${target.soCode}`);
+        }
+      }
+    });
+  };
+
+  const handleClearReturnedWarranties = () => {
+    const returned = warrantyOrders.filter((o) => o.status === 'returned_to_customer');
+    if (returned.length === 0) return;
+    setConfirmDialog({
+      title: `Dọn ${returned.length} phiếu đã trả khách?`,
+      description: 'Các phiếu ở trạng thái Xanh da trời · Đỏ (đã trả khách) sẽ được xóa gọn.',
+      confirmLabel: 'Dọn ngay',
+      destructive: true,
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (currentUser) {
+          try {
+            const batch = writeBatch(db);
+            returned.forEach((item) => batch.delete(doc(db, 'warrantyOrders', item.id)));
+            await batch.commit();
+            showToast(`Đã dọn ${returned.length} phiếu đã trả khách`);
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, 'warrantyOrders');
+          }
+        } else {
+          setWarrantyOrders((prev) => prev.filter((o) => o.status !== 'returned_to_customer'));
+          showToast(`Đã dọn ${returned.length} phiếu đã trả khách`);
+        }
+      }
+    });
+  };
+
   // Copy Quick Report (Hourly)
   const handleCopyHourlyReport = (slotOverride?: HourlySlot) => {
     const slotToUse = slotOverride ?? activeHourlySlot;
@@ -4629,8 +5065,16 @@ export default function App() {
             onSavePastedPersonalEvents={handleSavePastedPersonalEvents}
             onDeletePersonalEvent={handleDeletePersonalEvent}
             onBulkDeletePersonalEvents={handleBulkDeletePersonalEvents}
-            onOpenReports={() => setActiveTab('reports')}
+            onOpenReports={() => {
+              setReportSubTab('hourly');
+              setActiveTab('reports');
+            }}
             onOpenStudy={() => setActiveTab('study')}
+            warrantyOrders={warrantyOrders}
+            onOpenWarranty={() => {
+              setReportSubTab('warranty');
+              setActiveTab('reports');
+            }}
             inProgressTaskKeys={inProgressTaskKeys}
             dueTaskIds={activeTaskReminders
               .filter((r) => r.kind === 'task' && Boolean(r.task))
@@ -4939,6 +5383,14 @@ export default function App() {
             onTestReminder={handleTestReminder}
             onRequestBrowserNotify={handleRequestBrowserNotify}
             initialSubTab={reportSubTab}
+            warrantyOrders={warrantyOrders}
+            onSaveWarrantyOrder={handleSaveWarrantyOrder}
+            onImportWarrantyOrders={handleImportWarrantyOrders}
+            onChangeWarrantyStatus={handleUpdateWarrantyStatus}
+            onToggleWarrantyContacted={handleToggleWarrantyContacted}
+            onDeleteWarrantyOrder={handleDeleteWarrantyOrder}
+            onClearReturnedWarranties={handleClearReturnedWarranties}
+            onCopyText={handleCopyText}
             onHaptic={triggerHaptic}
           />
         )}

@@ -73,14 +73,42 @@ interface CachedTtsClip {
 const VoiceAlert = registerPlugin<VoiceAlertNativePlugin>('VoiceAlert');
 
 const SCHEDULED_VOICE_IDS_KEY = 'toolhub_scheduled_voice_ids_v1';
+const CLOUD_TTS_COOLDOWN_KEY = 'toolhub_cloud_tts_cooldown_until_v1';
+const PERSISTENT_TTS_CACHE_NAME = 'toolhub-tts-audio-v1';
 const MAX_TTS_CACHE_ITEMS = 32;
-const CLOUD_TTS_TIMEOUT_MS = 4500;
+const CLOUD_TTS_TIMEOUT_MS = 5500;
 const CLOUD_TTS_COOLDOWN_MS = 60000;
+const MAX_CLIENT_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours cap so user gets fresh check later
+
+function readPersistedTtsCooldown(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(CLOUD_TTS_COOLDOWN_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed > Date.now() ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writePersistedTtsCooldown(untilMs: number): void {
+  cloudTtsCooldownUntil = untilMs;
+  if (typeof window === 'undefined') return;
+  try {
+    if (untilMs > Date.now()) {
+      window.localStorage.setItem(CLOUD_TTS_COOLDOWN_KEY, String(untilMs));
+    } else {
+      window.localStorage.removeItem(CLOUD_TTS_COOLDOWN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 let activeCloudAudio: HTMLAudioElement | null = null;
 let activeCloudOnEnd: (() => void) | null = null;
 let activeTtsAbortController: AbortController | null = null;
-let cloudTtsCooldownUntil = 0;
+let cloudTtsCooldownUntil = readPersistedTtsCooldown();
 let playbackToken = 0;
 const ttsClipCache = new Map<string, CachedTtsClip>();
 
@@ -233,6 +261,60 @@ function base64ToBlobUrl(base64: string, mimeType: string): string {
   return URL.createObjectURL(blob);
 }
 
+function hashTtsCacheKey(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    const c = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}_${input.length}`;
+}
+
+function getPersistentCacheRequestUrl(key: string): string {
+  return `https://toolhub-tts.local/v1/${hashTtsCacheKey(key.toLowerCase())}`;
+}
+
+async function readPersistentTtsClip(key: string): Promise<CachedTtsClip | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await window.caches.open(PERSISTENT_TTS_CACHE_NAME);
+    const res = await cache.match(getPersistentCacheRequestUrl(key));
+    if (!res) return null;
+    const data = (await res.json().catch(() => null)) as {
+      base64?: string;
+      mimeType?: string;
+    } | null;
+    if (!data?.base64) return null;
+    const mimeType = data.mimeType || 'audio/wav';
+    const blobUrl = base64ToBlobUrl(data.base64, mimeType);
+    const clip: CachedTtsClip = { base64: data.base64, mimeType, blobUrl };
+    cacheTtsClip(key, clip);
+    return clip;
+  } catch {
+    return null;
+  }
+}
+
+async function writePersistentTtsClip(key: string, clip: CachedTtsClip): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await window.caches.open(PERSISTENT_TTS_CACHE_NAME);
+    const keys = await cache.keys();
+    if (keys.length >= MAX_TTS_CACHE_ITEMS) {
+      await cache.delete(keys[0]);
+    }
+    const payload = JSON.stringify({ base64: clip.base64, mimeType: clip.mimeType });
+    await cache.put(
+      getPersistentCacheRequestUrl(key),
+      new Response(payload, { headers: { 'Content-Type': 'application/json' } })
+    );
+  } catch {
+    // ignore Cache Storage quota/privacy errors
+  }
+}
+
 function cacheTtsClip(key: string, clip: CachedTtsClip): void {
   if (ttsClipCache.size >= MAX_TTS_CACHE_ITEMS) {
     const oldestKey = ttsClipCache.keys().next().value;
@@ -267,6 +349,13 @@ async function playCloudVietnameseTts(
 
   const cacheKey = text.slice(0, 700);
   let clip = ttsClipCache.get(cacheKey);
+
+  if (!clip) {
+    clip = (await readPersistentTtsClip(cacheKey)) || undefined;
+    if (myToken !== playbackToken) {
+      return 'unsupported';
+    }
+  }
 
   if (!clip) {
     if (
@@ -305,8 +394,17 @@ async function playCloudVietnameseTts(
       }
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok || !contentType.includes('application/json')) {
-        if (response.status >= 500 || response.status === 429 || response.status === 408) {
-          cloudTtsCooldownUntil = Date.now() + CLOUD_TTS_COOLDOWN_MS;
+        if (response.status === 429) {
+          const errData = (await response.json().catch(() => ({}))) as {
+            retryAfterSeconds?: number;
+          };
+          const retryMs =
+            typeof errData?.retryAfterSeconds === 'number' && errData.retryAfterSeconds > 0
+              ? Math.min(MAX_CLIENT_COOLDOWN_MS, Math.max(CLOUD_TTS_COOLDOWN_MS, errData.retryAfterSeconds * 1000))
+              : 15 * 60 * 1000;
+          writePersistedTtsCooldown(Date.now() + retryMs);
+        } else if (response.status >= 500 || response.status === 408) {
+          writePersistedTtsCooldown(Date.now() + CLOUD_TTS_COOLDOWN_MS);
         }
         return 'unsupported';
       }
@@ -321,14 +419,15 @@ async function playCloudVietnameseTts(
       const blobUrl = base64ToBlobUrl(data.audioBase64, mimeType);
       clip = { base64: data.audioBase64, mimeType, blobUrl };
       cacheTtsClip(cacheKey, clip);
-      cloudTtsCooldownUntil = 0;
+      void writePersistentTtsClip(cacheKey, clip);
+      writePersistedTtsCooldown(0);
     } catch {
       if (timeoutId !== null) window.clearTimeout(timeoutId);
       if (activeTtsAbortController === controller) {
         activeTtsAbortController = null;
       }
       if (myToken === playbackToken) {
-        cloudTtsCooldownUntil = Date.now() + CLOUD_TTS_COOLDOWN_MS;
+        writePersistedTtsCooldown(Date.now() + CLOUD_TTS_COOLDOWN_MS);
       }
       return 'unsupported';
     }

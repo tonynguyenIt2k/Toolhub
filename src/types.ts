@@ -109,3 +109,27 @@ export interface QuickNote {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type WarrantyStatus =
+  | 'received'
+  | 'dispatching'
+  | 'repairing'
+  | 'returning'
+  | 'at_shop'
+  | 'returned_to_customer';
+
+export interface WarrantyOrder {
+  id: string;
+  userId?: string;
+  soCode: string;          // VD: SO.679VX.26.12.000013
+  receivedAt: string;      // VD: 20/12/26 21:01
+  dueAt: string;           // VD: 17/01/27 20:35
+  status: WarrantyStatus;  // 6 trạng thái màu chuẩn CellphoneS
+  customerContacted?: boolean; // Khi ở trạng thái "at_shop": false = Chưa LH, true = Đã LH
+  customerInfo?: string;   // Tên khách / SĐT (tùy chọn)
+  deviceName?: string;     // Tên máy / lỗi (tùy chọn)
+  note?: string;           // Ghi chú thêm (tùy chọn)
+  createdAt?: string;
+  updatedAt?: string;
+}
+

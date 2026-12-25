@@ -1,5 +1,5 @@
 {
-  "version": "1.5.32",
-  "releasedAt": "2026-12-22T09:40:00.000Z",
-  "notes": "Bổ sung Lịch Âm Việt Nam (ngày âm, Mùng 1, Rằm, năm Can Chi) và danh sách đầy đủ các ngày lễ Dương lịch & Âm lịch trên Lịch tháng, Lịch năm, thẻ Chào buổi ngày và Trợ lý mini."
+  "version": "1.5.37",
+  "releasedAt": "2026-12-25T13:12:00.000Z",
+  "notes": "Thiết kế lại giao diện Bảo hành SO hiện đại và chuyên nghiệp hơn (bỏ chấm 2 màu thừa thãi, nền thẻ trung tính tinh gọn, không cắt chữ mã SO hay trạng thái trên mobile) và thêm cache + fallback giọng đọc tiếng Việt tránh lỗi quá hạn mức 429."
 }

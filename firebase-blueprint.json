@@ -499,6 +499,84 @@
         "preferredName",
         "updatedAt"
       ]
+    },
+    "warrantyOrder": {
+      "title": "WarrantyOrder",
+      "description": "A warranty/repair SO ticket tracked by received time, due time, SO code, and 6-stage CellphoneS color status",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "The UID of the owner"
+        },
+        "soCode": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Service Order code e.g. SO.679VX.26.12.000013"
+        },
+        "receivedAt": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Received date/time string e.g. 20/12/26 21:01"
+        },
+        "dueAt": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Due/expected return date/time string e.g. 17/01/27 20:35"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "received",
+            "dispatching",
+            "repairing",
+            "returning",
+            "at_shop",
+            "returned_to_customer"
+          ],
+          "description": "6-stage warranty workflow status mapped to ERP color pairs"
+        },
+        "customerContacted": {
+          "type": "boolean",
+          "description": "When status is at_shop, tracks whether KTM has contacted the customer (false = Chưa LH, true = Đã LH)"
+        },
+        "customerInfo": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional customer name or phone"
+        },
+        "deviceName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional device model or issue summary"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional extra technician note"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Creation timestamp ISO string"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Last update timestamp ISO string"
+        }
+      },
+      "required": [
+        "userId",
+        "soCode",
+        "receivedAt",
+        "dueAt",
+        "status"
+      ]
     }
   },
   "firestore": {
@@ -533,6 +611,10 @@
     "/userPreferences/{prefUserId}": {
       "schema": "userPreference",
       "description": "Private user preference document keyed by owner UID storing preferred salutation name"
+    },
+    "/warrantyOrders/{orderId}": {
+      "schema": "warrantyOrder",
+      "description": "Collection of warranty SO tickets tracked by their authenticated owner"
     }
   }
 }
