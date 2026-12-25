@@ -735,34 +735,74 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
         {/* Action Toolbar: Zero overflow on 360px mobile & desktop */}
         <div className="p-3 sm:p-4 border-b border-light-outline-variant/70 dark:border-white/[0.07] flex flex-col gap-2.5 sm:gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            {/* Search Bar + Compact Secondary Utility Icons (always fits cleanly) */}
-            <div className="flex items-center gap-1.5 flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-1 min-w-0 rounded-[11px] bg-light-background/90 dark:bg-[#0D131E] border border-light-outline-variant/85 dark:border-white/[0.09] px-3 h-9.5 focus-within:border-light-primary/60 dark:focus-within:border-dark-primary/70 transition-colors">
-                <span
-                  className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-slate-400 shrink-0"
-                  aria-hidden="true"
+            {/* Search Bar: Clean full-width on mobile, flex-1 on desktop */}
+            <div className="flex items-center gap-2 flex-1 min-w-0 rounded-[11px] bg-light-background/90 dark:bg-[#0D131E] border border-light-outline-variant/85 dark:border-white/[0.09] px-3 h-9.5 focus-within:border-light-primary/60 dark:focus-within:border-dark-primary/70 transition-colors">
+              <span
+                className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-slate-400 shrink-0"
+                aria-hidden="true"
+              >
+                search
+              </span>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm mã SO, tên máy, khách..."
+                aria-label="Tìm phiếu bảo hành"
+                className="w-full bg-transparent border-0 p-0 text-[13px] text-light-on-surface dark:text-white placeholder:text-light-on-surface-variant/70 dark:placeholder:text-slate-500 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa tìm kiếm"
+                  className="text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white cursor-pointer"
                 >
-                  search
+                  <span className="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              )}
+            </div>
+
+            {/* Action Row: Dán + simple (+) on mobile + Sao chép + utility icons */}
+            <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => openPasteModal(false)}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 px-4 rounded-[11px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/50"
+                title="Dán bảng SO, dán ảnh (Ctrl+V) hoặc chọn ảnh chụp"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  content_paste_go
                 </span>
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm mã SO, tên máy, khách..."
-                  aria-label="Tìm phiếu bảo hành"
-                  className="w-full bg-transparent border-0 p-0 text-[13px] text-light-on-surface dark:text-white placeholder:text-light-on-surface-variant/70 dark:placeholder:text-slate-500 focus:outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Xóa tìm kiếm"
-                    className="text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
-                  </button>
-                )}
-              </div>
+                <span>Dán</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={openAddModal}
+                aria-label="Thêm phiếu bảo hành"
+                title="Thêm phiếu thủ công"
+                className="inline-flex items-center justify-center gap-1 w-9.5 sm:w-auto h-9.5 sm:px-3 rounded-[11px] border border-light-outline-variant/90 dark:border-white/[0.12] bg-light-surface dark:bg-white/[0.05] text-light-on-surface dark:text-slate-100 hover:bg-light-surface-variant/80 dark:hover:bg-white/[0.09] text-[12.5px] font-semibold active:scale-[0.98] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  add
+                </span>
+                <span className="hidden sm:inline">Thêm</span>
+              </button>
+
+              {filteredOrders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyFilteredList}
+                  aria-label="Sao chép danh sách phiếu"
+                  title="Sao chép danh sách hiện tại"
+                  className="inline-flex items-center justify-center w-9.5 h-9.5 rounded-[11px] border border-light-outline-variant/90 dark:border-white/[0.12] bg-light-surface dark:bg-white/[0.05] text-light-on-surface-variant dark:text-slate-300 hover:text-light-primary dark:hover:text-white active:scale-[0.98] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    content_copy
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -784,20 +824,6 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
                 </span>
               </button>
 
-              {filteredOrders.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleCopyFilteredList}
-                  aria-label="Sao chép danh sách phiếu"
-                  title="Sao chép danh sách hiện tại"
-                  className="inline-flex items-center justify-center w-9.5 h-9.5 rounded-[11px] border border-light-outline-variant/85 dark:border-white/[0.09] bg-light-background/60 dark:bg-[#0D131E]/80 text-light-on-surface-variant dark:text-slate-400 hover:text-light-primary dark:hover:text-white transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
-                >
-                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                    content_copy
-                  </span>
-                </button>
-              )}
-
               {summary.returned > 0 && (
                 <button
                   type="button"
@@ -814,48 +840,6 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
                   </span>
                 </button>
               )}
-            </div>
-
-            {/* Primary Actions: Crisp, evenly balanced, zero clipping */}
-            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => openPasteModal(false)}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 px-3.5 rounded-[11px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[12.5px] font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/50"
-                title="Dán bảng chữ hoặc bấm Ctrl+V ảnh chụp bảng SO"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  content_paste_go
-                </span>
-                <span className="sm:hidden">Dán SO</span>
-                <span className="hidden sm:inline">Dán bảng / ảnh</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openPasteModal(true)}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 px-3.5 rounded-[11px] border border-light-outline-variant/90 dark:border-white/[0.12] bg-light-surface dark:bg-white/[0.05] text-light-on-surface dark:text-slate-100 hover:bg-light-surface-variant/80 dark:hover:bg-white/[0.09] text-[12.5px] font-semibold active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
-                title="Chọn ảnh chụp màn hình bảng SO để AI tự đọc mã & trạng thái"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  document_scanner
-                </span>
-                <span className="sm:hidden">Quét ảnh</span>
-                <span className="hidden sm:inline">Quét ảnh SO</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={openAddModal}
-                aria-label="Thêm phiếu bảo hành"
-                title="Thêm phiếu thủ công"
-                className="inline-flex items-center justify-center gap-1 w-9.5 sm:w-auto h-9.5 sm:px-3 rounded-[11px] border border-light-outline-variant/90 dark:border-white/[0.12] bg-light-surface dark:bg-white/[0.05] text-light-on-surface dark:text-slate-100 hover:bg-light-surface-variant/80 dark:hover:bg-white/[0.09] text-[12.5px] font-semibold active:scale-[0.98] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary/40"
-              >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  add
-                </span>
-                <span className="hidden sm:inline">Thêm</span>
-              </button>
             </div>
           </div>
 
@@ -969,28 +953,18 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
               <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
                 <button
                   type="button"
-                  onClick={() => openPasteModal(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-[11px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-semibold hover:opacity-95 cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    document_scanner
-                  </span>
-                  <span>Quét / Dán ảnh SO</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => openPasteModal(false)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-[11px] bg-[#E8F1FF] hover:bg-[#D9E8FF] text-[#0B57D0] border border-[#C7DDFC] dark:bg-[#1B2E4E] dark:text-[#8EC0FF] dark:border-[#2C4978] text-[13px] font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-9.5 px-4 rounded-[11px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-[13px] font-semibold hover:opacity-95 cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                     content_paste_go
                   </span>
-                  <span>Dán bảng chữ</span>
+                  <span>Dán</span>
                 </button>
                 <button
                   type="button"
                   onClick={openAddModal}
-                  className="inline-flex items-center gap-1 h-9 px-3.5 rounded-[11px] bg-light-surface-variant dark:bg-dark-surface-variant text-light-on-surface dark:text-dark-on-surface text-[13px] font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1 h-9.5 px-3.5 rounded-[11px] border border-light-outline-variant/90 dark:border-white/[0.12] bg-light-surface dark:bg-white/[0.05] text-light-on-surface dark:text-slate-100 text-[13px] font-semibold cursor-pointer"
                 >
                   <span>+ Thêm thủ công</span>
                 </button>

@@ -1,5 +1,5 @@
 {
-  "version": "1.5.37",
-  "releasedAt": "2026-12-25T13:12:00.000Z",
-  "notes": "Thiết kế lại giao diện Bảo hành SO hiện đại và chuyên nghiệp hơn (bỏ chấm 2 màu thừa thãi, nền thẻ trung tính tinh gọn, không cắt chữ mã SO hay trạng thái trên mobile) và thêm cache + fallback giọng đọc tiếng Việt tránh lỗi quá hạn mức 429."
+  "version": "1.5.39",
+  "releasedAt": "2026-12-25T14:38:00.000Z",
+  "notes": "Thu gọn thanh công cụ Bảo hành SO: nút chính chỉ ghi Dán, bên cạnh là dấu + đơn giản trên mobile và nút sao chép gọn gàng."
 }
