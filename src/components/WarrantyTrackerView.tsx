@@ -221,7 +221,6 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
   onHaptic
 }) => {
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
-  const [searchQuery, setSearchQuery] = useState('');
   const [showLegend, setShowLegend] = useState(false);
   const [swipedOrderId, setSwipedOrderId] = useState<string | null>(null);
 
@@ -310,7 +309,6 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
 
   // Filtered list
   const filteredOrders = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return sortedOrders.filter((order) => {
       if (filterMode === 'urgent') {
         const urg = getWarrantyUrgency(order, now);
@@ -324,23 +322,9 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
       } else if (filterMode !== 'all') {
         if (order.status !== filterMode) return false;
       }
-
-      if (!q) return true;
-      return (
-        order.soCode.toLowerCase().includes(q) ||
-        order.receivedAt.toLowerCase().includes(q) ||
-        order.dueAt.toLowerCase().includes(q) ||
-        (order.deviceName || '').toLowerCase().includes(q) ||
-        (order.customerInfo || '').toLowerCase().includes(q) ||
-        (order.note || '').toLowerCase().includes(q) ||
-        (WARRANTY_STATUS_MAP[order.status]?.shortLabel || '').toLowerCase().includes(q) ||
-        (order.status === 'at_shop' &&
-          (order.customerContacted ? 'đã lh da lh đã liên hệ' : 'chưa lh chua lh chưa liên hệ').includes(
-            q
-          ))
-      );
+      return true;
     });
-  }, [sortedOrders, filterMode, searchQuery]);
+  }, [sortedOrders, filterMode]);
 
   // Live parsed candidates for Paste + Image OCR Modal
   const parsedCandidates = useMemo<ImageParsedCandidate[]>(() => {
@@ -732,39 +716,11 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
 
       {/* Main Card: Clean Toolbar + Segmented Filter Tabs + Order List */}
       <section className="soft-glass-card rounded-[18px] overflow-hidden flex flex-col">
-        {/* Action Toolbar: Zero overflow on 360px mobile & desktop */}
+        {/* Action Toolbar: Compact actions + segmented stage filter tabs */}
         <div className="p-3 sm:p-4 border-b border-light-outline-variant/70 dark:border-white/[0.07] flex flex-col gap-2.5 sm:gap-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            {/* Search Bar: Clean full-width on mobile, flex-1 on desktop */}
-            <div className="flex items-center gap-2 flex-1 min-w-0 rounded-[11px] bg-light-background/90 dark:bg-[#0D131E] border border-light-outline-variant/85 dark:border-white/[0.09] px-3 h-9.5 focus-within:border-light-primary/60 dark:focus-within:border-dark-primary/70 transition-colors">
-              <span
-                className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-slate-400 shrink-0"
-                aria-hidden="true"
-              >
-                search
-              </span>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm mã SO, tên máy, khách..."
-                aria-label="Tìm phiếu bảo hành"
-                className="w-full bg-transparent border-0 p-0 text-[13px] text-light-on-surface dark:text-white placeholder:text-light-on-surface-variant/70 dark:placeholder:text-slate-500 focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Xóa tìm kiếm"
-                  className="text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">close</span>
-                </button>
-              )}
-            </div>
-
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             {/* Action Row: Dán + simple (+) on mobile + Sao chép + utility icons */}
-            <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+            <div className="flex items-center gap-1.5 w-full lg:w-auto lg:order-2 shrink-0">
               <button
                 type="button"
                 onClick={() => openPasteModal(false)}
@@ -841,50 +797,50 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
                 </button>
               )}
             </div>
-          </div>
 
-          {/* Clean Segmented Stage Filter Tabs (Zero color dots, clean typography) */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => {
-                onHaptic?.();
-                setFilterMode('all');
-              }}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-[12px] whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                filterMode === 'all'
-                  ? 'bg-light-on-surface text-light-surface dark:bg-white dark:text-[#0E131D] font-semibold'
-                  : 'text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] font-medium'
-              }`}
-            >
-              <span>Tất cả</span>
-              <span className="text-[11px] opacity-70 tabular-nums">{summary.total}</span>
-            </button>
-            {WARRANTY_STATUS_LIST.map((st) => {
-              const active = filterMode === st.key;
-              const cnt = summary.byStatus[st.key] || 0;
-              return (
-                <button
-                  key={st.key}
-                  type="button"
-                  onClick={() => {
-                    onHaptic?.();
-                    setFilterMode((prev) => (prev === st.key ? 'all' : st.key));
-                  }}
-                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-[12px] whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                    active
-                      ? 'bg-light-on-surface text-light-surface dark:bg-white dark:text-[#0E131D] font-semibold'
-                      : 'text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] font-medium'
-                  }`}
-                >
-                  <span className="sm:hidden">{MOBILE_STAGE_SHORT_LABEL[st.key]}</span>
-                  <span className="hidden sm:inline">{st.shortLabel}</span>
-                  {cnt > 0 && (
-                    <span className="text-[11px] opacity-70 tabular-nums">{cnt}</span>
-                  )}
-                </button>
-              );
-            })}
+            {/* Clean Segmented Stage Filter Tabs (Zero color dots, clean typography) */}
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar lg:order-1 lg:flex-1 lg:min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onHaptic?.();
+                  setFilterMode('all');
+                }}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-[12px] whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                  filterMode === 'all'
+                    ? 'bg-light-on-surface text-light-surface dark:bg-white dark:text-[#0E131D] font-semibold'
+                    : 'text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] font-medium'
+                }`}
+              >
+                <span>Tất cả</span>
+                <span className="text-[11px] opacity-70 tabular-nums">{summary.total}</span>
+              </button>
+              {WARRANTY_STATUS_LIST.map((st) => {
+                const active = filterMode === st.key;
+                const cnt = summary.byStatus[st.key] || 0;
+                return (
+                  <button
+                    key={st.key}
+                    type="button"
+                    onClick={() => {
+                      onHaptic?.();
+                      setFilterMode((prev) => (prev === st.key ? 'all' : st.key));
+                    }}
+                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[9px] text-[12px] whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                      active
+                        ? 'bg-light-on-surface text-light-surface dark:bg-white dark:text-[#0E131D] font-semibold'
+                        : 'text-light-on-surface-variant dark:text-slate-400 hover:text-light-on-surface dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] font-medium'
+                    }`}
+                  >
+                    <span className="sm:hidden">{MOBILE_STAGE_SHORT_LABEL[st.key]}</span>
+                    <span className="hidden sm:inline">{st.shortLabel}</span>
+                    {cnt > 0 && (
+                      <span className="text-[11px] opacity-70 tabular-nums">{cnt}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Official 6-Color Legend Drawer (only shown when user explicitly taps Info) */}
@@ -946,7 +902,7 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
               <p className="text-[12.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1 leading-relaxed">
                 {orders.length === 0
                   ? 'Copy bảng SO hoặc dán trực tiếp ảnh chụp màn hình (Ctrl+V) / chọn ảnh từ máy — app tự đọc mã SO, ngày hẹn và màu trạng thái.'
-                  : 'Thử xóa từ khóa tìm kiếm hoặc chọn bộ lọc "Tất cả phiếu".'}
+                  : 'Thử chọn bộ lọc "Tất cả" để xem toàn bộ phiếu bảo hành.'}
               </p>
             </div>
             {orders.length === 0 ? (
@@ -974,7 +930,6 @@ export const WarrantyTrackerView: React.FC<WarrantyTrackerViewProps> = ({
                 type="button"
                 onClick={() => {
                   setFilterMode('all');
-                  setSearchQuery('');
                 }}
                 className="text-[12.5px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
               >

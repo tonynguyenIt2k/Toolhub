@@ -1,5 +1,5 @@
 {
-  "version": "1.5.39",
-  "releasedAt": "2026-12-25T14:38:00.000Z",
-  "notes": "Thu gọn thanh công cụ Bảo hành SO: nút chính chỉ ghi Dán, bên cạnh là dấu + đơn giản trên mobile và nút sao chép gọn gàng."
+  "version": "1.5.41",
+  "releasedAt": "2026-12-25T16:02:00.000Z",
+  "notes": "Khi bấm sao chép ghi chú nhanh chỉ sao chép phần nội dung, không kèm tiêu đề."
 }

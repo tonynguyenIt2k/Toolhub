@@ -646,10 +646,7 @@ export const QuickNotesSection: React.FC<QuickNotesSectionProps> = ({
                   role="menuitem"
                   onClick={() => {
                     onHaptic();
-                    const fullText = activeMenuNote.title
-                      ? `${activeMenuNote.title}\n${activeMenuNote.content}`
-                      : activeMenuNote.content;
-                    onCopyText(fullText, 'Đã sao chép ghi chú');
+                    onCopyText(activeMenuNote.content, 'Đã sao chép nội dung ghi chú');
                     closeNoteMenu();
                   }}
                   className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-variant dark:hover:bg-dark-surface-variant transition-colors text-left cursor-pointer"

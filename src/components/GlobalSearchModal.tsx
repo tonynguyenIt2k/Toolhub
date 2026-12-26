@@ -5,7 +5,8 @@ import {
   ScheduleEntry,
   StudyEntry,
   TaskItem,
-  ToolItem
+  ToolItem,
+  WarrantyOrder
 } from '../types';
 import { CATEGORY_NAMES } from '../data/defaultTools';
 import { WEEKDAY_DISPLAY } from '../utils/scheduleParser';
@@ -23,9 +24,14 @@ import {
   isTaskFuture,
   isTaskScheduledForToday
 } from '../utils/taskReminderHelpers';
+import {
+  WARRANTY_STATUS_MAP,
+  getWarrantyUrgency,
+  sortWarrantyOrders
+} from '../utils/warrantyHelpers';
 import { AppTab } from './HeaderBar';
 
-type SearchScope = 'all' | 'tools' | 'tasks' | 'schedules' | 'study' | 'events';
+type SearchScope = 'all' | 'tools' | 'warranty' | 'tasks' | 'schedules' | 'study' | 'events';
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
@@ -35,16 +41,25 @@ interface GlobalSearchModalProps {
   schedules: ScheduleEntry[];
   studyEntries: StudyEntry[];
   personalEvents: PersonalEvent[];
+  warrantyOrders?: WarrantyOrder[];
   isDark: boolean;
   onToggleTheme: () => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onOpenTool: (tool: ToolItem) => void;
   onToggleTask: (id: string) => void;
-  onNavigateTab: (tab: AppTab, reportSubTab?: 'hourly' | 'shift') => void;
+  onNavigateTab: (tab: AppTab, reportSubTab?: 'hourly' | 'shift' | 'warranty') => void;
   onOpenAddTool: () => void;
+  onCopyText?: (text: string, toastMsg: string) => void;
   openInNewTab: boolean;
   onHaptic: () => void;
+}
+
+function formatCompactWarrantyDate(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/(\d{1,2}\/\d{1,2}\/\d{2,4})/);
+  return match ? match[1] : trimmed;
 }
 
 function normalizeSearchText(str: string): string {
@@ -73,6 +88,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   schedules,
   studyEntries,
   personalEvents,
+  warrantyOrders = [],
   isDark,
   onToggleTheme,
   isFullscreen = false,
@@ -81,6 +97,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onToggleTask,
   onNavigateTab,
   onOpenAddTool,
+  onCopyText,
   openInNewTab,
   onHaptic
 }) => {
@@ -118,6 +135,44 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     );
     return normQuery ? list.slice(0, 12) : list.slice(0, 4);
   }, [tools, normQuery, scope]);
+
+  const matchedWarrantyOrders = useMemo(() => {
+    if (scope !== 'all' && scope !== 'warranty') return [];
+    const sorted = sortWarrantyOrders(warrantyOrders);
+    const list = sorted.filter((order) => {
+      const meta = WARRANTY_STATUS_MAP[order.status] || WARRANTY_STATUS_MAP.repairing;
+      const contactKeywords =
+        order.status === 'at_shop'
+          ? order.customerContacted
+            ? 'da lh da lien he'
+            : 'chua lh chua lien he'
+          : '';
+      return matchesQuery(
+        [
+          order.soCode,
+          order.receivedAt,
+          order.dueAt,
+          order.deviceName,
+          order.customerInfo,
+          order.note,
+          meta.shortLabel,
+          contactKeywords
+        ],
+        normQuery
+      );
+    });
+    if (normQuery) return list.slice(0, 12);
+    if (scope === 'warranty') return list.slice(0, 12);
+    const now = new Date();
+    return list
+      .filter((o) => {
+        if (o.status === 'returned_to_customer') return false;
+        if (o.status === 'at_shop') return true;
+        const urg = getWarrantyUrgency(o, now);
+        return urg.isOverdue || urg.isDueSoon;
+      })
+      .slice(0, 2);
+  }, [warrantyOrders, normQuery, scope]);
 
   const matchedTasks = useMemo(() => {
     if (scope !== 'all' && scope !== 'tasks') return [];
@@ -239,6 +294,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         run: () => onNavigateTab('reports', 'shift')
       },
       {
+        id: 'nav_report_warranty',
+        label: 'Phiếu bảo hành (SO)',
+        subtitle: `${warrantyOrders.filter((o) => o.status !== 'returned_to_customer').length} phiếu đang theo dõi`,
+        icon: 'build_circle',
+        keywords: 'bao hanh phieu so sua chua goi khach chua lh da lh warranty',
+        run: () => onNavigateTab('reports', 'warranty')
+      },
+      {
         id: 'nav_pinned',
         label: 'Liên kết yêu thích',
         subtitle: 'Các công cụ đã ghim truy cập nhanh',
@@ -291,6 +354,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     tools.length,
     studyEntries.length,
     personalEvents.length,
+    warrantyOrders,
     isDark,
     isFullscreen,
     normQuery,
@@ -303,6 +367,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
   const totalResults =
     matchedTools.length +
+    matchedWarrantyOrders.length +
     matchedTasks.length +
     matchedSchedules.length +
     matchedStudy.length +
@@ -312,6 +377,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const scopeTabs: { id: SearchScope; label: string }[] = [
     { id: 'all', label: 'Tất cả' },
     { id: 'tools', label: 'Liên kết' },
+    { id: 'warranty', label: 'Bảo hành' },
     { id: 'tasks', label: 'Việc làm' },
     { id: 'schedules', label: 'Lịch làm' },
     { id: 'study', label: 'Lịch học' },
@@ -343,7 +409,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm liên kết, việc làm, lịch làm, lịch học, sự kiện..."
+            placeholder="Tìm liên kết, mã SO, việc làm, lịch làm, lịch học, sự kiện..."
             aria-label="Nhập từ khóa tìm kiếm toàn app"
             className="flex-1 min-w-0 bg-transparent text-[14.5px] sm:text-[16px] font-medium text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/75 dark:placeholder:text-dark-on-surface-variant/70 focus:outline-none"
           />
@@ -411,7 +477,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 Không tìm thấy kết quả cho &ldquo;{query}&rdquo;
               </p>
               <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Thử tìm theo tên công cụ, ngày (VD: 16/01), tên ca hoặc môn học.
+                Thử tìm theo tên công cụ, mã SO, ngày (VD: 16/01), tên ca hoặc môn học.
               </p>
             </div>
           ) : (
@@ -471,6 +537,125 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                             open_in_new
                           </span>
                         </a>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 1b. Warranty SO Orders */}
+              {matchedWarrantyOrders.length > 0 && (
+                <div className="soft-glass-subcard rounded-[18px] p-1.5">
+                  <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Phiếu bảo hành SO ({matchedWarrantyOrders.length})
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {matchedWarrantyOrders.map((order) => {
+                      const meta = WARRANTY_STATUS_MAP[order.status] || WARRANTY_STATUS_MAP.repairing;
+                      const urgency = getWarrantyUrgency(order);
+                      const isAtShop = order.status === 'at_shop';
+                      const isContacted = Boolean(order.customerContacted);
+                      const dateRange = [
+                        formatCompactWarrantyDate(order.receivedAt),
+                        formatCompactWarrantyDate(order.dueAt)
+                      ]
+                        .filter(Boolean)
+                        .join(' - ');
+                      const extraLine = [order.deviceName, order.customerInfo, order.note]
+                        .filter(Boolean)
+                        .join(' · ');
+
+                      const iconToneClass = isAtShop
+                        ? 'bg-emerald-500/12 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                        : urgency.tone === 'overdue'
+                        ? 'bg-rose-500/12 border-rose-500/20 text-rose-600 dark:text-rose-400'
+                        : urgency.tone === 'soon'
+                        ? 'bg-amber-500/12 border-amber-500/20 text-amber-600 dark:text-amber-400'
+                        : 'bg-light-primary/12 dark:bg-dark-primary/18 border-light-primary/20 dark:border-dark-primary/25 text-light-primary dark:text-dark-primary';
+
+                      const urgencyTextClass =
+                        urgency.tone === 'overdue'
+                          ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                          : urgency.tone === 'soon'
+                          ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant font-medium';
+
+                      return (
+                        <div
+                          key={order.id}
+                          className="flex items-center gap-2 px-2.5 py-2 rounded-[13px] hover:bg-white/65 dark:hover:bg-white/[0.08] transition-all group"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onHaptic();
+                              onNavigateTab('reports', 'warranty');
+                              onClose();
+                            }}
+                            className="min-w-0 flex-1 flex items-center gap-2.5 text-left cursor-pointer"
+                          >
+                            <span
+                              className={`w-8 h-8 rounded-[10px] border flex items-center justify-center shrink-0 ${iconToneClass}`}
+                            >
+                              <span
+                                className="material-symbols-outlined text-[18px]"
+                                aria-hidden="true"
+                              >
+                                build_circle
+                              </span>
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <span className="font-mono text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate tabular-nums">
+                                  {order.soCode}
+                                </span>
+                                {urgency.label && (
+                                  <span
+                                    className={`text-[11px] shrink-0 whitespace-nowrap tabular-nums ${urgencyTextClass}`}
+                                  >
+                                    {urgency.label}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate tabular-nums">
+                                <span>{meta.shortLabel}</span>
+                                {isAtShop && (
+                                  <span
+                                    className={
+                                      isContacted
+                                        ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                                        : 'text-amber-600 dark:text-amber-400 font-semibold'
+                                    }
+                                  >
+                                    {' · '}
+                                    {isContacted ? 'Đã LH' : 'Chưa LH'}
+                                  </span>
+                                )}
+                                {dateRange ? ` · ${dateRange}` : ''}
+                                {extraLine ? ` · ${extraLine}` : ''}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onHaptic();
+                              if (onCopyText) {
+                                onCopyText(order.soCode, `Đã chép mã ${order.soCode}`);
+                              } else {
+                                navigator.clipboard?.writeText(order.soCode).catch(() => {});
+                              }
+                            }}
+                            aria-label={`Sao chép mã ${order.soCode}`}
+                            title="Sao chép mã SO"
+                            className="w-7 h-7 rounded-[8px] flex items-center justify-center text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 hover:text-light-primary dark:hover:text-dark-primary hover:bg-white/70 dark:hover:bg-white/[0.1] transition-colors shrink-0 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              content_copy
+                            </span>
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -734,7 +919,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
         {/* Subtle Frosted Footer Bar */}
         <div className="hidden sm:flex items-center justify-between px-4 py-2 bg-white/30 dark:bg-white/[0.03] border-t border-white/55 dark:border-white/[0.08] text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-          <span>Gõ tên công cụ, ngày (VD: 16/01), tên ca hoặc môn học</span>
+          <span>Gõ tên công cụ, mã SO, ngày (VD: 16/01), tên ca hoặc môn học</span>
           <span className="inline-flex items-center gap-1">
             <kbd className="px-1.5 py-0.5 rounded-[5px] bg-white/60 dark:bg-white/[0.08] border border-white/80 dark:border-white/12 font-mono text-[10px]">
               ESC

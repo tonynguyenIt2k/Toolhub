@@ -5593,6 +5593,7 @@ export default function App() {
         schedules={schedules}
         studyEntries={studyEntries}
         personalEvents={personalEvents}
+        warrantyOrders={warrantyOrders}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
         isFullscreen={isFullscreen}
@@ -5607,6 +5608,7 @@ export default function App() {
           setEditingTool(null);
           setIsAddModalOpen(true);
         }}
+        onCopyText={handleCopyText}
         openInNewTab={openInNewTab}
         onHaptic={triggerHaptic}
       />
